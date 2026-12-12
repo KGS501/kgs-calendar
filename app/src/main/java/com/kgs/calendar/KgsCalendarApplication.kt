@@ -29,7 +29,10 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
+import com.kgs.calendar.widget.KgsWidgetKind
+import com.kgs.calendar.widget.data.forWidget
+import com.kgs.calendar.widget.model.WidgetRenderSettings
+import com.kgs.calendar.widget.update.widgetsAffectedBy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -71,7 +74,7 @@ class KgsCalendarApplication : Application() {
     private var foregroundSyncJob: Job? = null
     private var androidCalendarRefreshJob: Job? = null
     private var androidCalendarObserver: ContentObserver? = null
-    private var widgetRefreshJob: Job? = null
+    private lateinit var widgetConfig: Configuration
     private val widgetInvalidationObserver = object : InvalidationTracker.Observer(
         "events",
         "tasks",
@@ -80,8 +83,7 @@ class KgsCalendarApplication : Application() {
         "pending_mutations",
     ) {
         override fun onInvalidated(tables: Set<String>) {
-            appGraph.widgets.state.dataGeneration.increment()
-            scheduleWidgetRefresh()
+            appGraph.widgets.scheduler.refresh.invalidate(widgetsAffectedBy(tables))
         }
     }
 
@@ -96,8 +98,11 @@ class KgsCalendarApplication : Application() {
         appGraph = AppGraph(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(processLifecycleObserver)
         ReminderScheduler.ensureChannel(this)
+        widgetConfig = Configuration(resources.configuration)
         registerWidgetRefreshHooks()
-        WidgetDayRollover.schedule(this)
+        scope.launch {
+            if (KgsWidgetKind.entries.any(appGraph.widgets.scheduler::installed)) WidgetDayRollover.schedule(this@KgsCalendarApplication)
+        }
         registerAndroidCalendarObserverIfPermitted()
         scope.launch {
             appGraph.settingsStore.syncIntervalMinutes.distinctUntilChanged().collect {
@@ -123,8 +128,8 @@ class KgsCalendarApplication : Application() {
             // any rows synced under the previous version may have truncated/incorrect data.
             reparseCachedIcalIfNeeded(
                 storedVersion = appGraph.settingsStore.parserReparseVersion.first(),
-                reparseTaskResources = appGraph.repository::reparseLocalTaskResources,
-                reparseAllResources = appGraph.repository::reparseLocalResources,
+                reparseTaskResources = { appGraph.repository.reparseLocalTaskResources() },
+                reparseAllResources = { appGraph.repository.reparseLocalResources() },
                 recordVersion = appGraph.settingsStore::setParserReparseVersion,
             )
             if (appGraph.reparseForCurrentZoneIfNeeded()) {
@@ -135,12 +140,18 @@ class KgsCalendarApplication : Application() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        appGraph.widgets.scheduler.updateAll()
+        val previous = widgetConfig
+        widgetConfig = Configuration(newConfig)
+        if (previous.uiMode != newConfig.uiMode || previous.locales != newConfig.locales ||
+            previous.densityDpi != newConfig.densityDpi || previous.fontScale != newConfig.fontScale
+        ) {
+            appGraph.widgets.scheduler.updateAll(com.kgs.calendar.widget.update.WidgetUpdateCause.Configuration)
+        }
     }
 
     fun registerAndroidCalendarObserverIfPermitted() {
         if (androidCalendarObserver != null) return
-        if (!appGraph.repository.hasAndroidCalendarPermissions()) return
+        if (!appGraph.hasAndroidCalendarPermissions()) return
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 scheduleAndroidCalendarRefresh()
@@ -160,33 +171,15 @@ class KgsCalendarApplication : Application() {
 
     private fun registerWidgetRefreshHooks() {
         appGraph.database.invalidationTracker.addObserver(widgetInvalidationObserver)
+        val refresh = appGraph.widgets.scheduler.refresh
         scope.launch {
-            combine(
-                appGraph.settingsStore.collectionVisibility,
-                appGraph.settingsStore.firstDayOfWeek,
-                appGraph.settingsStore.showCompletedTasksInCalendar,
-                appGraph.settingsStore.themeMode,
-                appGraph.settingsStore.colorMode,
-                appGraph.settingsStore.taskColorMode,
-                appGraph.settingsStore.languageMode,
-            ) { values -> values.toList() }
-                .distinctUntilChanged()
-                .collect {
-                    appGraph.widgets.state.dataGeneration.increment()
-                    scheduleWidgetRefresh()
-                }
-        }
-        scheduleWidgetRefresh()
-    }
-
-    // Called from Room's invalidation thread, the main thread and IO collectors: the debounce
-    // job must be swapped under a lock, or two overlapping refreshes can both survive.
-    @Synchronized
-    private fun scheduleWidgetRefresh() {
-        widgetRefreshJob?.cancel()
-        widgetRefreshJob = scope.launch {
-            delay(600)
-            appGraph.widgets.scheduler.updateAll()
+            var previous: Map<KgsWidgetKind, WidgetRenderSettings>? = null
+            appGraph.settingsStore.widgetPreferences.collect { prefs ->
+                val current = KgsWidgetKind.entries.associateWith { prefs.forWidget(this@KgsCalendarApplication, it) }
+                val affected = current.keys.filterTo(mutableSetOf()) { previous?.get(it) != current[it] }
+                refresh.invalidate(affected, startup = previous == null, dataChanged = false)
+                previous = current
+            }
         }
     }
 

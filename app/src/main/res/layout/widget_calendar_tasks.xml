@@ -136,6 +136,7 @@
             android:layout_marginTop="8dp"
             android:layout_weight="1"
             android:cacheColorHint="@android:color/transparent"
+            android:clipChildren="false"
             android:clipToPadding="false"
             android:divider="@android:color/transparent"
             android:dividerHeight="0dp"

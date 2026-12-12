@@ -3,11 +3,8 @@ package com.kgs.calendar.widget.model
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.widget.RemoteViews
-import com.kgs.calendar.widget.WIDGET_AGENDA_LIST_SIDE_BLEED_DP
 import com.kgs.calendar.widget.WIDGET_COLLECTION_RENDER_SIGNATURE_VERSION
 import com.kgs.calendar.widget.WIDGET_MONTH_RENDER_SIGNATURE_VERSION
-import com.kgs.calendar.widget.WIDGET_TASK_PRIORITY_BITMAP_SCALE
-import com.kgs.calendar.widget.WIDGET_TASK_PRIORITY_OVERDRAW_DP
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
 
@@ -28,6 +25,8 @@ internal data class PreparedMonthWidgetRender(
     val hasCompleteData: Boolean,
     val signature: String?,
 ) {
+    fun atSize(size: WidgetSize) = copy(currentSize = size, renderSpec = WidgetMonthRenderSpec.from(size, page.rowCount))
+
     val itemCount: Int
         get() = page.cells.sumOf { cell -> cell.items.size }
 }
@@ -45,13 +44,31 @@ internal data class PreparedMultiWidgetRender(
     val collectionSnapshot: WidgetCollectionSnapshot,
     val signature: String,
 ) {
+    fun atSize(target: WidgetSize): PreparedMultiWidgetRender {
+        val available = (target.heightDp - com.kgs.calendar.widget.WIDGET_MULTI_CONTENT_PADDING_DP).coerceAtLeast(2)
+        val percent = com.kgs.calendar.data.settings.SettingsStore.normalizeMultiWidgetMonthPercent(settings.multiWidgetMonthPercent)
+        val height = ((available * percent + 50) / 100).coerceIn(1, available - 1)
+        return copy(
+            size = target,
+            monthSpec = WidgetMonthRenderSpec.from(target.copy(heightDp = height), page.rowCount),
+            monthPanelHeightDp = height,
+            agendaPanelHeightDp = available - height,
+        )
+    }
+
     val itemCount: Int
         get() = page.cells.sumOf { cell -> cell.items.size } + collectionSnapshot.rows.size
 }
 
-internal fun shouldBuildMonthRemoteViews(
-    signature: String?,
-    isAlreadyApplied: (String) -> Boolean,
+internal data class WidgetRenderKey(
+    val sizes: List<WidgetSize>,
+    val content: String?,
+    val day: PreparedDayWidgetRender?,
+)
+
+internal fun <T : Any> shouldBuildWidgetRemoteViews(
+    signature: T?,
+    isAlreadyApplied: (T) -> Boolean,
 ): Boolean = signature == null || !isAlreadyApplied(signature)
 
 internal fun multiWidgetRenderSignature(
@@ -128,10 +145,8 @@ internal fun monthChipMask(edges: WidgetMonthChipEdges): WidgetMonthChipMask = w
 internal fun collectionRenderSignature(
     dataSignature: String,
     renderSize: WidgetSize,
-    taskArtWidthDp: Float,
-    priorityFrameCount: Int,
 ): String =
-    "$dataSignature\nrender|$WIDGET_COLLECTION_RENDER_SIGNATURE_VERSION|${renderSize.widthDp}x${renderSize.heightDp}|$taskArtWidthDp|$priorityFrameCount|$WIDGET_TASK_PRIORITY_OVERDRAW_DP|$WIDGET_TASK_PRIORITY_BITMAP_SCALE|$WIDGET_AGENDA_LIST_SIDE_BLEED_DP"
+    "$dataSignature\nrender|$WIDGET_COLLECTION_RENDER_SIGNATURE_VERSION|${renderSize.widthDp}x${renderSize.heightDp}"
 
 internal fun monthRenderSignature(
     today: LocalDate,

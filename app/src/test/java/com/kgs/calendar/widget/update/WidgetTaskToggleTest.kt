@@ -95,6 +95,16 @@ class WidgetTaskToggleTest {
     }
 
     @Test
+    fun repeatedCheckedStateCannotReopenACompletedTask() = runTest {
+        val task = recurring().copy(recurrenceRule = null, isCompleted = true, status = "COMPLETED")
+        tasks[task.resourceHref] = task
+        toggle.toggle(task.resourceHref, null, checked = true)
+        assertEquals(emptyList<Any>(), statusWrites)
+        toggle.toggle(task.resourceHref, null, checked = false)
+        assertEquals(listOf(Triple(task.resourceHref, "NEEDS-ACTION", null)), statusWrites)
+    }
+
+    @Test
     fun singleTaskStillTogglesAsAWhole() = runTest {
         val single = recurring().copy(resourceHref = "/tasks/single.ics", recurrenceRule = null)
         tasks[single.resourceHref] = single

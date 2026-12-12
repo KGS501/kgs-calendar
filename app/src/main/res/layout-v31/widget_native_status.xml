@@ -1,0 +1,10 @@
+<CheckBox xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_native_status"
+    android:layout_width="36dp"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent"
+    android:button="@drawable/widget_native_checkbox"
+    android:buttonTint="#FFFFFF"
+    android:gravity="center_vertical"
+    android:minHeight="0dp"
+    android:minWidth="0dp" />

@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 class SettingsActions constructor(
     private val scope: CoroutineScope,
     private val settingsStore: SettingsStore,
-    private val widgetRefresher: WidgetRefresher,
+    widgetRefresher: WidgetRefresher,
     private val reminderRescheduler: ReminderRescheduler,
     private val message: MutableStateFlow<String?>,
     private val currentState: () -> CalendarUiState,
@@ -41,17 +41,19 @@ class SettingsActions constructor(
     private val publishedFirstDayOfWeek: Flow<DayOfWeek>,
     private val selectDate: (LocalDate) -> Unit,
 ) {
+    private val manualRefresh = widgetRefresher.takeUnless { it.observesSettings }
+
     fun setThemeMode(mode: AppThemeMode) {
         scope.launch {
             settingsStore.setThemeMode(mode)
-            widgetRefresher.updateAll()
+            manualRefresh?.updateAll()
         }
     }
 
     fun setColorMode(mode: AppColorMode) {
         scope.launch {
             settingsStore.setColorMode(mode)
-            widgetRefresher.updateAll()
+            manualRefresh?.updateAll()
         }
     }
 
@@ -64,7 +66,7 @@ class SettingsActions constructor(
                 KgsWidgetKind.Day -> settingsStore.setDayWidgetThemeMode(mode)
                 KgsWidgetKind.Multi -> settingsStore.setMultiWidgetThemeMode(mode)
             }
-            widgetRefresher.update(kind, forceFullDayUpdate = kind == KgsWidgetKind.Day)
+            manualRefresh?.update(kind, forceFullDayUpdate = kind == KgsWidgetKind.Day)
         }
     }
 
@@ -77,70 +79,70 @@ class SettingsActions constructor(
                 KgsWidgetKind.Day -> settingsStore.setDayWidgetColorMode(mode)
                 KgsWidgetKind.Multi -> settingsStore.setMultiWidgetColorMode(mode)
             }
-            widgetRefresher.update(kind, forceFullDayUpdate = kind == KgsWidgetKind.Day)
+            manualRefresh?.update(kind, forceFullDayUpdate = kind == KgsWidgetKind.Day)
         }
     }
 
     fun setMultiWidgetMonthPercent(monthPercent: Int) {
         scope.launch {
             settingsStore.setMultiWidgetMonthPercent(monthPercent)
-            widgetRefresher.update(KgsWidgetKind.Multi)
+            manualRefresh?.update(KgsWidgetKind.Multi)
         }
     }
 
     fun setTasksWidgetDisplayMode(mode: WidgetTaskDisplayMode) {
         scope.launch {
             settingsStore.setTasksWidgetDisplayMode(mode)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 
     fun setTasksWidgetIncludeOverdue(include: Boolean) {
         scope.launch {
             settingsStore.setTasksWidgetIncludeOverdue(include)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 
     fun setTasksWidgetSortMode(mode: WidgetTaskSortMode) {
         scope.launch {
             settingsStore.setTasksWidgetSortMode(mode)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 
     fun setTasksWidgetCreateMode(mode: WidgetTaskCreateMode) {
         scope.launch {
             settingsStore.setTasksWidgetCreateMode(mode)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 
     fun setTasksWidgetSubtaskDefaultMode(mode: WidgetTaskSubtaskDefaultMode) {
         scope.launch {
             settingsStore.setTasksWidgetSubtaskDefaultMode(mode)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 
     fun setDayWidgetScalePercent(scalePercent: Int) {
         scope.launch {
             settingsStore.setDayWidgetScalePercent(scalePercent)
-            widgetRefresher.update(KgsWidgetKind.Day, forceFullDayUpdate = true)
+            manualRefresh?.update(KgsWidgetKind.Day, forceFullDayUpdate = true)
         }
     }
 
     fun setDayWidgetStartHour(startHour: Int) {
         scope.launch {
             settingsStore.setDayWidgetStartHour(startHour)
-            widgetRefresher.update(KgsWidgetKind.Day, forceFullDayUpdate = true)
+            manualRefresh?.update(KgsWidgetKind.Day, forceFullDayUpdate = true)
         }
     }
 
     fun setDayWidgetStartAtCurrentHour(enabled: Boolean) {
         scope.launch {
             settingsStore.setDayWidgetStartAtCurrentHour(enabled)
-            widgetRefresher.update(KgsWidgetKind.Day, forceFullDayUpdate = true)
+            manualRefresh?.update(KgsWidgetKind.Day, forceFullDayUpdate = true)
         }
     }
 
@@ -151,7 +153,7 @@ class SettingsActions constructor(
     fun setTaskColorMode(mode: TaskColorMode) {
         scope.launch {
             settingsStore.setTaskColorMode(mode)
-            widgetRefresher.updateAll()
+            manualRefresh?.updateAll()
         }
     }
 
@@ -186,7 +188,7 @@ class SettingsActions constructor(
     fun setPriorityAnimationsEnabled(enabled: Boolean) {
         scope.launch {
             settingsStore.setPriorityAnimationsEnabled(enabled)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 
@@ -199,7 +201,7 @@ class SettingsActions constructor(
     fun setSubtasksExpandedByDefault(expanded: Boolean) {
         scope.launch {
             settingsStore.setSubtasksExpandedByDefault(expanded)
-            widgetRefresher.update(KgsWidgetKind.Tasks)
+            manualRefresh?.update(KgsWidgetKind.Tasks)
         }
     }
 

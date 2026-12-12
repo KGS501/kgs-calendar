@@ -49,9 +49,9 @@ class TaskMutationCoordinator(
                 }
             }.exceptionOrNull()?.let(failures::add)
         }
+        runCatching { updateWidgets() }.exceptionOrNull()?.let(failures::add)
         runCatching { pushPendingChanges(startedAtMillis) }.exceptionOrNull()?.let(failures::add)
         runCatching { rescheduleReminders() }.exceptionOrNull()?.let(failures::add)
-        runCatching { updateWidgets() }.exceptionOrNull()?.let(failures::add)
         failures.firstOrNull()?.let { throw it }
     }
 }

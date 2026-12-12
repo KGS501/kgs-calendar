@@ -11,23 +11,6 @@ internal data class WidgetDayTimeline(
     val day: LocalDate,
     val allDayItems: List<WidgetDayItem>,
     val timedItems: List<WidgetDayTimedLayout>,
-    val signature: String,
-)
-
-internal data class WidgetDayGridCollectionSnapshot(
-    val rows: List<WidgetDayGridRow>,
-    val settings: WidgetRenderSettings,
-    val palette: WidgetPalette,
-    val widthDp: Float,
-)
-
-internal data class WidgetDayAllDaySectionFrameData(
-    val appWidgetId: Int,
-    val settings: WidgetRenderSettings,
-    val palette: WidgetPalette,
-    val timeline: WidgetDayTimeline,
-    val contentWidthDp: Float,
-    val allDayExpanded: Boolean,
 )
 
 internal data class WidgetDayItem(

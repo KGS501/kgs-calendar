@@ -43,7 +43,9 @@
                     android:textColor="#17202A"
                     android:textSize="16sp" />
 
-                <TextView
+                <TextClock
+                    android:format12Hour="EEE, d MMM"
+                    android:format24Hour="EEE, d MMM"
                     android:id="@+id/widget_subtitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

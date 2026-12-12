@@ -19,7 +19,7 @@ internal class WidgetTaskToggle(
     private val currentOccurrence: (TaskEntity) -> TaskEntity?,
     private val coordinator: TaskMutationCoordinator,
 ) {
-    suspend fun toggle(resourceHref: String, occurrenceMillis: Long?) {
+    suspend fun toggle(resourceHref: String, occurrenceMillis: Long?, checked: Boolean? = null) {
         val task = taskByResource(resourceHref) ?: return
         val occurrenceId = when {
             !task.isRecurring || (task.startAtMillis == null && task.dueAtMillis == null) -> null
@@ -29,7 +29,9 @@ internal class WidgetTaskToggle(
             else -> currentOccurrence(task)?.occurrenceIdOrNull() ?: return
         }
         val shown = occurrenceId?.let { task.occurrenceAt(it.recurrenceIdMillis) } ?: task
-        val nextStatus = if (shown.isCompleted || shown.status.equals(TaskStatus.Completed.value, ignoreCase = true)) {
+        val completed = shown.isCompleted || shown.status.equals(TaskStatus.Completed.value, ignoreCase = true)
+        if (checked == completed) return
+        val nextStatus = if (completed) {
             TaskStatus.NeedsAction.value
         } else {
             TaskStatus.Completed.value

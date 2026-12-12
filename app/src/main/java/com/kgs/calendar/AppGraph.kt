@@ -32,6 +32,8 @@ import com.kgs.calendar.ui.UiStrings
 import com.kgs.calendar.ui.WidgetRefresher
 import com.kgs.calendar.ui.timeline.TimelineOrientationViewportMemory
 import com.kgs.calendar.widget.KgsWidgetKind
+import com.kgs.calendar.widget.update.WidgetTarget
+import com.kgs.calendar.widget.update.WidgetUpdateCause
 import com.kgs.calendar.widget.WidgetDependencies
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -49,50 +51,66 @@ class AppGraph(context: Context) {
         .addMigrations(*KgsDatabaseMigrations.ALL)
         .build()
 
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
-        .writeTimeout(40, TimeUnit.SECONDS)
-        .build()
+    private val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .writeTimeout(40, TimeUnit.SECONDS)
+            .build()
+    }
 
     val settingsStore = SettingsStore(appContext)
     internal val timelineViewportMemory = TimelineOrientationViewportMemory()
-    private val credentialsStore: CredentialsStore = EncryptedCredentialsStore(appContext)
-    private val loginFlowClient = NextcloudLoginFlowClient(okHttpClient)
-    private val calDavHttpClient = CalDavHttpClient(okHttpClient)
+    private val credentialsStore: CredentialsStore by lazy {
+        EncryptedCredentialsStore(appContext)
+    }
+    private val loginFlowClient by lazy {
+        NextcloudLoginFlowClient(okHttpClient)
+    }
+    private val calDavHttpClient by lazy {
+        CalDavHttpClient(okHttpClient)
+    }
     private val androidCalendarProviderClient = AndroidCalendarProviderClient(appContext)
-    private val icalCodec = IcalCodec()
+    private val icalCodec by lazy {
+        IcalCodec()
+    }
 
-    private val calendarData = CalendarDataComponents(
-        database = database,
-        credentialsStore = credentialsStore,
-        loginFlowClient = loginFlowClient,
-        calDavClient = calDavHttpClient,
-        androidCalendarProviderClient = androidCalendarProviderClient,
-        icalCodec = icalCodec,
-        readOnlyHttpClient = okHttpClient,
-        sourceImageDirectory = File(appContext.filesDir, SOURCE_IMAGE_DIRECTORY),
-    )
-    val calendarQueries: CalendarQueries = calendarData.queries
-    val eventMutations: EventMutations = calendarData.eventMutations
-    val eventImports = calendarData.eventImports
-    val taskMutations: TaskMutations = calendarData.taskMutations
-    val calendarSources: CalendarSourceManager = calendarData.sources
-    val syncOrchestrator: SyncOrchestrator = calendarData.syncOrchestrator
-    val syncRepairs: SyncRepairs = calendarData.repairs
+    private val calendarData by lazy {
+        CalendarDataComponents(
+            database = database,
+            credentialsStore = credentialsStore,
+            loginFlowClient = loginFlowClient,
+            calDavClient = calDavHttpClient,
+            androidCalendarProviderClient = androidCalendarProviderClient,
+            icalCodec = icalCodec,
+            readOnlyHttpClient = okHttpClient,
+            sourceImageDirectory = File(appContext.filesDir, SOURCE_IMAGE_DIRECTORY),
+        )
+    }
+    val calendarQueries = CalendarQueries(database, com.kgs.calendar.data.recurrence.RecurrenceExpander(), null)
+    val eventMutations: EventMutations get() = calendarData.eventMutations
+    val eventImports get() = calendarData.eventImports
+    val taskMutations by lazy { TaskMutations(database, icalCodec) }
+    val calendarSources: CalendarSourceManager get() = calendarData.sources
+    val syncOrchestrator: SyncOrchestrator get() = calendarData.syncOrchestrator
+    val syncRepairs: SyncRepairs get() = calendarData.repairs
 
     internal val widgets = WidgetDependencies(appContext, settingsStore, calendarQueries)
 
-    val repository = CalendarRepository(
-        queries = calendarQueries,
-        eventMutations = eventMutations,
-        taskMutations = taskMutations,
-        sources = calendarSources,
-        syncOrchestrator = syncOrchestrator,
-        repairs = syncRepairs,
-        trash = calendarData.trash,
-        conflicts = calendarData.conflicts,
-    )
+    fun hasAndroidCalendarPermissions() = androidCalendarProviderClient.hasCalendarPermissions()
+
+    val repository by lazy {
+        CalendarRepository(
+            queries = calendarQueries,
+            eventMutations = eventMutations,
+            taskMutations = taskMutations,
+            sources = calendarSources,
+            syncOrchestrator = syncOrchestrator,
+            repairs = syncRepairs,
+            trash = calendarData.trash,
+            conflicts = calendarData.conflicts,
+        )
+    }
 
     val sourceCalendarMutationCoordinator = SourceCalendarMutationCoordinator(
         includeDisabledProviderCalendars = { settingsStore.showDisabledAndroidProviderCalendars.first() },
@@ -110,28 +128,65 @@ class AppGraph(context: Context) {
 
     val reminderRegistry = ReminderRegistry.create(appContext)
 
-    val calendarLaunchResolver = CalendarLaunchResolver(
-        eventByResource = repository::eventByResource,
-        taskByResource = repository::taskByResource,
-        expandEvents = repository::expandEventReminderOccurrences,
-        expandTasks = repository::expandTaskReminderOccurrences,
-    )
+    val calendarLaunchResolver by lazy {
+        CalendarLaunchResolver(
+            eventByResource = repository::eventByResource,
+            taskByResource = repository::taskByResource,
+            expandEvents = repository::expandEventReminderOccurrences,
+            expandTasks = repository::expandTaskReminderOccurrences,
+        )
+    }
 
-    val taskMutationCoordinator = TaskMutationCoordinator(
-        persistStatus = { resourceHref, status, occurrenceId ->
-            if (occurrenceId == null) {
-                repository.setTaskStatus(resourceHref, status)
+    val taskMutationCoordinator by lazy {
+        taskCoordinator(repository::pushPendingChangesCreatedSince) { widgets.scheduler.updateAll() }
+    }
+
+    // A broadcast has a short lifetime. The outbox survives it and SyncWorker owns the upload.
+    internal fun widgetTaskCoordinator(
+        target: WidgetTarget?,
+        receivedAt: Long,
+        releaseWrite: () -> Unit,
+    ) = taskCoordinator(
+        push = { com.kgs.calendar.sync.SyncWorker.enqueueImmediate(appContext) },
+        afterWrite = releaseWrite,
+        refresh = {
+            // The Room observer refreshes all affected kinds. Submit the tapped instance
+            // directly, without waiting behind unrelated widgets.
+            if (target == null) {
+                widgets.scheduler.refresh.invalidate()
             } else {
-                repository.setTaskOccurrenceStatus(resourceHref, occurrenceId.recurrenceIdMillis, status)
+                val success = widgets.scheduler.updateAndAwait(
+                    target.kind, intArrayOf(target.id), WidgetUpdateCause.Interaction,
+                )
+                val elapsed = android.os.SystemClock.elapsedRealtime() - receivedAt
+                com.kgs.calendar.widget.WidgetLog.d(appContext, "WidgetPerf task receivedToResultMs=$elapsed current=$success")
             }
         },
-        pushPendingChanges = repository::pushPendingChangesCreatedSince,
-        notificationReconciler = reminderRegistry,
-        rescheduleReminders = { ReminderScheduler.reschedule(appContext) },
-        updateWidgets = { widgets.scheduler.updateAll() },
     )
 
+    private fun taskCoordinator(
+        push: suspend (Long) -> Unit,
+        afterWrite: () -> Unit = {},
+        refresh: suspend () -> Unit,
+    ) =
+        TaskMutationCoordinator(
+            persistStatus = { resourceHref, status, occurrenceId ->
+                if (occurrenceId == null) {
+                    taskMutations.setTaskStatus(resourceHref, status)
+                } else {
+                    taskMutations.setTaskOccurrenceStatus(resourceHref, occurrenceId.recurrenceIdMillis, status)
+                }
+                afterWrite()
+            },
+            pushPendingChanges = push,
+            notificationReconciler = reminderRegistry,
+            rescheduleReminders = { ReminderScheduler.reschedule(appContext) },
+            updateWidgets = refresh,
+        )
+
     val widgetRefresher: WidgetRefresher = object : WidgetRefresher {
+        override val observesSettings = true
+
         override fun updateAll() {
             widgets.scheduler.updateAll()
         }

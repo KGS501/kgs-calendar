@@ -66,7 +66,7 @@ internal class WidgetMonthPageBinder(
         for (dayOfWeek in settings.weekDays()) {
             val weekday = RemoteViews(packageName, R.layout.widget_weekday_cell)
             weekday.setTextViewText(R.id.widget_weekday_text, dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, settings.locale))
-            weekday.setTextColor(R.id.widget_weekday_text, palette.muted)
+            weekday.widgetTextColor(R.id.widget_weekday_text, palette, palette.muted)
             weekday.setTextViewTextSize(R.id.widget_weekday_text, TypedValue.COMPLEX_UNIT_SP, renderSpec.weekdayTextSp)
             header.addView(R.id.widget_month_grid_row, weekday)
         }
@@ -253,7 +253,7 @@ internal class WidgetMonthPageBinder(
                 },
             )
             if (cell.inCurrentMonth && cell.date == today) {
-                border.setInt(R.id.widget_month_today_border, "setBackgroundResource", palette.daySelectedBackgroundRes)
+                border.widgetBackground(R.id.widget_month_today_border, palette, palette.daySelectedBackgroundRes)
                 border.setOnClickPendingIntent(
                     R.id.widget_month_today_border,
                     intents.openAppPendingIntent(KgsWidgetKind.Day, dayPendingIntentRequestCode(appWidgetId, cell.date), cell.date, clearTask = true),
@@ -280,14 +280,14 @@ internal class WidgetMonthPageBinder(
                 renderSpec.usesDotCells -> palette.compactItemBackgroundRes
                 else -> palette.itemBackgroundRes
             }
-        views.setInt(R.id.widget_month_day_card_background, "setBackgroundResource", cellBackgroundRes)
+        views.widgetBackground(R.id.widget_month_day_card_background, palette, cellBackgroundRes)
         views.setTextViewText(R.id.widget_month_day_text, monthTodayLabel(cell.date.dayOfMonth.toString(), isToday))
-        views.setTextColor(R.id.widget_month_day_text, if (isToday) palette.monthTodayTextColor else palette.text)
+        views.widgetTextColor(R.id.widget_month_day_text, palette, if (isToday) palette.monthTodayTextColor else palette.text)
         views.setTextViewTextSize(R.id.widget_month_day_text, TypedValue.COMPLEX_UNIT_SP, renderSpec.dayTextSp)
         if (!renderSpec.usesDotCells && textOverflowCount > 0) {
             views.setViewVisibility(R.id.widget_month_overflow_text, View.VISIBLE)
             views.setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$textOverflowCount", isToday))
-            views.setTextColor(R.id.widget_month_overflow_text, if (isToday) palette.monthTodayTextColor else palette.muted)
+            views.widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
         val dayPendingIntent = intents.openAppPendingIntent(KgsWidgetKind.Day, dayPendingIntentRequestCode(appWidgetId, cell.date), cell.date, clearTask = true)
         views.setOnClickPendingIntent(R.id.widget_month_day_root, dayPendingIntent)
@@ -363,7 +363,7 @@ internal class WidgetMonthPageBinder(
         if (renderSpec.showMiniOverflow(hidden)) {
             setViewVisibility(R.id.widget_month_overflow_text, View.VISIBLE)
             setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$hidden", isToday))
-            setTextColor(R.id.widget_month_overflow_text, if (isToday) palette.monthTodayTextColor else palette.muted)
+            widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
     }
 
@@ -421,7 +421,7 @@ internal class WidgetMonthPageBinder(
         if (hidden > 0 && renderSpec.showTextOverflow(textItemCapacity)) {
             setViewVisibility(R.id.widget_month_overflow_text, View.VISIBLE)
             setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$hidden", isToday))
-            setTextColor(R.id.widget_month_overflow_text, if (isToday) palette.monthTodayTextColor else palette.muted)
+            widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
     }
 }

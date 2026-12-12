@@ -67,6 +67,11 @@ internal class WidgetBitmapUriStore(private val context: Context) {
         imageUri(directory, target)
     }
 
+    fun clear(appWidgetId: Int) = synchronized(widgetLock(appWidgetId)) {
+        generations.remove(appWidgetId)
+        File(context.filesDir, "$CACHE_DIRECTORY/day_$appWidgetId").deleteRecursively()
+    }
+
     fun endUpdate(appWidgetId: Int) {
         synchronized(widgetLock(appWidgetId)) {
             val generation = generations[appWidgetId] ?: return

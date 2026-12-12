@@ -4,7 +4,6 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.Context
 import com.kgs.calendar.R
-import com.kgs.calendar.data.query.CalendarQueries
 import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.event.endDateInclusive
 import com.kgs.calendar.domain.event.isCancelled
@@ -29,7 +28,7 @@ import kotlinx.coroutines.CancellationException
 
 internal class WidgetMonthPageSource(
     private val context: Context,
-    private val queries: CalendarQueries,
+    private val queries: WidgetReads,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
     suspend fun load(month: YearMonth, settings: WidgetRenderSettings): WidgetMonthPage {
@@ -56,7 +55,8 @@ internal class WidgetMonthPageSource(
         val endMillis = endExclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
         val labels = context.withWidgetLocale(settings.locale)
         val candidates = mutableListOf<WidgetMonthCandidate>()
-        queries.eventsSnapshot(startMillis, endMillis)
+        val (events, tasks) = queries.range(startMillis, endMillis)
+        events
             .let(settings.collectionVisibility::visibleEvents)
             .filterNot { it.isCancelled() }
             .forEach { event ->
@@ -73,7 +73,7 @@ internal class WidgetMonthPageSource(
                     completed = false,
                 )
             }
-        queries.datedTasksSnapshot(startMillis, endMillis)
+        tasks
             .let(settings.collectionVisibility::visibleTasks)
             .filter { task -> isMonthSurfaceTaskVisible(task.isCompleted, task.status) }
             .forEach { task ->
@@ -115,13 +115,22 @@ internal fun warmWidgetMonthPageCache(
     widgets.scheduler.launchLatest(
         key = "month-cache:${widgetMonthPageModelNamespace(settings, zoneId.id)}",
     ) {
+        val power = appContext.getSystemService(android.os.PowerManager::class.java)
         val source = widgets.monthPageSource(zoneId)
         forEachUncachedWidgetMonth(
             months = months,
             isCached = { month -> monthPages.get(month, settings, zoneId.id, generation) != null },
-            shouldContinue = { dataGeneration.current() == generation },
+            shouldContinue = {
+                dataGeneration.current() == generation &&
+                    power?.isPowerSaveMode != true && power?.isInteractive != false
+            },
         ) { month ->
             try {
+                widgets.scheduler.awaitQuiet()
+                if (power?.isPowerSaveMode == true || power?.isInteractive == false ||
+                    dataGeneration.current() != generation
+                ) return@forEachUncachedWidgetMonth
+                if (monthPages.get(month, settings, zoneId.id, generation) != null) return@forEachUncachedWidgetMonth
                 val page = source.load(month, settings)
                 if (dataGeneration.current() != generation) return@forEachUncachedWidgetMonth
                 monthPages.put(month, settings, zoneId.id, page, generation)

@@ -1,6 +1,8 @@
 package com.kgs.calendar.widget.theme
 
 import android.content.Context
+import androidx.compose.ui.graphics.toArgb
+import com.kgs.calendar.ui.theme.calendarColorScheme
 import android.content.res.Configuration
 import com.kgs.calendar.R
 import com.kgs.calendar.data.settings.AppColorMode
@@ -23,28 +25,33 @@ internal data class WidgetPalette(
     val badgeBackgroundRes: Int,
     val daySelectedBackgroundRes: Int,
     val monthTodayTextColor: Int,
+    val light: WidgetPalette? = null,
+    val night: WidgetPalette? = null,
 ) {
     companion object {
         fun from(context: Context, themeMode: AppThemeMode, colorMode: AppColorMode): WidgetPalette {
+            if (colorMode == AppColorMode.Auto && android.os.Build.VERSION.SDK_INT >= 31) {
+                val light = from(context, themeMode, AppColorMode.Light)
+                val night = from(context, themeMode, AppColorMode.Dark)
+                val current = if (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                    Configuration.UI_MODE_NIGHT_YES) night else light
+                return current.copy(light = light, night = night)
+            }
             val dark = when (colorMode) {
                 AppColorMode.Light -> false
                 AppColorMode.Dark -> true
                 AppColorMode.Auto -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             }
-            val accent = if (themeMode == AppThemeMode.SystemDynamic) {
-                context.systemAccentColor(dark)
-            } else {
-                when (themeMode) {
-                    AppThemeMode.KgsWarm -> if (dark) 0xFFFFB68B.toInt() else 0xFF9E572B.toInt()
-                    AppThemeMode.KgsFresh -> if (dark) 0xFF76DCC4.toInt() else 0xFF0E7C66.toInt()
-                    else -> if (dark) 0xFF9BCAFF.toInt() else 0xFF2563A8.toInt()
-                }
-            }
+            val colors = calendarColorScheme(
+                if (themeMode == AppThemeMode.SystemDynamic) AppThemeMode.KgsBlue else themeMode, dark,
+            )
+            val accent = if (themeMode == AppThemeMode.SystemDynamic) context.systemAccentColor(dark)
+                else colors.primary.toArgb()
             return if (dark) {
                 WidgetPalette(
                     accent = accent,
-                    text = 0xFFE6EEF7.toInt(),
-                    muted = 0xFFD6E0EC.toInt(),
+                    text = colors.onBackground.toArgb(),
+                    muted = colors.onSurfaceVariant.toArgb(),
                     faint = 0xFF7B8B9B.toInt(),
                     onAccent = if (accent.isDarkColor()) 0xFFFFFFFF.toInt() else 0xFF111827.toInt(),
                     rootBackgroundColor = 0xFF101923.toInt(),
@@ -97,8 +104,8 @@ internal data class WidgetPalette(
                 }
                 WidgetPalette(
                     accent = accent,
-                    text = 0xFF17202A.toInt(),
-                    muted = 0xFF526173.toInt(),
+                    text = colors.onBackground.toArgb(),
+                    muted = colors.onSurfaceVariant.toArgb(),
                     faint = 0xFFA4AFBA.toInt(),
                     onAccent = 0xFFFFFFFF.toInt(),
                     rootBackgroundColor = rootColor,

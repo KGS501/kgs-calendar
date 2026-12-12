@@ -17,7 +17,6 @@ import com.kgs.calendar.widget.EXTRA_WIDGET_KIND
 import com.kgs.calendar.widget.EXTRA_WIDGET_TASK_CREATE_MODE
 import com.kgs.calendar.widget.KgsTasksWidgetProvider
 import com.kgs.calendar.widget.KgsWidgetActionReceiver
-import com.kgs.calendar.widget.KgsWidgetCollectionService
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.KgsWidgetProvider
 import com.kgs.calendar.widget.WIDGET_ACTION_CREATE_EVENT
@@ -25,19 +24,14 @@ import com.kgs.calendar.widget.WIDGET_ACTION_CREATE_TASK
 import kotlinx.datetime.LocalDate
 
 internal class WidgetPendingIntents(private val context: Context) {
-    fun collectionAdapterIntent(kind: KgsWidgetKind, appWidgetId: Int): Intent =
-        Intent(context, KgsWidgetCollectionService::class.java).apply {
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            putExtra(EXTRA_WIDGET_KIND, kind.name)
-            data = Uri.parse("kgs-calendar://widget-collection/${kind.name}/$appWidgetId")
-        }
-
     fun collectionClickPendingIntent(kind: KgsWidgetKind, appWidgetId: Int): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             50_000 + appWidgetId * 10 + kind.ordinal,
             Intent(context, KgsWidgetActionReceiver::class.java).apply {
                 action = KgsWidgetProvider.ACTION_COLLECTION_CLICK
+                putExtra(com.kgs.calendar.widget.EXTRA_WIDGET_SOURCE, kind.name)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 data = Uri.parse("kgs-calendar://widget-collection-click/${kind.name}/$appWidgetId")
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,

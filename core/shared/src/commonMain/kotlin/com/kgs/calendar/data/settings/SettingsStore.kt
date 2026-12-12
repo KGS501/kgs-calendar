@@ -33,6 +33,41 @@ import kotlinx.datetime.LocalDate
 
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
+    /** One committed preference version for the entire widget pass, including its observers. */
+    val widgetPreferences: Flow<WidgetPreferences> = dataStore.data.map { prefs ->
+        WidgetPreferences(
+            agendaWidgetColorMode = agendaWidgetColorMode(prefs),
+            agendaWidgetThemeMode = agendaWidgetThemeMode(prefs),
+            collectionVisibility = collectionVisibility(prefs),
+            colorMode = colorMode(prefs),
+            dayWidgetColorMode = dayWidgetColorMode(prefs),
+            dayWidgetScalePercent = dayWidgetScalePercent(prefs),
+            dayWidgetStartAtCurrentHour = dayWidgetStartAtCurrentHour(prefs),
+            dayWidgetStartHour = dayWidgetStartHour(prefs),
+            dayWidgetThemeMode = dayWidgetThemeMode(prefs),
+            firstDayOfWeek = firstDayOfWeek(prefs),
+            languageMode = languageMode(prefs),
+            maxVisibleAllDayItems = maxVisibleAllDayItems(prefs),
+            monthWidgetColorMode = monthWidgetColorMode(prefs),
+            monthWidgetThemeMode = monthWidgetThemeMode(prefs),
+            multiWidgetColorMode = multiWidgetColorMode(prefs),
+            multiWidgetMonthPercent = multiWidgetMonthPercent(prefs),
+            multiWidgetThemeMode = multiWidgetThemeMode(prefs),
+            priorityAnimationsEnabled = priorityAnimationsEnabled(prefs),
+            showCompletedTasksInCalendar = showCompletedTasksInCalendar(prefs),
+            subtasksExpandedByDefault = subtasksExpandedByDefault(prefs),
+            taskColorMode = taskColorMode(prefs),
+            tasksWidgetColorMode = tasksWidgetColorMode(prefs),
+            tasksWidgetCreateMode = tasksWidgetCreateMode(prefs),
+            tasksWidgetDisplayMode = tasksWidgetDisplayMode(prefs),
+            tasksWidgetIncludeOverdue = tasksWidgetIncludeOverdue(prefs),
+            tasksWidgetSortMode = tasksWidgetSortMode(prefs),
+            tasksWidgetSubtaskDefaultMode = tasksWidgetSubtaskDefaultMode(prefs),
+            tasksWidgetThemeMode = tasksWidgetThemeMode(prefs),
+            themeMode = themeMode(prefs),
+        )
+    }.distinctUntilChanged()
+
     val lastBackgroundedAtMillis: Flow<Long?> = dataStore.data.map { prefs ->
         prefs[KEY_LAST_BACKGROUNDED_AT_MILLIS]
     }
@@ -47,12 +82,11 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    private inline fun <reified T : Enum<T>> enumFlow(
+    private inline fun <reified T : Enum<T>> enumValue(
+        prefs: Preferences,
         key: Preferences.Key<String>,
         default: T,
-    ): Flow<T> = dataStore.data.map { prefs ->
-        runCatching { enumValueOf<T>(prefs[key] ?: default.name) }.getOrDefault(default)
-    }
+    ): T = runCatching { enumValueOf<T>(prefs[key] ?: default.name) }.getOrDefault(default)
 
     val syncIntervalMinutes: Flow<Int> = dataStore.data.map { prefs ->
         (prefs[KEY_SYNC_INTERVAL_MINUTES] ?: 15).takeIf { it in SYNC_INTERVAL_MINUTES } ?: 15
@@ -76,99 +110,160 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }.getOrDefault(LocalDate.now())
     }
 
-    val themeMode: Flow<AppThemeMode> = enumFlow(KEY_THEME, AppThemeMode.KgsBlue)
+    private fun themeMode(prefs: Preferences): AppThemeMode =
+        enumValue(prefs, KEY_THEME, AppThemeMode.KgsBlue)
 
-    val colorMode: Flow<AppColorMode> = enumFlow(KEY_COLOR_MODE, AppColorMode.Auto)
+    val themeMode: Flow<AppThemeMode> = dataStore.data.map { themeMode(it) }
 
-    val monthWidgetThemeMode: Flow<WidgetThemeMode> = enumFlow(KEY_MONTH_WIDGET_THEME, WidgetThemeMode.FollowApp)
+    private fun colorMode(prefs: Preferences): AppColorMode =
+        enumValue(prefs, KEY_COLOR_MODE, AppColorMode.Auto)
 
-    val monthWidgetColorMode: Flow<WidgetColorMode> = enumFlow(KEY_MONTH_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+    val colorMode: Flow<AppColorMode> = dataStore.data.map { colorMode(it) }
 
-    val agendaWidgetThemeMode: Flow<WidgetThemeMode> = enumFlow(KEY_AGENDA_WIDGET_THEME, WidgetThemeMode.FollowApp)
+    private fun monthWidgetThemeMode(prefs: Preferences): WidgetThemeMode =
+        enumValue(prefs, KEY_MONTH_WIDGET_THEME, WidgetThemeMode.FollowApp)
 
-    val agendaWidgetColorMode: Flow<WidgetColorMode> = enumFlow(KEY_AGENDA_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+    val monthWidgetThemeMode: Flow<WidgetThemeMode> = dataStore.data.map { monthWidgetThemeMode(it) }
 
-    val tasksWidgetThemeMode: Flow<WidgetThemeMode> = enumFlow(KEY_TASKS_WIDGET_THEME, WidgetThemeMode.FollowApp)
+    private fun monthWidgetColorMode(prefs: Preferences): WidgetColorMode =
+        enumValue(prefs, KEY_MONTH_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
 
-    val tasksWidgetColorMode: Flow<WidgetColorMode> = enumFlow(KEY_TASKS_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+    val monthWidgetColorMode: Flow<WidgetColorMode> = dataStore.data.map { monthWidgetColorMode(it) }
 
-    val dayWidgetThemeMode: Flow<WidgetThemeMode> = enumFlow(KEY_DAY_WIDGET_THEME, WidgetThemeMode.FollowApp)
+    private fun agendaWidgetThemeMode(prefs: Preferences): WidgetThemeMode =
+        enumValue(prefs, KEY_AGENDA_WIDGET_THEME, WidgetThemeMode.FollowApp)
 
-    val dayWidgetColorMode: Flow<WidgetColorMode> = enumFlow(KEY_DAY_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+    val agendaWidgetThemeMode: Flow<WidgetThemeMode> = dataStore.data.map { agendaWidgetThemeMode(it) }
 
-    val multiWidgetThemeMode: Flow<WidgetThemeMode> = enumFlow(KEY_MULTI_WIDGET_THEME, WidgetThemeMode.FollowApp)
+    private fun agendaWidgetColorMode(prefs: Preferences): WidgetColorMode =
+        enumValue(prefs, KEY_AGENDA_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
 
-    val multiWidgetColorMode: Flow<WidgetColorMode> = enumFlow(KEY_MULTI_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+    val agendaWidgetColorMode: Flow<WidgetColorMode> = dataStore.data.map { agendaWidgetColorMode(it) }
 
-    val multiWidgetMonthPercent: Flow<Int> = dataStore.data.map { prefs ->
+    private fun tasksWidgetThemeMode(prefs: Preferences): WidgetThemeMode =
+        enumValue(prefs, KEY_TASKS_WIDGET_THEME, WidgetThemeMode.FollowApp)
+
+    val tasksWidgetThemeMode: Flow<WidgetThemeMode> = dataStore.data.map { tasksWidgetThemeMode(it) }
+
+    private fun tasksWidgetColorMode(prefs: Preferences): WidgetColorMode =
+        enumValue(prefs, KEY_TASKS_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+
+    val tasksWidgetColorMode: Flow<WidgetColorMode> = dataStore.data.map { tasksWidgetColorMode(it) }
+
+    private fun dayWidgetThemeMode(prefs: Preferences): WidgetThemeMode =
+        enumValue(prefs, KEY_DAY_WIDGET_THEME, WidgetThemeMode.FollowApp)
+
+    val dayWidgetThemeMode: Flow<WidgetThemeMode> = dataStore.data.map { dayWidgetThemeMode(it) }
+
+    private fun dayWidgetColorMode(prefs: Preferences): WidgetColorMode =
+        enumValue(prefs, KEY_DAY_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+
+    val dayWidgetColorMode: Flow<WidgetColorMode> = dataStore.data.map { dayWidgetColorMode(it) }
+
+    private fun multiWidgetThemeMode(prefs: Preferences): WidgetThemeMode =
+        enumValue(prefs, KEY_MULTI_WIDGET_THEME, WidgetThemeMode.FollowApp)
+
+    val multiWidgetThemeMode: Flow<WidgetThemeMode> = dataStore.data.map { multiWidgetThemeMode(it) }
+
+    private fun multiWidgetColorMode(prefs: Preferences): WidgetColorMode =
+        enumValue(prefs, KEY_MULTI_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
+
+    val multiWidgetColorMode: Flow<WidgetColorMode> = dataStore.data.map { multiWidgetColorMode(it) }
+
+    private fun multiWidgetMonthPercent(prefs: Preferences): Int =
         normalizeMultiWidgetMonthPercent(
             prefs[KEY_MULTI_WIDGET_MONTH_PERCENT] ?: DEFAULT_MULTI_WIDGET_MONTH_PERCENT,
         )
-    }
 
-    val tasksWidgetDisplayMode: Flow<WidgetTaskDisplayMode> =
-        enumFlow(KEY_TASKS_WIDGET_DISPLAY_MODE, WidgetTaskDisplayMode.Planned)
+    val multiWidgetMonthPercent: Flow<Int> = dataStore.data.map { multiWidgetMonthPercent(it) }
 
-    val tasksWidgetIncludeOverdue: Flow<Boolean> = dataStore.data.map { prefs ->
+    private fun tasksWidgetDisplayMode(prefs: Preferences): WidgetTaskDisplayMode =
+        enumValue(prefs, KEY_TASKS_WIDGET_DISPLAY_MODE, WidgetTaskDisplayMode.Planned)
+
+    val tasksWidgetDisplayMode: Flow<WidgetTaskDisplayMode> = dataStore.data.map { tasksWidgetDisplayMode(it) }
+
+    private fun tasksWidgetIncludeOverdue(prefs: Preferences): Boolean =
         prefs[KEY_TASKS_WIDGET_INCLUDE_OVERDUE] ?: true
-    }
 
-    val tasksWidgetSortMode: Flow<WidgetTaskSortMode> = enumFlow(KEY_TASKS_WIDGET_SORT_MODE, WidgetTaskSortMode.Date)
+    val tasksWidgetIncludeOverdue: Flow<Boolean> = dataStore.data.map { tasksWidgetIncludeOverdue(it) }
 
-    val tasksWidgetCreateMode: Flow<WidgetTaskCreateMode> = enumFlow(KEY_TASKS_WIDGET_CREATE_MODE, WidgetTaskCreateMode.Today)
+    private fun tasksWidgetSortMode(prefs: Preferences): WidgetTaskSortMode =
+        enumValue(prefs, KEY_TASKS_WIDGET_SORT_MODE, WidgetTaskSortMode.Date)
 
-    val tasksWidgetSubtaskDefaultMode: Flow<WidgetTaskSubtaskDefaultMode> =
-        enumFlow(KEY_TASKS_WIDGET_SUBTASK_DEFAULT_MODE, WidgetTaskSubtaskDefaultMode.FollowApp)
+    val tasksWidgetSortMode: Flow<WidgetTaskSortMode> = dataStore.data.map { tasksWidgetSortMode(it) }
 
-    val dayWidgetScalePercent: Flow<Int> = dataStore.data.map { prefs ->
+    private fun tasksWidgetCreateMode(prefs: Preferences): WidgetTaskCreateMode =
+        enumValue(prefs, KEY_TASKS_WIDGET_CREATE_MODE, WidgetTaskCreateMode.Today)
+
+    val tasksWidgetCreateMode: Flow<WidgetTaskCreateMode> = dataStore.data.map { tasksWidgetCreateMode(it) }
+
+    private fun tasksWidgetSubtaskDefaultMode(prefs: Preferences): WidgetTaskSubtaskDefaultMode =
+        enumValue(prefs, KEY_TASKS_WIDGET_SUBTASK_DEFAULT_MODE, WidgetTaskSubtaskDefaultMode.FollowApp)
+
+    val tasksWidgetSubtaskDefaultMode: Flow<WidgetTaskSubtaskDefaultMode> = dataStore.data.map { tasksWidgetSubtaskDefaultMode(it) }
+
+    private fun dayWidgetScalePercent(prefs: Preferences): Int =
         normalizeDayWidgetScalePercent(
             prefs[KEY_DAY_WIDGET_SCALE_PERCENT] ?: DEFAULT_DAY_WIDGET_SCALE_PERCENT,
         )
-    }
 
-    val dayWidgetStartHour: Flow<Int> = dataStore.data.map { prefs ->
+    val dayWidgetScalePercent: Flow<Int> = dataStore.data.map { dayWidgetScalePercent(it) }
+
+    private fun dayWidgetStartHour(prefs: Preferences): Int =
         normalizeDayWidgetStartHour(
             prefs[KEY_DAY_WIDGET_START_HOUR] ?: DEFAULT_DAY_WIDGET_START_HOUR,
         )
-    }
 
-    val dayWidgetStartAtCurrentHour: Flow<Boolean> = dataStore.data.map { prefs ->
+    val dayWidgetStartHour: Flow<Int> = dataStore.data.map { dayWidgetStartHour(it) }
+
+    private fun dayWidgetStartAtCurrentHour(prefs: Preferences): Boolean =
         prefs[KEY_DAY_WIDGET_START_AT_CURRENT_HOUR] ?: DEFAULT_DAY_WIDGET_START_AT_CURRENT_HOUR
-    }
 
-    val languageMode: Flow<AppLanguageMode> = enumFlow(KEY_LANGUAGE_MODE, AppLanguageMode.System)
+    val dayWidgetStartAtCurrentHour: Flow<Boolean> = dataStore.data.map { dayWidgetStartAtCurrentHour(it) }
 
-    val taskColorMode: Flow<TaskColorMode> = enumFlow(KEY_TASK_COLOR_MODE, TaskColorMode.Collection)
+    private fun languageMode(prefs: Preferences): AppLanguageMode =
+        enumValue(prefs, KEY_LANGUAGE_MODE, AppLanguageMode.System)
+
+    val languageMode: Flow<AppLanguageMode> = dataStore.data.map { languageMode(it) }
+
+    private fun taskColorMode(prefs: Preferences): TaskColorMode =
+        enumValue(prefs, KEY_TASK_COLOR_MODE, TaskColorMode.Collection)
+
+    val taskColorMode: Flow<TaskColorMode> = dataStore.data.map { taskColorMode(it) }
 
     val focusTitleOnCreate: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_FOCUS_TITLE_ON_CREATE] ?: false
     }
 
-    val firstDayOfWeek: Flow<DayOfWeek> = dataStore.data.map { prefs ->
+    private fun firstDayOfWeek(prefs: Preferences): DayOfWeek =
         runCatching {
             dayOfWeekOf((prefs[KEY_FIRST_DAY_OF_WEEK] ?: DayOfWeek.MONDAY.value).coerceIn(1, 7))
         }.getOrDefault(DayOfWeek.MONDAY)
-    }
 
-    val showCompletedTasksInCalendar: Flow<Boolean> = dataStore.data.map { prefs ->
+    val firstDayOfWeek: Flow<DayOfWeek> = dataStore.data.map { firstDayOfWeek(it) }
+
+    private fun showCompletedTasksInCalendar(prefs: Preferences): Boolean =
         prefs[KEY_SHOW_COMPLETED_TASKS] ?: true
-    }
+
+    val showCompletedTasksInCalendar: Flow<Boolean> = dataStore.data.map { showCompletedTasksInCalendar(it) }
 
     val showCalendarWeeks: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_SHOW_CALENDAR_WEEKS] ?: DEFAULT_SHOW_CALENDAR_WEEKS
     }
 
-    val priorityAnimationsEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    private fun priorityAnimationsEnabled(prefs: Preferences): Boolean =
         prefs[KEY_PRIORITY_ANIMATIONS_ENABLED] ?: true
-    }
+
+    val priorityAnimationsEnabled: Flow<Boolean> = dataStore.data.map { priorityAnimationsEnabled(it) }
 
     val overdueSummaryPriorityAnimationEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_OVERDUE_SUMMARY_PRIORITY_ANIMATION_ENABLED] ?: true
     }
 
-    val subtasksExpandedByDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+    private fun subtasksExpandedByDefault(prefs: Preferences): Boolean =
         prefs[KEY_SUBTASKS_EXPANDED_BY_DEFAULT] ?: true
-    }
+
+    val subtasksExpandedByDefault: Flow<Boolean> = dataStore.data.map { subtasksExpandedByDefault(it) }
 
     val autoLoadMapPreviews: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_AUTO_LOAD_MAP_PREVIEWS] ?: false
@@ -182,9 +277,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     /** Pro mode hides the app's explanations and hints, for more compact pages. */
     val proMode: Flow<Boolean> = dataStore.data.map { prefs -> prefs[KEY_PRO_MODE] ?: false }
 
-    val maxVisibleAllDayItems: Flow<Int> = dataStore.data.map { prefs ->
+    private fun maxVisibleAllDayItems(prefs: Preferences): Int =
         (prefs[KEY_MAX_VISIBLE_ALL_DAY_ITEMS] ?: 3).coerceIn(0, 10)
-    }
+
+    val maxVisibleAllDayItems: Flow<Int> = dataStore.data.map { maxVisibleAllDayItems(it) }
 
     val portraitMultiDayCount: Flow<Int> = dataStore.data.map { prefs ->
         (prefs[KEY_PORTRAIT_MULTI_DAY_COUNT] ?: prefs[KEY_MULTI_DAY_COUNT] ?: DEFAULT_MULTI_DAY_COUNT)
@@ -330,13 +426,14 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     /** Whole hidden calendars plus the calendars that hide only their events or only their tasks. */
-    val collectionVisibility: Flow<CollectionVisibility> = dataStore.data.map { prefs ->
+    private fun collectionVisibility(prefs: Preferences): CollectionVisibility =
         CollectionVisibility(
             hiddenCollectionHrefs = prefs[KEY_HIDDEN_COLLECTION_HREFS].orEmpty(),
             eventsHiddenIn = prefs[KEY_EVENTS_HIDDEN_COLLECTION_HREFS].orEmpty(),
             tasksHiddenIn = prefs[KEY_TASKS_HIDDEN_COLLECTION_HREFS].orEmpty(),
         )
-    }.distinctUntilChanged()
+
+    val collectionVisibility: Flow<CollectionVisibility> = dataStore.data.map { collectionVisibility(it) }.distinctUntilChanged()
 
     /** The calendars whose categories join the user's own, beyond the defaults (see [CategorySync]). */
     val categorySync: Flow<CategorySync> = dataStore.data.map { prefs ->

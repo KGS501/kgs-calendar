@@ -20,26 +20,8 @@ internal data class MonthNavSnapshot(
     val revision: Long,
 )
 
-internal fun selectMonthNavigationInitialPage(
-    cached: WidgetMonthPage?,
-): WidgetMonthPage? = cached
-
-internal data class MonthAuthoritativePageDecision(
-    val apply: Boolean,
-    val cache: Boolean,
-)
-
-internal fun authoritativeMonthPageDecision(
-    navigationCurrent: Boolean,
-    loadedGeneration: Long,
-    currentGeneration: Long,
-): MonthAuthoritativePageDecision = MonthAuthoritativePageDecision(
-    apply = navigationCurrent,
-    cache = navigationCurrent && loadedGeneration == currentGeneration,
-)
-
 internal fun monthCacheWindow(center: YearMonth): List<YearMonth> =
-    (-6L..6L).map(center::plusMonths)
+    listOf(0L, 1L, -1L, 2L, -2L).map(center::plusMonths)
 
 internal class MonthNavSynchronizationDomain {
     private val locks = ConcurrentHashMap<Int, Any>()

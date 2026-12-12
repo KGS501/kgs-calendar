@@ -1,7 +1,7 @@
 package com.kgs.calendar.widget
 
 import com.kgs.calendar.widget.model.multiWidgetRenderSignature
-import com.kgs.calendar.widget.model.shouldBuildMonthRemoteViews
+import com.kgs.calendar.widget.model.shouldBuildWidgetRemoteViews
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,21 +10,21 @@ class WidgetMonthRenderDecisionTest {
     @Test
     fun matchingCompleteSignatureSkipsRemoteViewsBuild() {
         assertFalse(
-            shouldBuildMonthRemoteViews("same") { candidate -> candidate == "same" },
+            shouldBuildWidgetRemoteViews("same") { candidate -> candidate == "same" },
         )
     }
 
     @Test
     fun changedCompleteSignatureBuildsRemoteViews() {
         assertTrue(
-            shouldBuildMonthRemoteViews("new") { candidate -> candidate == "old" },
+            shouldBuildWidgetRemoteViews("new") { candidate -> candidate == "old" },
         )
     }
 
     @Test
     fun skeletonWithoutSignatureAlwaysBuildsRemoteViews() {
         assertTrue(
-            shouldBuildMonthRemoteViews(null) { true },
+            shouldBuildWidgetRemoteViews(null) { true },
         )
     }
 

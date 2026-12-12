@@ -230,6 +230,7 @@ internal class WidgetTaskExpansionState(private val context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(key(appWidgetId, taskResourceHref), defaultExpanded)
 
+    @Synchronized
     fun toggle(appWidgetId: Int, taskResourceHref: String, defaultExpanded: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = key(appWidgetId, taskResourceHref)
@@ -243,6 +244,14 @@ internal class WidgetTaskExpansionState(private val context: Context) {
             .edit()
             .putBoolean(key(appWidgetId, taskResourceHref), expanded)
             .apply()
+    }
+
+    @Synchronized
+    fun clear(appWidgetId: Int) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("$EXPANDED_PREFIX$appWidgetId:") }.forEach { editor.remove(it) }
+        editor.apply()
     }
 
     private fun key(appWidgetId: Int, taskResourceHref: String): String =

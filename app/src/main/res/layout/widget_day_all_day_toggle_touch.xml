@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_day_all_day_toggle_root"
     android:layout_width="1dp"
     android:layout_height="1dp"
     android:background="@android:color/transparent"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:textSize="14sp"
     android:clickable="true"
     android:focusable="false" />

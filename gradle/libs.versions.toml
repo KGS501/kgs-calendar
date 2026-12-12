@@ -8,6 +8,7 @@ ksp = "2.3.8"
 composeBom = "2026.04.01"
 composeMultiplatform = "1.10.3"
 core = "1.18.0"
+coreRemoteviews = "1.1.0"
 activityCompose = "1.13.0"
 lifecycle = "2.10.0"
 room = "2.8.4"
@@ -34,6 +35,7 @@ jetbrainsLifecycle = "2.9.6"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
+androidx-core-remoteviews = { module = "androidx.core:core-remoteviews", version.ref = "coreRemoteviews" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }

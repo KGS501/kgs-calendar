@@ -154,9 +154,10 @@
         </receiver>
 
         <service
-            android:name=".widget.KgsWidgetCollectionService"
+            android:name="androidx.core.widget.RemoteViewsCompatService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
 
         <provider
             android:name=".widget.KgsWidgetImageProvider"
