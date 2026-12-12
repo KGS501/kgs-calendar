@@ -100,6 +100,13 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     val multiWidgetColorMode: Flow<WidgetColorMode> = enumFlow(KEY_MULTI_WIDGET_COLOR_MODE, WidgetColorMode.FollowApp)
 
+    private fun Preferences.widgetWeeks() = WidgetWeekSettings(
+        month = WidgetWeekSpan.fromWeeks(this[KEY_MONTH_WEEKS]),
+        multi = WidgetWeekSpan.fromWeeks(this[KEY_MULTI_WEEKS]),
+    )
+
+    val widgetWeeks: Flow<WidgetWeekSettings> = dataStore.data.map { it.widgetWeeks() }.distinctUntilChanged()
+
     val multiWidgetMonthPercent: Flow<Int> = dataStore.data.map { prefs ->
         normalizeMultiWidgetMonthPercent(
             prefs[KEY_MULTI_WIDGET_MONTH_PERCENT] ?: DEFAULT_MULTI_WIDGET_MONTH_PERCENT,
@@ -480,6 +487,17 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_MULTI_WIDGET_COLOR_MODE] = mode.name }
     }
 
+    suspend fun setMonthWeekSpan(span: WidgetWeekSpan) = setWeekSpan(KEY_MONTH_WEEKS, span)
+
+    suspend fun setMultiWeekSpan(span: WidgetWeekSpan) = setWeekSpan(KEY_MULTI_WEEKS, span)
+
+    private suspend fun setWeekSpan(key: Preferences.Key<Int>, span: WidgetWeekSpan) {
+        dataStore.edit { prefs ->
+            val count = span.weeks
+            if (count == null) prefs.remove(key) else prefs[key] = count
+        }
+    }
+
     suspend fun setMultiWidgetMonthPercent(monthPercent: Int) {
         dataStore.edit {
             it[KEY_MULTI_WIDGET_MONTH_PERCENT] = normalizeMultiWidgetMonthPercent(monthPercent)
@@ -780,6 +798,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_DAY_WIDGET_COLOR_MODE = stringPreferencesKey("day_widget_color_mode")
         private val KEY_MULTI_WIDGET_THEME = stringPreferencesKey("multi_widget_theme_mode")
         private val KEY_MULTI_WIDGET_COLOR_MODE = stringPreferencesKey("multi_widget_color_mode")
+        private val KEY_MONTH_WEEKS = intPreferencesKey("widget_month_visible_weeks")
+        private val KEY_MULTI_WEEKS = intPreferencesKey("widget_multi_visible_weeks")
         private val KEY_MULTI_WIDGET_MONTH_PERCENT = intPreferencesKey("multi_widget_month_percent")
         private val KEY_TASKS_WIDGET_DISPLAY_MODE = stringPreferencesKey("tasks_widget_display_mode")
         private val KEY_TASKS_WIDGET_INCLUDE_OVERDUE = booleanPreferencesKey("tasks_widget_include_overdue")

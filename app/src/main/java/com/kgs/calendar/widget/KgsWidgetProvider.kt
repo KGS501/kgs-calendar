@@ -1,5 +1,6 @@
 package com.kgs.calendar.widget
 
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -94,7 +95,8 @@ abstract class KgsWidgetProvider(
                         ACTION_MONTH_NEXT -> MonthCommand.Next
                         else -> MonthCommand.Today
                     }
-                    val snapshot = widgets.state.month.apply(appWidgetId, command)
+                    val span = WidgetWeekSpan.fromWeeks(intent.getIntExtra(EXTRA_WEEK_COUNT, 0))
+                    val snapshot = widgets.state.month.apply(appWidgetId, command, span = span)
                     navigateMonthAsync(widgets, appWidgetId, snapshot)
                 } else {
                     super.onReceive(context, intent)
@@ -333,6 +335,7 @@ abstract class KgsWidgetProvider(
         const val ACTION_DAY_TOGGLE_ALL_DAY = "com.kgs.calendar.widget.DAY_TOGGLE_ALL_DAY"
         const val ACTION_TASKS_SORT_NEXT = "com.kgs.calendar.widget.TASKS_SORT_NEXT"
         const val ACTION_COLLECTION_CLICK = "com.kgs.calendar.widget.COLLECTION_CLICK"
+        const val EXTRA_WEEK_COUNT = "com.kgs.calendar.widget.WEEK_COUNT"
         const val EXTRA_TASK_RESOURCE_HREF = "com.kgs.calendar.widget.TASK_RESOURCE_HREF"
 
         /** RECURRENCE-ID of the tapped occurrence of a recurring task; absent for single tasks. */

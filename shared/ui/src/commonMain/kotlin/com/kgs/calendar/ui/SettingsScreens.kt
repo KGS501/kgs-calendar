@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.ui.platform.deviceCalendarsName
 import com.kgs.calendar.ui.platform.PlatformFeatures
 import com.kgs.calendar.time.*
@@ -205,6 +206,8 @@ fun SettingsPage(
     onDayWidgetColorModeSelected: (WidgetColorMode) -> Unit,
     onMultiWidgetThemeSelected: (WidgetThemeMode) -> Unit,
     onMultiWidgetColorModeSelected: (WidgetColorMode) -> Unit,
+    onMonthWeekSpanSelected: (WidgetWeekSpan) -> Unit,
+    onMultiWeekSpanSelected: (WidgetWeekSpan) -> Unit,
     onMultiWidgetMonthPercentChanged: (Int) -> Unit,
     onTasksWidgetDisplayModeSelected: (WidgetTaskDisplayMode) -> Unit,
     onTasksWidgetIncludeOverdueChanged: (Boolean) -> Unit,
@@ -1384,6 +1387,9 @@ fun SettingsPage(
                     onThemeSelected = onMonthWidgetThemeSelected,
                     onColorModeSelected = onMonthWidgetColorModeSelected,
                 )
+                SettingsGroup(title = stringResource(Res.string.widget_content)) {
+                    WidgetWeekSpanRow(state.widgetSettings.visibleWeeks.month, onMonthWeekSpanSelected)
+                }
             }
             SettingsDestination.WidgetTasks -> {
                 WidgetLookGroup(
@@ -1468,6 +1474,7 @@ fun SettingsPage(
                     onColorModeSelected = onMultiWidgetColorModeSelected,
                 )
                 SettingsGroup(title = stringResource(Res.string.widget_content)) {
+                    WidgetWeekSpanRow(state.widgetSettings.visibleWeeks.multi, onMultiWeekSpanSelected)
                     SettingsSliderRow(
                         title = stringResource(Res.string.multi_widget_split),
                         subtitle = explanation(Res.string.multi_widget_split_help),
@@ -1888,6 +1895,21 @@ private fun SettingsLinkRow(
 }
 
 /** A widget's color scheme and light or dark mode. */
+@Composable
+private fun WidgetWeekSpanRow(selected: WidgetWeekSpan, onSelected: (WidgetWeekSpan) -> Unit) {
+    SettingsDropdownRow(
+        title = stringResource(Res.string.widget_visible_weeks),
+        options = WidgetWeekSpan.entries,
+        selected = selected,
+        label = { span ->
+            val count = span.weeks
+            if (count == null) appString(Res.string.widget_full_month)
+            else appString(Res.string.widget_weeks_count, count)
+        },
+        onSelected = onSelected,
+    )
+}
+
 @Composable
 private fun WidgetLookGroup(
     themeMode: WidgetThemeMode,

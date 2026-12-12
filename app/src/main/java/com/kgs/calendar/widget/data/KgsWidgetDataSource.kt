@@ -1,5 +1,6 @@
 package com.kgs.calendar.widget.data
 
+import com.kgs.calendar.widget.model.WidgetWeekWindow
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.time.dayMonthFormatter
@@ -69,7 +70,7 @@ internal class KgsWidgetDataSource(
     private fun textContext(locale: Locale): Context =
         context.withWidgetLocale(locale)
 
-    suspend fun loadSettings(kind: KgsWidgetKind): WidgetRenderSettings = coroutineScope {
+    suspend fun loadSettings(kind: KgsWidgetKind, weekAnchor: LocalDate? = null): WidgetRenderSettings = coroutineScope {
         val appThemeMode = async { settingsStore.themeMode.first() }
         val appColorMode = async { settingsStore.colorMode.first() }
         val widgetThemeMode = async {
@@ -107,10 +108,17 @@ internal class KgsWidgetDataSource(
         val dayWidgetStartHour = async { settingsStore.dayWidgetStartHour.first() }
         val dayWidgetStartAtCurrentHour = async { settingsStore.dayWidgetStartAtCurrentHour.first() }
         val multiWidgetMonthPercent = async { settingsStore.multiWidgetMonthPercent.first() }
+        val span = when (kind) {
+            KgsWidgetKind.Month -> settingsStore.widgetWeeks.first().month
+            KgsWidgetKind.Multi -> settingsStore.widgetWeeks.first().multi
+            else -> null
+        }
+        val weekStartsOn = firstDayOfWeek.await()
         val systemNightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         WidgetRenderSettings(
             locale = languageMode.await().toLocale(context),
-            firstDayOfWeek = firstDayOfWeek.await(),
+            firstDayOfWeek = weekStartsOn,
+            weekWindow = span?.let { WidgetWeekWindow.from(it, weekAnchor ?: LocalDate.now(zoneId), weekStartsOn) },
             collectionVisibility = collectionVisibility.await(),
             showCompletedTasks = showCompletedTasks.await(),
             themeMode = widgetThemeMode.await().resolve(appThemeMode.await()),

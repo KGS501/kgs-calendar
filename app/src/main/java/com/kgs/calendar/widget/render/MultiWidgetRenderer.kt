@@ -28,7 +28,6 @@ import com.kgs.calendar.widget.model.usesDirectCollectionItems
 import com.kgs.calendar.widget.theme.WidgetPalette
 import com.kgs.calendar.widget.withWidgetLocale
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.YearMonth
 import com.kgs.calendar.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -86,7 +85,7 @@ internal class MultiWidgetRenderer(
             reservedDp = 150f,
             textSp = monthSpec.titleTextSp,
         )
-        val showingCurrentMonth = page.month == YearMonth.from(today)
+        val showingToday = page.showsToday(today)
         views.setTextViewText(R.id.widget_multi_month_title, monthTitle)
         views.setTextColor(R.id.widget_multi_month_title, palette.text)
         views.setTextViewTextSize(
@@ -110,7 +109,7 @@ internal class MultiWidgetRenderer(
             widgetTodayDateIconBitmap(context, palette.onAccent, today.dayOfMonth),
         )
         views.setInt(R.id.widget_day_today, "setBackgroundResource", palette.badgeBackgroundRes)
-        views.setViewVisibility(R.id.widget_day_today, if (showingCurrentMonth) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_day_today, if (showingToday) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(
             R.id.widget_day_today,
             intents.monthTodayPendingIntent(appWidgetId, targetKind = KgsWidgetKind.Multi),
@@ -121,15 +120,15 @@ internal class MultiWidgetRenderer(
         views.setTextColor(R.id.widget_month_next, palette.accent)
         views.setOnClickPendingIntent(
             R.id.widget_month_prev,
-            intents.monthNavigationPendingIntent(appWidgetId, previous = true, targetKind = KgsWidgetKind.Multi),
+            intents.monthNavigationPendingIntent(appWidgetId, weeks = page.visibleWeeks, previous = true, targetKind = KgsWidgetKind.Multi),
         )
         views.setOnClickPendingIntent(
             R.id.widget_month_next,
-            intents.monthNavigationPendingIntent(appWidgetId, previous = false, targetKind = KgsWidgetKind.Multi),
+            intents.monthNavigationPendingIntent(appWidgetId, weeks = page.visibleWeeks, previous = false, targetKind = KgsWidgetKind.Multi),
         )
         views.setOnClickPendingIntent(
             R.id.widget_multi_month_title,
-            intents.openAppPendingIntent(KgsWidgetKind.Month, 66_000 + appWidgetId, page.month.atDay(1)),
+            intents.openAppPendingIntent(KgsWidgetKind.Month, 66_000 + appWidgetId, page.openDate),
         )
         monthPages.bindMonthPage(
             views = views,
@@ -174,7 +173,7 @@ internal class MultiWidgetRenderer(
 
         val multiMonthTitle = page.title(settings.locale)
         val hideMultiMonthTitle = shouldHideWidgetTitle(size.widthDp - contentPaddingDp * 2, multiMonthTitle, reservedDp = 150f, textSp = monthSpec.titleTextSp)
-        val showingCurrentMonth = page.month == YearMonth.from(today)
+        val showingToday = page.showsToday(today)
         views.setTextViewText(R.id.widget_multi_month_title, multiMonthTitle)
         views.setTextColor(R.id.widget_multi_month_title, palette.text)
         views.setTextViewTextSize(R.id.widget_multi_month_title, TypedValue.COMPLEX_UNIT_SP, monthSpec.titleTextSp)
@@ -187,17 +186,17 @@ internal class MultiWidgetRenderer(
         views.setOnClickPendingIntent(R.id.widget_multi_month_badge, intents.createEventPendingIntent(appWidgetId, today))
         views.setImageViewBitmap(R.id.widget_day_today, widgetTodayDateIconBitmap(context, palette.onAccent, today.dayOfMonth))
         views.setInt(R.id.widget_day_today, "setBackgroundResource", palette.badgeBackgroundRes)
-        views.setViewVisibility(R.id.widget_day_today, if (showingCurrentMonth) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_day_today, if (showingToday) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.widget_day_today, intents.monthTodayPendingIntent(appWidgetId, targetKind = KgsWidgetKind.Multi))
         views.setTextViewText(R.id.widget_month_prev, "\u2039")
         views.setTextViewText(R.id.widget_month_next, "\u203A")
         views.setTextColor(R.id.widget_month_prev, palette.accent)
         views.setTextColor(R.id.widget_month_next, palette.accent)
-        views.setOnClickPendingIntent(R.id.widget_month_prev, intents.monthNavigationPendingIntent(appWidgetId, previous = true, targetKind = KgsWidgetKind.Multi))
-        views.setOnClickPendingIntent(R.id.widget_month_next, intents.monthNavigationPendingIntent(appWidgetId, previous = false, targetKind = KgsWidgetKind.Multi))
+        views.setOnClickPendingIntent(R.id.widget_month_prev, intents.monthNavigationPendingIntent(appWidgetId, weeks = page.visibleWeeks, previous = true, targetKind = KgsWidgetKind.Multi))
+        views.setOnClickPendingIntent(R.id.widget_month_next, intents.monthNavigationPendingIntent(appWidgetId, weeks = page.visibleWeeks, previous = false, targetKind = KgsWidgetKind.Multi))
         views.setOnClickPendingIntent(
             R.id.widget_multi_month_title,
-            intents.openAppPendingIntent(KgsWidgetKind.Month, 66_000 + appWidgetId, page.month.atDay(1)),
+            intents.openAppPendingIntent(KgsWidgetKind.Month, 66_000 + appWidgetId, page.openDate),
         )
         monthPages.bindMonthPage(
             views = views,

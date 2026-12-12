@@ -150,9 +150,10 @@ internal class WidgetSnapshotLoader(
         options: Bundle,
     ): PreparedMonthWidgetRender {
         val settingsStarted = SystemClock.elapsedRealtime()
-        val settings = dataSource.loadSettings(KgsWidgetKind.Month)
+        val navigation = state.month.snapshot(appWidgetId)
+        val settings = dataSource.loadSettings(KgsWidgetKind.Month, navigation?.weekAnchor)
         val settingsMillis = SystemClock.elapsedRealtime() - settingsStarted
-        val month = state.month.month(appWidgetId, YearMonth.now(zoneId))
+        val month = navigation?.month ?: YearMonth.now(zoneId)
         val generation = state.dataGeneration.current()
         val cachedPage = state.monthPages.get(month, settings, zoneId.id, generation)
         val pageStarted = SystemClock.elapsedRealtime()
@@ -175,7 +176,8 @@ internal class WidgetSnapshotLoader(
         appWidgetId: Int,
         options: Bundle,
     ): PreparedMultiWidgetRender {
-        val settings = dataSource.loadSettings(KgsWidgetKind.Multi)
+        val navigation = state.month.snapshot(appWidgetId)
+        val settings = dataSource.loadSettings(KgsWidgetKind.Multi, navigation?.weekAnchor)
         val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
         val today = LocalDate.now(zoneId)
         val size = WidgetSize.from(context, options, KgsWidgetKind.Multi)
@@ -185,7 +187,7 @@ internal class WidgetSnapshotLoader(
             .roundToInt()
             .coerceIn(1, contentHeightDp - 1)
         val agendaPanelHeightDp = (contentHeightDp - monthPanelHeightDp).coerceAtLeast(1)
-        val month = state.month.month(appWidgetId, YearMonth.from(today))
+        val month = navigation?.month ?: YearMonth.from(today)
         val generation = state.dataGeneration.current()
         val cachedPage = state.monthPages.get(month, settings, zoneId.id, generation)
         val page = coroutineScope {

@@ -354,7 +354,8 @@ fun SettingsStore.widgetSettings(): Flow<WidgetSettingsUiState> = combine(
         ::DayWidgetBehaviour,
     ),
     multiWidgetMonthPercent,
-) { appearances, tasks, day, multiMonthPercent ->
+    widgetWeeks,
+) { appearances, tasks, day, multiMonthPercent, weeks ->
     WidgetSettingsUiState(
         monthWidgetColorMode = appearances.month.colorMode,
         monthWidgetThemeMode = appearances.month.themeMode,
@@ -366,6 +367,7 @@ fun SettingsStore.widgetSettings(): Flow<WidgetSettingsUiState> = combine(
         dayWidgetThemeMode = appearances.day.themeMode,
         multiWidgetColorMode = appearances.multi.colorMode,
         multiWidgetThemeMode = appearances.multi.themeMode,
+        visibleWeeks = weeks,
         multiWidgetMonthPercent = multiMonthPercent,
         tasksWidgetDisplayMode = tasks.displayMode,
         tasksWidgetIncludeOverdue = tasks.includeOverdue,

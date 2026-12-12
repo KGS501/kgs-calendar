@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.data.settings.WidgetWeekSettings
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.data.settings.ReminderPresets
@@ -46,6 +47,7 @@ data class WidgetSettingsUiState(
     val dayWidgetThemeMode: WidgetThemeMode = WidgetThemeMode.FollowApp,
     val multiWidgetColorMode: WidgetColorMode = WidgetColorMode.FollowApp,
     val multiWidgetThemeMode: WidgetThemeMode = WidgetThemeMode.FollowApp,
+    val visibleWeeks: WidgetWeekSettings = WidgetWeekSettings(),
     val multiWidgetMonthPercent: Int = SettingsStore.DEFAULT_MULTI_WIDGET_MONTH_PERCENT,
     val tasksWidgetDisplayMode: WidgetTaskDisplayMode = WidgetTaskDisplayMode.Planned,
     val tasksWidgetIncludeOverdue: Boolean = true,
