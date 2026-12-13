@@ -236,7 +236,7 @@ internal class KgsWidgetUpdater(private val widgets: WidgetDependencies) {
         val pageSource = widgets.monthPageSource(zoneId)
         val renderer = widgets.renderer(zoneId)
         val options = manager.getAppWidgetOptions(appWidgetId)
-        val settings = dataSource.loadSettings(kind)
+        val settings = dataSource.loadSettings(kind, snapshot.weekAnchor)
 
         fun applyIfCurrent(result: MonthWidgetRenderResult): Boolean =
             runCatching {

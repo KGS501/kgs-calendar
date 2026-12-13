@@ -747,6 +747,9 @@
     <string name="field_order_help">Drag the handle to change the order in the editor and the detail view.</string>
     <string name="color_mode">Light or dark</string>
     <string name="widget_look">Look</string>
+    <string name="widget_visible_weeks">Visible weeks</string>
+    <string name="widget_full_month">Full month</string>
+    <string name="widget_weeks_count">%1$d weeks</string>
     <string name="widget_content">Content</string>
     <string name="calendar_show_in_views">Show in calendar</string>
     <string name="calendar_hide_mutes_reminders">Hidden items send no reminders</string>

@@ -747,6 +747,9 @@
     <string name="field_order_help">Ziehe am Griff, um die Reihenfolge im Editor und in der Detailansicht zu ändern.</string>
     <string name="color_mode">Hell oder dunkel</string>
     <string name="widget_look">Aussehen</string>
+    <string name="widget_visible_weeks">Sichtbare Wochen</string>
+    <string name="widget_full_month">Ganzer Monat</string>
+    <string name="widget_weeks_count">%1$d Wochen</string>
     <string name="widget_content">Inhalt</string>
     <string name="calendar_show_in_views">Im Kalender anzeigen</string>
     <string name="calendar_hide_mutes_reminders">Ausgeblendete Einträge erinnern nicht</string>

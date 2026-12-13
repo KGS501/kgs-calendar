@@ -12,6 +12,10 @@ import kotlinx.coroutines.flow.first
 
 private const val WIDGET_MONTH_MAX_LANES = 10
 
+// Full month pages always have five or six rows, including a four-week February.
+// Shorter pages show every day in the window, including days in adjacent months.
+private val Int.isWeekWindow: Boolean get() = this in 2..4
+
 internal object WidgetMonthModel {
     fun gridStart(month: YearMonth, firstDayOfWeek: DayOfWeek): LocalDate {
         val first = month.atDay(1)
@@ -30,11 +34,13 @@ internal object WidgetMonthModel {
         rowCount: Int,
         monthLayout: WidgetMonthLayout,
     ): WidgetMonthPage {
-        val cells = (0 until 42).map { offset ->
+        val compact = rowCount.isWeekWindow
+        val cellCount = if (compact) rowCount * 7 else 42
+        val cells = (0 until cellCount).map { offset ->
             val date = start.plusDays(offset.toLong())
             WidgetMonthCellContent(
                 date = date,
-                inCurrentMonth = YearMonth.from(date) == month,
+                inCurrentMonth = compact || YearMonth.from(date) == month,
                 items = monthLayout.itemsByDay[date].orEmpty(),
                 totalItemCount = monthLayout.totalByDay[date] ?: 0,
             )
@@ -57,7 +63,7 @@ internal object WidgetMonthModel {
             val rowEndDate = rowStartDate.plusDays(6)
             val rowDays = (0 until 7)
                 .map { rowStartDate.plusDays(it.toLong()) }
-                .filter { YearMonth.from(it) == month }
+                .filter { rowCount.isWeekWindow || YearMonth.from(it) == month }
             if (rowDays.isEmpty()) return@repeat
             val rowStart = rowDays.first()
             val rowEnd = rowDays.last()
@@ -166,8 +172,21 @@ internal data class WidgetMonthPage(
     val rowCount: Int,
     val cells: List<WidgetMonthCellContent>,
 ) {
-    fun title(locale: Locale): String =
-        month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+    val visibleWeeks: Int? get() = rowCount.takeIf { it.isWeekWindow }
+
+    val openDate: LocalDate get() = if (visibleWeeks == null) month.atDay(1) else cells.first().date
+
+    fun showsToday(today: LocalDate): Boolean =
+        if (visibleWeeks == null) month == YearMonth.from(today) else today in openDate..cells.last().date
+
+    fun title(locale: Locale): String {
+        val first = YearMonth.from(openDate)
+        val last = if (visibleWeeks == null) first else YearMonth.from(cells.last().date)
+        if (first == last) return first.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+        val short = DateTimeFormatter.ofPattern("MMM", locale)
+        val withYear = DateTimeFormatter.ofPattern("MMM yyyy", locale)
+        return first.format(if (first.year == last.year) short else withYear) + "–" + last.format(withYear)
+    }
 }
 
 internal fun WidgetMonthPage.loadingSkeleton(color: Int): WidgetMonthPage = copy(

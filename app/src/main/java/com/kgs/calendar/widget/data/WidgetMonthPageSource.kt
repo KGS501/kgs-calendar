@@ -33,8 +33,9 @@ internal class WidgetMonthPageSource(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
     suspend fun load(month: YearMonth, settings: WidgetRenderSettings): WidgetMonthPage {
-        val start = WidgetMonthModel.gridStart(month, settings.firstDayOfWeek)
-        val rowCount = WidgetMonthModel.rowCount(month, settings.firstDayOfWeek)
+        val window = settings.weekWindow
+        val start = window?.start ?: WidgetMonthModel.gridStart(month, settings.firstDayOfWeek)
+        val rowCount = window?.rows ?: WidgetMonthModel.rowCount(month, settings.firstDayOfWeek)
         val endExclusive = start.plusDays((rowCount * 7).toLong())
         val monthLayout = loadLayout(month, start, rowCount, endExclusive, settings)
         return WidgetMonthModel.page(
@@ -106,6 +107,8 @@ internal fun warmWidgetMonthPageCache(
     centerMonth: YearMonth,
     settings: WidgetRenderSettings,
 ) {
+    // A compact window is already tied to exact dates. Warming other months would repeat the same query.
+    if (settings.weekWindow != null) return
     val dataGeneration = widgets.state.dataGeneration
     val monthPages = widgets.state.monthPages
     val generation = dataGeneration.current()

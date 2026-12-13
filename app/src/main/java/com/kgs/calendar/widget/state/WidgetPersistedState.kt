@@ -1,5 +1,6 @@
 package com.kgs.calendar.widget.state
 
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.Context
@@ -20,9 +21,10 @@ internal class WidgetMonthState(private val context: Context) {
         appWidgetId: Int,
         command: MonthCommand,
         clock: Clock = Clock.systemDefaultZone(),
+        span: WidgetWeekSpan = WidgetWeekSpan.FullMonth,
     ): MonthNavSnapshot =
         WidgetMonthNavigation(PreferencesMonthNavStorage(preferences()), clock)
-            .navigate(appWidgetId, command)
+            .navigate(appWidgetId, command, span)
 
     fun isCurrent(snapshot: MonthNavSnapshot): Boolean =
         WidgetMonthNavigation(
@@ -49,8 +51,9 @@ internal class WidgetMonthState(private val context: Context) {
             clock = Clock.systemDefaultZone(),
         ).applyIfRevisionCurrent(appWidgetId, revision, block)
 
-    fun month(appWidgetId: Int, fallback: YearMonth): YearMonth =
-        PreferencesMonthNavStorage(preferences()).read(appWidgetId)?.month ?: fallback
+    fun snapshot(appWidgetId: Int): MonthNavSnapshot? = PreferencesMonthNavStorage(preferences()).read(appWidgetId)
+
+    fun month(appWidgetId: Int, fallback: YearMonth): YearMonth = snapshot(appWidgetId)?.month ?: fallback
 
     fun revision(appWidgetId: Int): Long =
         PreferencesMonthNavStorage(preferences()).read(appWidgetId)?.revision ?: 0L
@@ -59,6 +62,7 @@ internal class WidgetMonthState(private val context: Context) {
         synchronization.withWidgetLock(appWidgetId) {
             preferences().edit()
                 .remove("$MONTH_PREFIX$appWidgetId")
+                .remove("$WEEK_ANCHOR_PREFIX$appWidgetId")
                 .remove("$PAGE_PREFIX$appWidgetId")
                 .remove("$DIRECTION_PREFIX$appWidgetId")
                 .remove("$REVISION_PREFIX$appWidgetId")
@@ -72,6 +76,7 @@ internal class WidgetMonthState(private val context: Context) {
     private companion object {
         const val PREFS_NAME = "kgs_widget_state"
         const val MONTH_PREFIX = "month_"
+        const val WEEK_ANCHOR_PREFIX = "month_week_anchor_"
         const val PAGE_PREFIX = "month_page_"
         const val DIRECTION_PREFIX = "month_direction_"
         const val REVISION_PREFIX = "month_revision_"
@@ -88,6 +93,7 @@ internal class WidgetMonthState(private val context: Context) {
             check(
                 preferences.edit()
                     .putString("$MONTH_PREFIX$widgetId", updated.month.toString())
+                    .putString("$WEEK_ANCHOR_PREFIX$widgetId", updated.weekAnchor?.toString())
                     .putInt("$PAGE_PREFIX$widgetId", updated.page.coerceIn(0, 1))
                     .putInt("$DIRECTION_PREFIX$widgetId", updated.direction.coerceIn(-1, 1))
                     .putLong("$REVISION_PREFIX$widgetId", updated.revision)
@@ -132,6 +138,8 @@ internal class WidgetMonthState(private val context: Context) {
             return MonthNavSnapshot(
                 widgetId = widgetId,
                 month = month,
+                weekAnchor = preferences.getString("$WEEK_ANCHOR_PREFIX$widgetId", null)
+                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                 page = preferences.getInt("$PAGE_PREFIX$widgetId", 0).coerceIn(0, 1),
                 direction = preferences.getInt("$DIRECTION_PREFIX$widgetId", 0).coerceIn(-1, 1),
                 revision = preferences.getLong("$REVISION_PREFIX$widgetId", 0L),
