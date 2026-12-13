@@ -1,5 +1,6 @@
 package com.kgs.calendar.widget.model
 
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.res.Configuration
@@ -19,9 +20,21 @@ import com.kgs.calendar.widget.WIDGET_DAY_HOUR_ROW_HEIGHT_DP
 import kotlinx.datetime.DayOfWeek
 import java.util.Locale
 
+/** Resolve once per render. Cache lookup, queries and publication must agree across midnight. */
+internal data class WidgetWeekWindow(val start: LocalDate, val rows: Int) {
+    companion object {
+        fun from(span: WidgetWeekSpan, anchor: LocalDate, firstDay: DayOfWeek): WidgetWeekWindow? {
+            val rows = span.weeks ?: return null
+            val offset = (anchor.dayOfWeek.value - firstDay.value + 7) % 7
+            return WidgetWeekWindow(anchor.minusDays(offset.toLong()), rows)
+        }
+    }
+}
+
 internal data class WidgetRenderSettings(
     val locale: Locale = Locale.getDefault(),
     val firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+    val weekWindow: WidgetWeekWindow? = null,
     val collectionVisibility: CollectionVisibility = CollectionVisibility(),
     val showCompletedTasks: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.KgsBlue,

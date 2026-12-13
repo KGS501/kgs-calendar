@@ -21,6 +21,7 @@ data class WidgetPreferences(
     val monthWidgetThemeMode: WidgetThemeMode,
     val multiWidgetColorMode: WidgetColorMode,
     val multiWidgetMonthPercent: Int,
+    val visibleWeeks: WidgetWeekSettings,
     val multiWidgetThemeMode: WidgetThemeMode,
     val priorityAnimationsEnabled: Boolean,
     val showCompletedTasksInCalendar: Boolean,

@@ -60,6 +60,7 @@ internal fun widgetMonthPageModelNamespace(
     append(WIDGET_MONTH_RENDER_SIGNATURE_VERSION)
     append('|').append(settings.locale.toLanguageTag())
     append('|').append(settings.firstDayOfWeek.name)
+    settings.weekWindow?.let { append("|weeks=").append(it.rows).append('@').append(it.start) }
     append('|').append(settings.taskColorMode.name)
     append('|').append(settings.collectionVisibility.signature())
     append('|').append(zoneId)

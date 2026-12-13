@@ -17,6 +17,10 @@ import com.kgs.calendar.data.RepositoryHarness
 import com.kgs.calendar.data.TEST_ZONE
 import com.kgs.calendar.data.eventPayload
 import com.kgs.calendar.data.settings.SettingsStore
+import com.kgs.calendar.data.settings.WidgetWeekSettings
+import com.kgs.calendar.data.settings.WidgetWeekSpan
+import com.kgs.calendar.widget.model.MonthCommand
+import kotlinx.coroutines.flow.first
 import com.kgs.calendar.data.settings.WidgetTaskDisplayMode
 import com.kgs.calendar.data.taskPayload
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
@@ -125,6 +129,43 @@ class WidgetKindRenderingTest {
 
         val items = collectionItems(snapshot)
         assertTrue(texts(items.single()).contains("Write report"))
+    }
+
+    @Test
+    fun compactWeeksPersistIndependentlyAndOnlyRenderSelectedRows() = runBlocking {
+        val store = widgets.settingsStore
+        assertEquals(WidgetWeekSettings(), store.widgetWeeks.first())
+        store.setFirstDayOfWeek(DayOfWeek.SUNDAY)
+        store.setMonthWeekSpan(WidgetWeekSpan.Two)
+        store.setMultiWeekSpan(WidgetWeekSpan.Four)
+        assertEquals(WidgetWeekSettings(WidgetWeekSpan.Two, WidgetWeekSpan.Four), store.widgetWeeks.first())
+
+        val renderer = widgets.renderer()
+        val month = renderer.prepareMonthUpdate(appWidgetId, Bundle())
+        val multi = renderer.prepareMultiUpdate(appWidgetId + 1, Bundle())
+        assertEquals(14, month.page.cells.size)
+        assertEquals(28, multi.page.cells.size)
+        assertEquals(DayOfWeek.SUNDAY, month.page.openDate.dayOfWeek)
+        assertTrue(month.page.showsToday(today))
+        assertEquals(month.page.openDate, multi.page.openDate)
+        assertEquals(3, month.page.cells.single { it.date == today }.totalItemCount)
+        val monthView = renderer.renderMonthUpdate(month).views.apply(context, FrameLayout(context))
+        val multiView = renderer.render(KgsWidgetKind.Multi, appWidgetId + 1, Bundle(), preparedMulti = multi)
+            .apply(context, FrameLayout(context))
+        // Each grid has a weekday header in addition to the selected rows.
+        assertEquals(3, monthView.findViewById<ViewGroup>(R.id.widget_month_page_a).childCount)
+        assertEquals(5, multiView.findViewById<ViewGroup>(R.id.widget_month_section).childCount)
+
+        widgets.state.month.apply(appWidgetId, MonthCommand.Next, span = WidgetWeekSpan.Two)
+        val next = renderer.prepareMonthUpdate(appWidgetId, Bundle())
+        assertEquals(month.page.cells.last().date.plusDays(1), next.page.openDate)
+        assertFalse(next.page.showsToday(today))
+        assertTrue(next.signature != month.signature)
+        widgets.state.month.apply(appWidgetId, MonthCommand.Today)
+        assertEquals(month.page, renderer.prepareMonthUpdate(appWidgetId, Bundle()).page)
+        store.setMonthWeekSpan(WidgetWeekSpan.FullMonth)
+        assertEquals(WidgetWeekSettings(multi = WidgetWeekSpan.Four), store.widgetWeeks.first())
+        assertTrue(renderer.prepareMonthUpdate(appWidgetId, Bundle()).page.rowCount in 5..6)
     }
 
     @Test

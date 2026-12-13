@@ -4,8 +4,11 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.widget.model.MonthCommand
+import com.kgs.calendar.widget.render.WidgetPendingIntents
 import com.kgs.calendar.widget.state.WidgetStateStore
+import org.robolectric.Shadows.shadowOf
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import org.junit.Assert.assertEquals
@@ -53,6 +56,47 @@ class WidgetStateStoreTest {
         assertFalse(legacyPreferences.contains("month_page_11"))
         assertFalse(legacyPreferences.contains("month_direction_11"))
         assertFalse(legacyPreferences.contains("month_revision_11"))
+    }
+
+    @Test
+    fun navigationIntentsKeepDifferentPageSizesIndependent() {
+        val intents = WidgetPendingIntents(context)
+        val short = intents.monthNavigationPendingIntent(11, previous = false, weeks = 2)
+        val full = intents.monthNavigationPendingIntent(11, previous = false, weeks = null)
+        val multi = intents.monthNavigationPendingIntent(11, previous = false, weeks = 4, targetKind = KgsWidgetKind.Multi)
+        val extra = KgsWidgetProvider.EXTRA_WEEK_COUNT
+        assertEquals(2, shadowOf(short).savedIntent.getIntExtra(extra, -1))
+        assertEquals(0, shadowOf(full).savedIntent.getIntExtra(extra, -1))
+        assertEquals(4, shadowOf(multi).savedIntent.getIntExtra(extra, -1))
+        assertFalse(shadowOf(short).savedIntent.filterEquals(shadowOf(full).savedIntent))
+        assertEquals(KgsMultiWidgetProvider::class.java.name, shadowOf(multi).savedIntent.component?.className)
+    }
+
+    @Test
+    fun compactNavigationSurvivesRecreationAndTodayResumesFollowingTheCurrentWeek() {
+        val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-31T12:00:00Z"), java.time.ZoneOffset.UTC)
+        val state = WidgetStateStore(context)
+        val first = state.month.apply(11, MonthCommand.Next, clock, WidgetWeekSpan.Two)
+        assertEquals(LocalDate(2027, 1, 14), first.weekAnchor)
+        assertEquals(YearMonth(2027, 1), first.month)
+        val restored = WidgetStateStore(context)
+        assertEquals(first, restored.month.snapshot(11))
+        assertEquals(null, restored.month.snapshot(12))
+        val next = restored.month.apply(11, MonthCommand.Next, clock, WidgetWeekSpan.Two)
+        assertEquals(LocalDate(2027, 1, 28), next.weekAnchor)
+        assertFalse(restored.month.isCurrent(first))
+        val back = restored.month.apply(11, MonthCommand.Previous, clock, WidgetWeekSpan.Two)
+        assertEquals(first.weekAnchor, back.weekAnchor)
+        val live = restored.month.apply(11, MonthCommand.Previous, clock, WidgetWeekSpan.Two)
+        assertEquals(null, live.weekAnchor)
+        restored.month.apply(11, MonthCommand.Next, clock, WidgetWeekSpan.Three)
+        val today = restored.month.apply(11, MonthCommand.Today, clock)
+        assertEquals(null, today.weekAnchor)
+        assertEquals(YearMonth(2026, 12), today.month)
+        assertFalse(legacyPreferences.contains("month_week_anchor_11"))
+        restored.month.apply(11, MonthCommand.Previous, clock, WidgetWeekSpan.Four)
+        restored.month.clear(11)
+        assertFalse(legacyPreferences.contains("month_week_anchor_11"))
     }
 
     @Test

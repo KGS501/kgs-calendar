@@ -65,13 +65,15 @@ internal class KgsWidgetDataSource(
         context.withWidgetLocale(locale)
 
     private val preferences = ReadCache<Unit, WidgetPreferences>()
-    private val settings = ReadCache<KgsWidgetKind, WidgetRenderSettings>()
+    private val settings = ReadCache<Pair<KgsWidgetKind, LocalDate?>, WidgetRenderSettings>()
     private val agenda = ReadCache<WidgetRenderSettings, List<WidgetListRow>>()
     private val timelines = ReadCache<Pair<LocalDate, WidgetRenderSettings>, WidgetDayTimeline>()
 
-    suspend fun loadSettings(kind: KgsWidgetKind) = settings.get(kind) {
-        preferences.get(Unit) { settingsStore.widgetPreferences.first() }.forWidget(context, kind)
-    }
+    suspend fun loadSettings(kind: KgsWidgetKind, weekAnchor: LocalDate? = null) =
+        settings.get(kind to weekAnchor) {
+            preferences.get(Unit) { settingsStore.widgetPreferences.first() }
+                .forWidget(context, kind, weekAnchor ?: snapshotDate)
+        }
 
     suspend fun dayTimeline(day: LocalDate, settings: WidgetRenderSettings) =
         timelines.get(day to settings) { buildTimeline(day, settings) }

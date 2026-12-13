@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.WidgetPreferences
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.data.settings.WidgetTaskSortMode
 import com.kgs.calendar.widget.data.forWidget
 import com.kgs.calendar.widget.update.widgetsAffectedBy
@@ -39,6 +40,8 @@ class WidgetRefreshCoverageTest {
             KgsWidgetKind.entries.toSet() - KgsWidgetKind.Month,
             affected(before.copy(priorityAnimationsEnabled = !before.priorityAnimationsEnabled)),
         )
+        assertEquals(setOf(KgsWidgetKind.Month), affected(before.copy(visibleWeeks = before.visibleWeeks.copy(month = WidgetWeekSpan.Two))))
+        assertEquals(setOf(KgsWidgetKind.Multi), affected(before.copy(visibleWeeks = before.visibleWeeks.copy(multi = WidgetWeekSpan.Three))))
         assertEquals(emptySet<KgsWidgetKind>(), affected(before))
     }
 

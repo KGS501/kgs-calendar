@@ -10,6 +10,10 @@ Routine refreshes run with two slots. An interaction can enter its widget's queu
 
 Each refresh batch shares an immutable preferences snapshot, identical range queries and prepared calendar data. Events and tasks can load concurrently. Failed reads leave the cache so a later request can retry. Month preloading checks the selected month, next, previous, two ahead and two behind in that order. It waits for a quiet interval and stops when the screen turns off, battery saver starts or the data changes.
 
+## Visible weeks
+
+Month and Multi each have a visible weeks setting. Full month keeps the five or six row calendar. Two, three or four weeks starts at the configured first day of this week. The arrows page through consecutive ranges and Today resumes following the current week. The size is shared by widgets of the same kind. The displayed date is saved separately per widget. Compact pages query the exact visible range and skip speculative full-month preloading.
+
 ## Rendering
 
 Tasks, Agenda and Multi share native card layouts. A one-child ViewFlipper animates the whole card when enabled. Each of three priority levels has two timings selected by stable item identity. Unchanged signatures skip publication to avoid restarting motion. AndroidX supplies inline collections from Android 12L and a scrolling compatibility service on earlier releases.

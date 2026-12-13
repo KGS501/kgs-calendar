@@ -89,12 +89,14 @@ internal class WidgetPendingIntents(private val context: Context) {
     fun monthNavigationPendingIntent(
         appWidgetId: Int,
         previous: Boolean,
+        weeks: Int?,
         targetKind: KgsWidgetKind = KgsWidgetKind.Month,
     ): PendingIntent {
         val intent = Intent(context, targetKind.providerClass).apply {
+            putExtra(KgsWidgetProvider.EXTRA_WEEK_COUNT, weeks ?: 0)
             action = if (previous) KgsWidgetProvider.ACTION_MONTH_PREVIOUS else KgsWidgetProvider.ACTION_MONTH_NEXT
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            data = Uri.parse("kgs-calendar://widget-month/${targetKind.name}/${if (previous) "previous" else "next"}/$appWidgetId")
+            data = Uri.parse("kgs-calendar://widget-month/${targetKind.name}/${if (previous) "previous" else "next"}/$appWidgetId/${weeks ?: 0}")
         }
         return PendingIntent.getBroadcast(
             context,

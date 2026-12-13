@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.data.settings.ReminderPresets
@@ -80,6 +81,20 @@ class SettingsActions constructor(
                 KgsWidgetKind.Multi -> settingsStore.setMultiWidgetColorMode(mode)
             }
             manualRefresh?.update(kind, forceFullDayUpdate = kind == KgsWidgetKind.Day)
+        }
+    }
+
+    fun setMonthWeekSpan(span: WidgetWeekSpan) {
+        scope.launch {
+            settingsStore.setMonthWeekSpan(span)
+            manualRefresh?.update(KgsWidgetKind.Month)
+        }
+    }
+
+    fun setMultiWeekSpan(span: WidgetWeekSpan) {
+        scope.launch {
+            settingsStore.setMultiWeekSpan(span)
+            manualRefresh?.update(KgsWidgetKind.Multi)
         }
     }
 

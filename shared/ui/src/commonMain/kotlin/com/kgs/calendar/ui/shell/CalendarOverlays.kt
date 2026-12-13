@@ -202,6 +202,8 @@ fun SettingsOverlay(
             onDayWidgetColorModeSelected = { viewModel.settings.setWidgetColorMode(KgsWidgetKind.Day, it) },
             onMultiWidgetThemeSelected = { viewModel.settings.setWidgetThemeMode(KgsWidgetKind.Multi, it) },
             onMultiWidgetColorModeSelected = { viewModel.settings.setWidgetColorMode(KgsWidgetKind.Multi, it) },
+            onMonthWeekSpanSelected = viewModel.settings::setMonthWeekSpan,
+            onMultiWeekSpanSelected = viewModel.settings::setMultiWeekSpan,
             onMultiWidgetMonthPercentChanged = viewModel.settings::setMultiWidgetMonthPercent,
             onTasksWidgetDisplayModeSelected = viewModel.settings::setTasksWidgetDisplayMode,
             onTasksWidgetIncludeOverdueChanged = viewModel.settings::setTasksWidgetIncludeOverdue,
