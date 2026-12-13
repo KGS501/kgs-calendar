@@ -1084,7 +1084,7 @@ private fun AllDayViewportChip(
                         boxSize = 18.dp,
                         iconSize = 15.dp,
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(if (showsPriorityLabel(item.task)) 2.dp else 4.dp))
                     PriorityLabel(item.task, textColor)
                 }
                 Text(
@@ -1647,7 +1647,7 @@ private fun OverdueTaskChip(
                 boxSize = 18.dp,
                 iconSize = 15.dp,
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(if (showsPriorityLabel(task)) 2.dp else 4.dp))
             PriorityLabel(task, textColor)
             FadingTimedText(
                 text = task.title,
@@ -1841,7 +1841,7 @@ private fun AllDayTaskChip(
                     )
                 }
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(if (task != null && showsPriorityLabel(task)) 2.dp else 4.dp))
             if (task != null) PriorityLabel(task, checkTint)
             Text(
                 text = title,

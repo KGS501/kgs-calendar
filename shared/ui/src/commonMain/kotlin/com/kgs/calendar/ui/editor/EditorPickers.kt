@@ -366,6 +366,7 @@ fun LocationChoiceRow(title: String, subtitle: String, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = editorSectionColor(),

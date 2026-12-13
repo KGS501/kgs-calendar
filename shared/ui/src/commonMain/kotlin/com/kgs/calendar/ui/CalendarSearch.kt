@@ -508,7 +508,7 @@ private fun StackedCalendarDots(calendars: List<Pair<String, Color>>) {
 
 /** A calendar's color as a circle: filled when the calendar is searched, a ring when it is not. */
 @Composable
-private fun CalendarColorDot(color: Color, filled: Boolean) {
+internal fun CalendarColorDot(color: Color, filled: Boolean) {
     val fill by animateColorAsState(
         targetValue = if (filled) color else Color.Transparent,
         animationSpec = tween(MotionShort, easing = MotionStandard),

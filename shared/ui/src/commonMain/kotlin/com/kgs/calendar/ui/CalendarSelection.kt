@@ -8,7 +8,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -67,16 +72,45 @@ internal fun Modifier.selectionInput(
                 }
             }
         }
-    }.drawWithContent {
-        drawContent()
-        if (selection.items.isNotEmpty() && item().selectionKey in selection.items) {
-            val radius = CornerRadius(8.dp.toPx())
-            drawRoundRect(Color(0x362D83FF), cornerRadius = radius)
-            drawRoundRect(Color.White, cornerRadius = radius, style = Stroke(6.dp.toPx()))
-            drawRoundRect(Color(0xFF1768DC), cornerRadius = radius, style = Stroke(3.dp.toPx()))
+    }.composed {
+        // Within the card's own bounds: a thin ring in the ink colour on the card's edge, a hairline
+        // of the page between it and the card, and the card's content drawn a little smaller inside,
+        // so the ring never overlaps the card's text or its neighbours.
+        val selected = selection.items.isNotEmpty() && item().selectionKey in selection.items
+        val progress by animateFloatAsState(
+            if (selected) 1f else 0f, tween(MotionShort, easing = MotionStandard), label = "selectionRing",
+        )
+        val ink = WarmInk
+        val page = MaterialTheme.colorScheme.background
+        Modifier.drawWithContent {
+            if (progress <= 0.001f) {
+                drawContent()
+                return@drawWithContent
+            }
+            val ring = 1.5.dp.toPx() * progress
+            val gap = 1.5.dp.toPx() * progress
+            val inset = ring + gap
+            // Uniform, so text keeps its shape; the tighter axis decides, short cards included.
+            val scale = minOf((size.width - 2 * inset) / size.width, (size.height - 2 * inset) / size.height)
+                .coerceIn(0.82f, 1f)
+            withTransform({ scale(scale, scale, center) }) { this@drawWithContent.drawContent() }
+            val radius = minOf(10.dp.toPx(), size.minDimension / 2)
+            drawRoundRect(
+                page,
+                topLeft = Offset(ring + gap / 2, ring + gap / 2),
+                size = Size(size.width - 2 * ring - gap, size.height - 2 * ring - gap),
+                cornerRadius = CornerRadius((radius - ring).coerceAtLeast(0f)),
+                style = Stroke(gap),
+            )
+            drawRoundRect(
+                ink.copy(alpha = ink.alpha * progress),
+                topLeft = Offset(ring / 2, ring / 2),
+                size = Size(size.width - ring, size.height - ring),
+                cornerRadius = CornerRadius(radius),
+                style = Stroke(ring),
+            )
         }
     }
-
 @Composable
 internal fun SelectionBar(selection: CalendarSelection, state: CalendarUiState, edits: CalendarEditActions) {
     if (selection.items.isEmpty()) return

@@ -1,10 +1,7 @@
 package com.kgs.calendar.ui
 
-import com.kgs.calendar.ui.scrollEdges
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material3.*
@@ -12,7 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kgs.calendar.data.settings.ViewOptions
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
@@ -54,28 +54,52 @@ internal fun FocusPicker(state: CalendarUiState, controls: ViewControls, options
     val available = state.collections.filter { it.isEnabled }.mapTo(mutableSetOf()) { it.href }
     var selected by remember { mutableStateOf(options.focusCalendars.intersect(available)) }
     val close = { controls.activateOnSave = null }
-    AlertDialog(
+    val order = options.sidebarOrder
+    val sections = remember(state.calendarGroups, order) { orderedSidebar(state.calendarGroups, order) }
+    // Styled like the search's calendar menu: colour dots that fill in when picked, on soft rows.
+    KgsAlertDialog(
         onDismissRequest = close,
-        title = { Text(stringResource(Res.string.focus_choose)) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(Res.string.focus_mode), maxLines = 1)
+                Text(
+                    stringResource(Res.string.focus_choose_help),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Normal,
+                )
+            }
+        },
         text = {
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            LazyColumn(Modifier.heightIn(max = 420.dp).scrollEdges(listState), state = listState) {
-                state.calendarGroups.forEach { group ->
-                    val calendars = group.collections.filter { it.isEnabled }
-                    if (calendars.isNotEmpty()) {
-                        item { Text(group.displayName(), style = MaterialTheme.typography.labelLarge) }
-                        items(calendars, key = { it.href }) { calendar ->
+            val scroll = rememberScrollState()
+            val peek = remember { PeekRows() }
+            Column(
+                Modifier
+                    .heightIn(max = 440.dp)
+                    .peekHeight(peek, 0.dp)
+                    .fadingScroll(scroll),
+            ) {
+                CompositionLocalProvider(LocalPeekRows provides peek) {
+                    sections.forEachIndexed { index, (group, calendars) ->
+                        Text(
+                            group.displayName().uppercase(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.peekRow().padding(start = 20.dp, top = if (index == 0) 0.dp else 14.dp, bottom = 4.dp),
+                        )
+                        calendars.forEach { calendar ->
                             val checked = calendar.href in selected
-                            Row(
-                                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
-                                    selected = if (it) selected + calendar.href else selected - calendar.href
-                                }.padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(checked, null)
-                                Spacer(Modifier.width(10.dp))
-                                Text(calendar.displayName)
-                            }
+                            MorphMenuRow(
+                                label = calendar.displayName,
+                                selected = checked,
+                                role = Role.Checkbox,
+                                onClick = { selected = if (checked) selected - calendar.href else selected + calendar.href },
+                                leading = { picked -> CalendarColorDot(Color(calendar.color), filled = picked) },
+                            )
                         }
                     }
                 }

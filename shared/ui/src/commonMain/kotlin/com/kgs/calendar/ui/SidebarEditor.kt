@@ -1,30 +1,49 @@
 package com.kgs.calendar.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kgs.calendar.data.local.entity.AccountEntity
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.domain.source.CalendarSourceGroup
 import com.kgs.calendar.ui.components.GripHandleIcon
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
+import com.kgs.calendar.ui.sources.SourceAvatar
+import com.kgs.calendar.ui.sources.avatarColor
 import com.kgs.calendar.ui.sources.displayName
+import com.kgs.calendar.ui.sources.image
+import com.kgs.calendar.ui.sources.shownName
+import com.kgs.calendar.ui.sources.subtitle
+import kotlinx.coroutines.launch
 
 internal typealias SidebarSection = Pair<CalendarSourceGroup, List<CollectionEntity>>
 
@@ -54,102 +73,344 @@ internal fun sidebarTarget(heights: List<Float>, from: Int, delta: Float): Int {
     return target
 }
 
+private val GroupHeaderHeight = 64.dp
+private val CalendarRowHeight = 48.dp
+private val GroupGap = 12.dp
+private val CalendarGap = 6.dp
+private val GroupShape = RoundedCornerShape(20.dp)
+private val CalendarShape = RoundedCornerShape(14.dp)
+private val CalendarBodyShape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
+private const val CollapseMillis = 260
+
+/**
+ * Settings → Calendars → Calendar order. Each group is a card holding its calendars as inset rows.
+ * Calendars only move within their group. Dragging a group folds every group down to its header, so
+ * groups can only land between groups, and unfolds them again after the drop. The sidebar shows this
+ * order and calendar pickers follow it; inactive calendars are listed below, to open and turn back on.
+ */
 @Composable
-internal fun SidebarEditor(initial: List<SidebarSection>) {
+internal fun SidebarOrderEditor(
+    state: CalendarUiState,
+    accounts: List<AccountEntity>,
+    onCollectionsReordered: (List<String>) -> Unit,
+    onCollectionClick: (CollectionEntity) -> Unit,
+) {
     val controls = LocalViewControls.current ?: return
-    var sections by remember(initial) { mutableStateOf(initial) }
+    val order = LocalViewOptions.current.sidebarOrder
+    val initial = remember(state.calendarGroups, order) { orderedSidebar(state.calendarGroups, order) }
+    var sections by remember { mutableStateOf(initial) }
+    LaunchedEffect(initial) { sections = initial }
+    val currentCollections by rememberUpdatedState(state.collections)
     fun save(updated: List<SidebarSection>) {
         sections = updated
         controls.settings.setSidebarOrder(updated.flatMap { (group, calendars) ->
             listOf("group:" + group.key) + calendars.map { "calendar:" + it.href }
         })
+        // Pickers list calendars by their stored order: the sidebar's first, then the rest as they were.
+        val shown = updated.flatMap { (_, calendars) -> calendars.map { it.href } }.distinct()
+        val placed = shown.toSet()
+        onCollectionsReordered(shown + currentCollections.map { it.href }.filterNot { it in placed })
     }
-    SidebarSiblings(sections, { it.first.key }, { it.second.size + 1 }, ::save) { section, handle ->
-        SidebarLabel(section.first.displayName(), null, handle)
-        SidebarSiblings(section.second, { it.href }, { 1 }, { calendars ->
-            save(sections.map { if (it.first.key == section.first.key) it.first to calendars else it })
-        }) { calendar, childHandle ->
-            SidebarLabel(calendar.displayName, Color(calendar.color), childHandle)
-        }
-    }
-}
 
-private val rowHeight = 48.dp
-
-@Composable
-private fun SidebarLabel(label: String, color: Color?, handle: Modifier) {
-    Row(
-        Modifier.fillMaxWidth().height(rowHeight).background(MaterialTheme.colorScheme.surface)
-            .padding(start = if (color == null) 18.dp else 34.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (color != null) {
-            Box(Modifier.size(13.dp).background(color, CircleShape))
-            Spacer(Modifier.width(10.dp))
-        }
-        Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = if (color == null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
-        Box(handle.size(rowHeight), contentAlignment = Alignment.Center) {
-            Icon(GripHandleIcon, stringResource(Res.string.move), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun <T> SidebarSiblings(
-    rows: List<T>,
-    id: (T) -> String,
-    units: (T) -> Int,
-    commit: (List<T>) -> Unit,
-    content: @Composable (T, Modifier) -> Unit,
-) {
-    val step = with(LocalDensity.current) { rowHeight.roundToPx().toFloat() }
-    val heights = rows.map { step * units(it) }
-    val ids = rows.map(id)
-    var from by remember(ids) { mutableStateOf<Int?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val host = LocalReorderScrollHost.current
+    val scope = rememberCoroutineScope()
+    val gapPx = with(density) { GroupGap.toPx() }
+    val headerPx = with(density) { GroupHeaderHeight.toPx() }
+    val ids = sections.map { it.first.key }
+    val measured = remember { mutableStateMapOf<String, Float>() }
+    var from by remember { mutableStateOf<Int?>(null) }
     var delta by remember { mutableFloatStateOf(0f) }
     var handleTop by remember { mutableFloatStateOf(0f) }
-    val save by rememberUpdatedState(commit)
-    val target by remember(ids, heights) {
-        derivedStateOf { from?.let { sidebarTarget(heights, it, delta) } }
+    // Folded while a group is held, and until the dropped group has settled.
+    var folded by remember { mutableStateOf(false) }
+    var calendarDragging by remember { mutableStateOf(false) }
+    // What each card held below its header before folding, to scroll by when it unfolds.
+    val unfolded = remember { mutableMapOf<String, Float>() }
+    val heights = ids.map { (measured[it] ?: headerPx) + gapPx }
+    val target by remember(ids) {
+        derivedStateOf { from?.let { start -> sidebarTarget(ids.map { (measured[it] ?: headerPx) + gapPx }, start, delta) } }
     }
-    ReorderAutoScroll(from != null, { Rect(0f, handleTop, 1f, handleTop + step) }) { delta += it }
-    Column {
-        rows.forEachIndexed { index, row ->
-            key(ids[index]) {
+
+    /** Keeps a held header where it is while the cards above it fold or unfold. */
+    fun compensate(px: Float) {
+        val scroll = host?.scrollState ?: return
+        if (px == 0f) return
+        scope.launch {
+            val animated = Animatable(0f)
+            var applied = 0f
+            animated.animateTo(px, tween(CollapseMillis, easing = MotionStandard)) {
+                applied += scroll.dispatchRawDelta(value - applied)
+            }
+        }
+    }
+
+    ReorderAutoScroll(from != null, { Rect(0f, handleTop, 1f, handleTop + headerPx) }) { delta += it }
+    Column(Modifier.fillMaxWidth()) {
+        sections.forEachIndexed { index, section ->
+            val (group, calendars) = section
+            key(group.key) {
                 val dragging = index == from
                 val origin = from ?: index
                 val destination = target ?: origin
                 val shift by animateFloatAsState(
                     when {
+                        from == null -> 0f
                         index > origin && index <= destination -> -heights[origin]
                         index < origin && index >= destination -> heights[origin]
                         else -> 0f
                     },
                     if (from == null) snap() else tween(170, easing = MotionStandard),
-                    label = "sidebarShift",
+                    label = "sidebarGroupShift",
                 )
-                Column(Modifier.reorderLift(dragging) {
-                    if (dragging) delta.coerceIn(-heights.take(index).sum(), heights.drop(index + 1).sum()) else shift
-                }) {
-                    val currentRows by rememberUpdatedState(rows)
-                    val handle = Modifier.onGloballyPositioned {
-                        if (dragging) handleTop = it.positionInWindow().y
-                    }.pointerInput(ids, index, step) {
-                        detectDragGestures(
-                            onDragStart = { delta = 0f; from = index },
-                            onDragCancel = { from = null },
-                            onDragEnd = {
-                                val to = target ?: index
-                                from = null
-                                if (index != to) save(currentRows.toMutableList().apply { add(to, removeAt(index)) })
+                Column(
+                    Modifier
+                        .padding(bottom = GroupGap)
+                        .reorderLift(dragging, GroupShape) {
+                            if (dragging) delta.coerceIn(-heights.take(index).sum(), heights.drop(index + 1).sum()) else shift
+                        }
+                        .onSizeChanged { measured[group.key] = it.height.toFloat() }
+                        .fillMaxWidth()
+                        .background(settingsControlColor(), GroupShape),
+                ) {
+                    val currentSections by rememberUpdatedState(sections)
+                    val handle = Modifier
+                        .onGloballyPositioned { if (dragging) handleTop = it.positionInWindow().y }
+                        .pointerInput(ids, index) {
+                            detectDragGestures(
+                                onDragStart = start@{
+                                    if (calendarDragging) return@start
+                                    delta = 0f
+                                    from = index
+                                    ids.forEach { unfolded[it] = ((measured[it] ?: headerPx) - headerPx).coerceAtLeast(0f) }
+                                    folded = true
+                                    // The cards above lose their calendars; scroll with them so the header stays put.
+                                    compensate(-ids.take(index).sumOf { (unfolded[it] ?: 0f).toDouble() }.toFloat())
+                                },
+                                onDragCancel = { from = null; folded = false },
+                                onDragEnd = end@{
+                                    val start = from ?: return@end
+                                    val to = target ?: start
+                                    from = null
+                                    val updated = currentSections.toMutableList().apply { add(to, removeAt(start)) }
+                                    if (start != to) save(updated)
+                                    // Unfold around the dropped header: what grows above it is scrolled away.
+                                    folded = false
+                                    compensate(updated.take(to).sumOf { (unfolded[it.first.key] ?: 0f).toDouble() }.toFloat())
+                                },
+                            ) drag@{ change, amount ->
+                                if (from == null) return@drag
+                                change.consume()
+                                delta += amount.y
+                            }
+                        }
+                    GroupHeader(group, state, handle.takeIf { sections.size > 1 })
+                    AnimatedVisibility(
+                        visible = !folded,
+                        enter = expandVertically(tween(CollapseMillis, easing = MotionStandard), expandFrom = Alignment.Top) +
+                            fadeIn(tween(CollapseMillis)),
+                        exit = shrinkVertically(tween(CollapseMillis, easing = MotionStandard), shrinkTowards = Alignment.Top) +
+                            fadeOut(tween(CollapseMillis / 2)),
+                    ) {
+                        CalendarRows(
+                            calendars = calendars,
+                            hidden = state.hiddenCollectionHrefs,
+                            onClick = onCollectionClick,
+                            enabled = from == null,
+                            onDragging = { calendarDragging = it },
+                            commit = { reordered ->
+                                save(currentSections.map { if (it.first.key == group.key) it.first to reordered else it })
                             },
-                        ) { change, amount ->
-                            change.consume()
-                            delta += amount.y
+                        )
+                    }
+                }
+            }
+        }
+        val inactive = state.collections.filter { it.isVisibleInSettingsCalendarList() && !it.isEnabled }
+        if (inactive.isNotEmpty()) InactiveCalendars(inactive, accounts, state.hiddenCollectionHrefs, onCollectionClick)
+        if (sections.isEmpty() && inactive.isEmpty()) {
+            Text(
+                stringResource(Res.string.no_calendars_synced),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(group: CalendarSourceGroup, state: CalendarUiState, handle: Modifier?) {
+    val name = group.displayName()
+    Row(
+        Modifier.fillMaxWidth().height(GroupHeaderHeight).padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SourceAvatar(name, group.image(state.sourceImages), 36.dp, group.avatarColor(state.calendarGroupSettings))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, color = WarmInk, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(group.subtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // A lone group has nothing to trade places with.
+        if (handle != null) Grip(handle, 56.dp) else Spacer(Modifier.width(14.dp))
+    }
+}
+
+@Composable
+private fun Grip(handle: Modifier, width: Dp) {
+    Box(handle.fillMaxHeight().width(width), contentAlignment = Alignment.Center) {
+        Icon(GripHandleIcon, stringResource(Res.string.move), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun CalendarRows(
+    calendars: List<CollectionEntity>,
+    hidden: Set<String>,
+    onClick: (CollectionEntity) -> Unit,
+    enabled: Boolean,
+    onDragging: (Boolean) -> Unit,
+    commit: (List<CollectionEntity>) -> Unit,
+) {
+    val step = with(androidx.compose.ui.platform.LocalDensity.current) { (CalendarRowHeight + CalendarGap).toPx() }
+    val ids = calendars.map { it.href }
+    var from by remember(ids) { mutableStateOf<Int?>(null) }
+    var delta by remember { mutableFloatStateOf(0f) }
+    var handleTop by remember { mutableFloatStateOf(0f) }
+    val save by rememberUpdatedState(commit)
+    val target by remember(ids, step) { derivedStateOf { from?.let { sidebarTarget(List(ids.size) { step }, it, delta) } } }
+    ReorderAutoScroll(from != null, { Rect(0f, handleTop, 1f, handleTop + step) }) { delta += it }
+    // The inset rows read as the group's content: a lighter well, smaller corners, a colour dot.
+    val well = WarmInk.copy(alpha = 0.05f)
+    val card = settingsControlColor()
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+        calendars.forEachIndexed { index, calendar ->
+            key(calendar.href) {
+                val dragging = index == from
+                val origin = from ?: index
+                val destination = target ?: origin
+                val shift by animateFloatAsState(
+                    when {
+                        from == null -> 0f
+                        index > origin && index <= destination -> -step
+                        index < origin && index >= destination -> step
+                        else -> 0f
+                    },
+                    if (from == null) snap() else tween(170, easing = MotionStandard),
+                    label = "sidebarCalendarShift",
+                )
+                Row(
+                    Modifier
+                        .padding(bottom = if (index < calendars.lastIndex) CalendarGap else 0.dp)
+                        .reorderLift(dragging, CalendarShape) {
+                            if (dragging) delta.coerceIn(-step * index, step * (calendars.lastIndex - index)) else shift
+                        }
+                        .fillMaxWidth()
+                        .height(CalendarRowHeight)
+                        .background(card, CalendarShape)
+                        .background(well, CalendarShape),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val isHidden = calendar.href in hidden
+                    // The row opens the calendar's settings; the grip beside it only drags.
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(if (calendars.size > 1) CalendarBodyShape else CalendarShape)
+                            .clickable(enabled = enabled) { onClick(calendar) }
+                            .padding(start = 14.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(12.dp).background(Color(calendar.color).copy(alpha = if (isHidden) 0.35f else 1f), CircleShape))
+                        Spacer(Modifier.width(12.dp))
+                        Text(calendar.displayName, Modifier.weight(1f, fill = false), color = WarmInk.copy(alpha = if (isHidden) 0.6f else 1f),
+                            fontSize = 15.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (isHidden) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(Res.string.calendar_hidden), color = SyncPendingOrange, fontSize = 12.sp,
+                                lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
                     }
-                    content(row, handle)
+                    if (calendars.size > 1) {
+                        val currentCalendars by rememberUpdatedState(calendars)
+                        Grip(
+                            Modifier
+                                .onGloballyPositioned { if (dragging) handleTop = it.positionInWindow().y }
+                                .pointerInput(ids, index, enabled) {
+                                    if (!enabled) return@pointerInput
+                                    detectDragGestures(
+                                        onDragStart = { delta = 0f; from = index; onDragging(true) },
+                                        onDragCancel = { from = null; onDragging(false) },
+                                        onDragEnd = {
+                                            val to = target ?: index
+                                            from = null
+                                            onDragging(false)
+                                            if (index != to) save(currentCalendars.toMutableList().apply { add(to, removeAt(index)) })
+                                        },
+                                    ) { change, amount ->
+                                        change.consume()
+                                        delta += amount.y
+                                    }
+                                },
+                            48.dp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Calendars that are turned off: not ordered, only listed so they can be opened and turned back on. */
+@Composable
+private fun InactiveCalendars(
+    calendars: List<CollectionEntity>,
+    accounts: List<AccountEntity>,
+    hidden: Set<String>,
+    onClick: (CollectionEntity) -> Unit,
+) {
+    val accountNames = accounts.associate { it.id to it.shownName() }
+    val source = stringResource(Res.string.source)
+    val hiddenLabel = stringResource(Res.string.calendar_hidden)
+    Text(
+        stringResource(Res.string.inactive_calendars),
+        color = WarmBrown,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp, start = 16.dp, bottom = 8.dp),
+    )
+    Column(
+        Modifier.fillMaxWidth().background(settingsControlColor().copy(alpha = 0.72f), GroupShape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(CalendarGap),
+    ) {
+        calendars.forEach { calendar ->
+            key(calendar.href) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(CalendarRowHeight)
+                        .clip(CalendarShape)
+                        .background(WarmInk.copy(alpha = 0.04f))
+                        .clickable { onClick(calendar) }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(12.dp).background(Color(calendar.color).copy(alpha = 0.45f), CircleShape))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(calendar.displayName, color = WarmInk.copy(alpha = 0.72f), fontSize = 15.sp, lineHeight = 20.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val owner = accountNames[calendar.accountId] ?: source
+                        Text(if (calendar.href in hidden) "$owner · $hiddenLabel" else owner,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

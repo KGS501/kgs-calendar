@@ -76,11 +76,14 @@
     <string name="windows_colors">Windows-Farben</string>
     <string name="focus_mode">Fokusmodus</string>
     <string name="focus_choose">Kalender für den Fokusmodus auswählen</string>
-    <string name="hide_create">Plus-Schaltfläche nur in der Agenda anzeigen</string>
+    <string name="hide_create">Plus-Schaltfläche ausblenden</string>
     <string name="priority_labels">Prioritätsstufen auf Aufgaben anzeigen</string>
     <string name="tip_select_title">Mehrere Einträge auswählen</string>
     <string name="tip_select_body">Halte Strg gedrückt und klicke auf Termine oder Aufgaben, um sie aus- oder abzuwählen. Über die Leiste unten kannst du die Auswahl kopieren oder löschen. Wiederholungen werden als ganze Serie ausgewählt.</string>
     <string name="bulk_delete_confirm">Alle ausgewählten Einträge löschen? Bei Wiederholungen wird die gesamte Serie gelöscht.</string>
     <string name="selection_count">%1$d ausgewählt</string>
-    <string name="sidebar_edit">Seitenleiste sortieren</string>
+    <string name="hide_create_help">Zeigt die Plus-Schaltfläche nur in der Agenda.</string>
+    <string name="focus_choose_help">Wähle die Kalender, die sichtbar bleiben.</string>
+    <string name="sidebar_order_summary">Gruppen und Kalender anordnen</string>
+    <string name="sidebar_order_help">Ziehe die Griffe, um die Reihenfolge zu ändern. Sie gilt für die Seitenleiste und die Kalenderauswahl. Kalender bleiben in ihrer Gruppe; Gruppen änderst du in den Gruppeneinstellungen.</string>
 </resources>

@@ -135,20 +135,17 @@ fun CalendarDrawer(
 ) {
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    var editing by remember(visible) { mutableStateOf(false) }
-    SharedDrawerSheet(visible = visible, onDismiss = onDismiss, expanded = editing) {
+    SharedDrawerSheet(visible = visible, onDismiss = onDismiss) {
             // Settings (and problems, when there are any) stay pinned below the scrolling list.
             Column(Modifier.fillMaxSize().padding(bottom = navBottom + 8.dp)) {
                 val listScroll = rememberScrollState()
-                val host = remember(listScroll) { ReorderScrollHost(listScroll) }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .onGloballyPositioned { host.viewport = it.boundsInWindow() }
                         .fadingScroll(listScroll)
                         .padding(top = statusTop + 22.dp, bottom = 12.dp),
                 ) {
-                    if (!editing) {
+                    run {
                         SharedDrawerHeader("KGS Calendar")
                         DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
                         DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
@@ -163,22 +160,16 @@ fun CalendarDrawer(
                         DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onSync)
                         HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
                     }
-                    CompositionLocalProvider(LocalReorderScrollHost provides host) {
-                        CalendarSourceList(
-                            editing = editing,
-                            onStartEditing = { editing = true },
-                            state = state,
-                            onCollectionVisibleInViews = onCollectionVisibleInViews,
-                            onCollectionSettings = onCollectionSettings,
-                            onGroupSettings = onGroupSettings,
-                        )
-                    }
+                    CalendarSourceList(
+                        state = state,
+                        onCollectionVisibleInViews = onCollectionVisibleInViews,
+                        onCollectionSettings = onCollectionSettings,
+                        onGroupSettings = onGroupSettings,
+                    )
                 }
-                // The line only shows while calendars scroll underneath the pinned rows.
-                HorizontalDivider(color = WarmLine.copy(alpha = if (listScroll.canScrollForward) 1f else 0f))
+                // The list's edge fades out above the pinned rows; no hairline on top of it.
                 Spacer(Modifier.height(6.dp))
-                if (editing) DrawerActionRow(stringResource(Res.string.done), Icons.Default.Check, { editing = false })
-                else DrawerActionRow(stringResource(Res.string.app_settings), Icons.Default.Settings, onAppSettings)
+                DrawerActionRow(stringResource(Res.string.app_settings), Icons.Default.Settings, onAppSettings)
             }
     }
 }
@@ -186,8 +177,6 @@ fun CalendarDrawer(
 /** The calendars by source, each with its visibility switch and settings, as in the drawer. */
 @Composable
 internal fun CalendarSourceList(
-    editing: Boolean,
-    onStartEditing: () -> Unit,
     state: CalendarUiState,
     onCollectionVisibleInViews: (String, Boolean) -> Unit,
     onCollectionSettings: (CollectionEntity) -> Unit,
@@ -196,10 +185,6 @@ internal fun CalendarSourceList(
     val accounts = state.accounts.ifEmpty { state.account?.let(::listOf).orEmpty() }
     val order = LocalViewOptions.current.sidebarOrder
     val visibleGroups = remember(state.calendarGroups, order) { orderedSidebar(state.calendarGroups, order) }
-    if (editing) {
-        SidebarEditor(visibleGroups)
-        return
-    }
     val focus = state.collectionVisibility.focus
     val controls = LocalViewControls.current
     if (focus != null) {
@@ -231,9 +216,6 @@ internal fun CalendarSourceList(
             },
             onCollectionSettings = onCollectionSettings,
         )
-    }
-    if (visibleGroups.isNotEmpty()) {
-        DrawerActionRow(stringResource(Res.string.sidebar_edit), Icons.Default.Edit, onStartEditing)
     }
 }
 
@@ -390,6 +372,7 @@ fun HiddenCalendarCreationDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .dashedBorder(SyncPendingOrange, 18.dp)
+                        .clip(hiddenCalendarShape)
                         .clickable(onClick = onUnhide),
                     shape = hiddenCalendarShape,
                     color = MaterialTheme.colorScheme.surface,

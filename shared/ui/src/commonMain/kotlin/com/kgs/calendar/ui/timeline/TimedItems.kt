@@ -922,9 +922,15 @@ private fun TimedTaskBlock(
                     iconSize = checkboxIconSize.dp,
                     modifier = Modifier.offset(y = checkboxTopOffset),
                 )
-                Spacer(Modifier.width(3.dp))
                 val secondLine = placement.heightDp >= 35f
-                if (!secondLine) PriorityLabel(task, textColor, Modifier.padding(top = compactVerticalPadding))
+                val compactPill = !secondLine && showsPriorityLabel(task)
+                // The checkbox glyph already carries a little inner margin, so the pill can sit tight
+                // against it. Centre it on the checkbox rather than on the title's first baseline.
+                Spacer(Modifier.width(if (compactPill) 1.dp else 3.dp))
+                if (compactPill) Box(
+                    Modifier.offset(y = checkboxTopOffset).height(checkboxBoxSize.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) { PriorityLabel(task, textColor, endGap = 2.dp) }
                 if (showTitle) {
                     Column(
                         modifier = Modifier

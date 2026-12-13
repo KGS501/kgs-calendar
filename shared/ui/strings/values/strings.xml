@@ -77,11 +77,14 @@
     <string name="windows_colors">Windows colors</string>
     <string name="focus_mode">Focus mode</string>
     <string name="focus_choose">Choose calendars for focus mode</string>
-    <string name="hide_create">Show the plus button only in Agenda</string>
+    <string name="hide_create">Hide plus button</string>
     <string name="priority_labels">Show priority labels on tasks</string>
     <string name="tip_select_title">Select several items</string>
     <string name="tip_select_body">Hold Ctrl and click events or tasks to select them. Click again with Ctrl to deselect. Use the bar at the bottom to copy or delete your selection. Recurring items are selected as entire series.</string>
     <string name="bulk_delete_confirm">Delete all selected items? For recurring items this deletes the entire series.</string>
     <string name="selection_count">%1$d selected</string>
-    <string name="sidebar_edit">Reorder sidebar</string>
+    <string name="hide_create_help">Shows the plus button only in Agenda.</string>
+    <string name="focus_choose_help">Choose the calendars that stay visible.</string>
+    <string name="sidebar_order_summary">Arrange groups and calendars</string>
+    <string name="sidebar_order_help">Drag the handles to reorder. The sidebar and calendar pickers use this order. Calendars stay in their group; change groups in the group settings.</string>
 </resources>

@@ -58,6 +58,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
@@ -127,6 +131,9 @@ fun MorphingDropdown(
     menu: @Composable ColumnScope.() -> Unit,
 ) {
     var buttonBounds by remember { mutableStateOf<Rect?>(null) }
+    // Where the menu opened. A pick can change the button's label and width while the menu is open;
+    // the menu stays where it is and only the closing morph travels to the button's new bounds.
+    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
     var popupShown by remember { mutableStateOf(false) }
     // The popup draws the button while it is shown; this one comes back once the menu has closed.
     var popupDrawsButton by remember { mutableStateOf(false) }
@@ -136,8 +143,14 @@ fun MorphingDropdown(
         when {
             !expanded -> transitionState.targetState = false
             // Opened again while closing: the popup is still there.
-            popupDrawsButton -> transitionState.targetState = true
-            else -> popupShown = true
+            popupDrawsButton -> {
+                anchorBounds = buttonBounds
+                transitionState.targetState = true
+            }
+            else -> {
+                anchorBounds = buttonBounds
+                popupShown = true
+            }
         }
     }
     if (popupShown && !expanded && transitionState.isIdle && !transitionState.currentState) {
@@ -174,6 +187,7 @@ fun MorphingDropdown(
             MorphMenuPopupContent(
                 transitionState = transitionState,
                 buttonBounds = bounds,
+                anchorBounds = anchorBounds ?: bounds,
                 buttonShape = buttonShape,
                 buttonColor = buttonColor,
                 alignEnd = alignEnd,
@@ -197,6 +211,7 @@ fun MorphingDropdown(
 private fun MorphMenuPopupContent(
     transitionState: MutableTransitionState<Boolean>,
     buttonBounds: Rect,
+    anchorBounds: Rect,
     buttonShape: Shape,
     buttonColor: Color,
     alignEnd: Boolean,
@@ -221,7 +236,9 @@ private fun MorphMenuPopupContent(
         LaunchedEffect(Unit) { onReady() }
         // The button in this popup's coordinates.
         val local = buttonBounds.translate(-popupOrigin)
+        val anchor = anchorBounds.translate(-popupOrigin)
         val marginPx = with(density) { MorphMenuMargin.roundToPx() }
+        val peek = remember { PeekRows() }
         SharedTransitionLayout(Modifier.fillMaxSize()) {
             rememberTransition(transitionState).AnimatedContent(
                 transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
@@ -250,7 +267,7 @@ private fun MorphMenuPopupContent(
                             }
                         }
                     } else {
-                        val minWidth = maxOf(menuMinWidth, with(density) { local.width.toDp() })
+                        val minWidth = maxOf(menuMinWidth, with(density) { anchor.width.toDp() })
                         Layout(
                             content = {
                                 Column(
@@ -267,6 +284,8 @@ private fun MorphMenuPopupContent(
                                         )
                                         .widthIn(min = minWidth)
                                         .heightIn(max = menuMaxHeight)
+                                        // A scrolling menu always ends partway through a row.
+                                        .peekHeight(peek, 8.dp)
                                         // Taps between the rows stay in the menu.
                                         .pointerInput(Unit) { detectTapGestures { } }
                                         .shadow(MorphMenuElevation, MorphMenuShape)
@@ -277,8 +296,9 @@ private fun MorphMenuPopupContent(
                                         .width(IntrinsicSize.Max)
                                         .fadingScroll(rememberScrollState())
                                         .padding(vertical = 8.dp),
-                                    content = menu,
-                                )
+                                ) {
+                                    CompositionLocalProvider(LocalPeekRows provides peek) { menu() }
+                                }
                             },
                             modifier = Modifier.fillMaxSize(),
                         ) { measurables, constraints ->
@@ -288,13 +308,13 @@ private fun MorphMenuPopupContent(
                                 constraints.copy(minWidth = 0, minHeight = 0, maxWidth = maxWidth, maxHeight = maxHeight),
                             )
                             layout(constraints.maxWidth, constraints.maxHeight) {
-                                val start = if (alignEnd) local.right.roundToInt() - placeable.width else local.left.roundToInt()
+                                val start = if (alignEnd) anchor.right.roundToInt() - placeable.width else anchor.left.roundToInt()
                                 val x = start.coerceIn(marginPx, (constraints.maxWidth - marginPx - placeable.width).coerceAtLeast(marginPx))
-                                val fitsBelow = local.top + placeable.height <= constraints.maxHeight - marginPx
+                                val fitsBelow = anchor.top + placeable.height <= constraints.maxHeight - marginPx
                                 val y = if (fitsBelow) {
-                                    local.top.roundToInt()
+                                    anchor.top.roundToInt()
                                 } else {
-                                    (local.bottom.roundToInt() - placeable.height).coerceAtLeast(marginPx)
+                                    (anchor.bottom.roundToInt() - placeable.height).coerceAtLeast(marginPx)
                                 }
                                 placeable.place(x, y)
                             }
@@ -330,6 +350,7 @@ fun MorphMenuRow(
     )
     Row(
         modifier = modifier
+            .peekRow()
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(MorphMenuRowShape)
@@ -385,3 +406,56 @@ private val MorphMenuShape = RoundedCornerShape(22.dp)
 private val MorphMenuRowShape = RoundedCornerShape(14.dp)
 private val MorphMenuElevation = 10.dp
 private val MorphMenuMargin = 16.dp
+
+/**
+ * The rows of a scrolling list, by their place in it, so [peekHeight] can make the list end partway
+ * through a row: a list that happens to end exactly on a row's edge looks finished.
+ */
+internal class PeekRows {
+    val rows = androidx.compose.runtime.mutableStateMapOf<Any, Pair<Float, Float>>()
+}
+
+internal val LocalPeekRows = compositionLocalOf<PeekRows?> { null }
+
+/** Registers this row with the [LocalPeekRows] around it. */
+@Composable
+internal fun Modifier.peekRow(): Modifier {
+    val peek = LocalPeekRows.current ?: return this
+    val key = remember { Any() }
+    androidx.compose.runtime.DisposableEffect(peek) { onDispose { peek.rows.remove(key) } }
+    return onPlaced {
+        val top = it.positionInParent().y
+        val span = top to top + it.size.height
+        if (peek.rows[key] != span) peek.rows[key] = span
+    }
+}
+
+/**
+ * Caps a scrolling list's height so its last visible row is cut through near its middle. [topPadding]
+ * is the space above the first row inside the list.
+ */
+internal fun Modifier.peekHeight(peek: PeekRows, topPadding: Dp): Modifier = layout { measurable, constraints ->
+    val limit = if (constraints.maxHeight == Constraints.Infinity) constraints.maxHeight
+        else peekLimit(peek.rows.values, constraints.maxHeight, topPadding.toPx())
+    val placeable = measurable.measure(
+        constraints.copy(maxHeight = limit, minHeight = minOf(constraints.minHeight, limit)),
+    )
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/** The tallest height up to [max] at which the list is cut through a row between 35 and 75 %. */
+internal fun peekLimit(rows: Collection<Pair<Float, Float>>, max: Int, offset: Float): Int {
+    val sorted = rows.map { (it.first + offset) to (it.second + offset) }.sortedBy { it.first }
+    if (sorted.isEmpty() || sorted.last().second <= max) return max
+    val index = sorted.indexOfLast { it.first < max }.takeIf { it >= 0 } ?: return max
+    fun middle(i: Int) = sorted[i].first + (sorted[i].second - sorted[i].first) * 0.55f
+    val (top, bottom) = sorted[index]
+    val shown = (max - top) / (bottom - top).coerceAtLeast(1f)
+    val limit = when {
+        shown in 0.35f..0.75f -> max.toFloat()
+        shown > 0.75f -> middle(index)
+        index > 0 -> middle(index - 1)
+        else -> max.toFloat()
+    }
+    return limit.toInt().coerceIn(minOf(max, sorted.first().second.toInt()), max)
+}

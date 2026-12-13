@@ -455,6 +455,13 @@ fun SettingsPage(
                 }
                 SettingsGroup {
                     SettingsNavRow(
+                        title = stringResource(Res.string.settings_general),
+                        subtitle = explanation(Res.string.settings_general_summary),
+                        icon = Icons.Default.Tune,
+                        iconColor = SettingsColors.General,
+                        selected = twoPane && openSectionDestination == SettingsDestination.General,
+                    ) { openSection(SettingsDestination.General) }
+                    SettingsNavRow(
                         title = stringResource(Res.string.settings_views),
                         subtitle = explanation(Res.string.settings_views_summary),
                         icon = Icons.Default.ViewWeek,
@@ -475,13 +482,6 @@ fun SettingsPage(
                         iconColor = SettingsColors.Appearance,
                         selected = twoPane && openSectionDestination == SettingsDestination.Appearance,
                     ) { openSection(SettingsDestination.Appearance) }
-                    SettingsNavRow(
-                        title = stringResource(Res.string.settings_general),
-                        subtitle = explanation(Res.string.settings_general_summary),
-                        icon = Icons.Default.Tune,
-                        iconColor = SettingsColors.General,
-                        selected = twoPane && openSectionDestination == SettingsDestination.General,
-                    ) { openSection(SettingsDestination.General) }
                     if (shortcutBindings != null) SettingsNavRow(
                         title = stringResource(Res.string.settings_shortcuts),
                         subtitle = explanation(Res.string.settings_shortcuts_summary),
@@ -665,18 +665,12 @@ fun SettingsPage(
                         onSelected = onSyncIntervalChanged,
                     )
                 }
-                SettingsListSection(
-                    title = stringResource(Res.string.calendar_order),
-                    footer = stringResource(Res.string.calendar_order_help),
-                ) {
-                    CollectionReorderList(
-                        collections = state.collections,
-                        accounts = accounts,
-                        calendarGroups = state.calendarGroups,
-                        hiddenCollectionHrefs = state.hiddenCollectionHrefs,
-                        onReordered = onCollectionsReordered,
-                        onCollectionClick = onCollectionSettings,
-                    )
+                // One order for groups and calendars: the sidebar shows it, calendar pickers follow it.
+                SettingsGroup {
+                    SettingsNavRow(
+                        title = stringResource(Res.string.calendar_order),
+                        subtitle = explanation(Res.string.sidebar_order_summary),
+                    ) { navigateTo(SettingsDestination.SidebarOrder) }
                 }
             }
             SettingsDestination.AddSource -> {
@@ -1322,6 +1316,7 @@ fun SettingsPage(
                     if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current != com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
                         SettingsSwitchRow(
                             title = stringResource(Res.string.hide_create),
+                            subtitle = explanation(Res.string.hide_create_help),
                             checked = LocalViewOptions.current.hideCreateOutsideAgenda,
                             onCheckedChange = { controls?.settings?.setHideCreate(it) },
                         )
@@ -1512,6 +1507,16 @@ fun SettingsPage(
                     FieldOrderList(
                         fields = state.eventFieldOrder,
                         onChanged = onEventFieldOrderChanged,
+                    )
+                }
+            }
+            SettingsDestination.SidebarOrder -> {
+                SettingsListSection(footer = stringResource(Res.string.sidebar_order_help)) {
+                    SidebarOrderEditor(
+                        state = state,
+                        accounts = accounts,
+                        onCollectionsReordered = onCollectionsReordered,
+                        onCollectionClick = onCollectionSettings,
                     )
                 }
             }
@@ -1972,6 +1977,7 @@ fun ProblemsPage(
     onTaskClick: (TaskEntity) -> Unit,
     onClose: () -> Unit,
     onResolveConflict: (resourceHref: String, keepLocal: Boolean) -> Unit = { _, _ -> },
+    resolvingConflicts: Set<String> = emptySet(),
 ) {
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -2017,7 +2023,7 @@ fun ProblemsPage(
                         SettingsInfoRow(stringResource(Res.string.no_problems), stringResource(Res.string.all_synced))
                     }
                 } else {
-                    problems.forEach { problem ->
+                    problems.forEach { problem -> key(problem.id) {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2061,13 +2067,21 @@ fun ProblemsPage(
                                         lineHeight = 16.sp,
                                     )
                                     problem.conflictResourceHref?.let { href ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { onResolveConflict(href, true) }) {
+                                        // Feedback right away: settling can wait for a running sync.
+                                        val resolving = href in resolvingConflicts
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            TextButton(enabled = !resolving, onClick = { onResolveConflict(href, true) }) {
                                                 Text(stringResource(Res.string.sync_conflict_keep_mine))
                                             }
-                                            TextButton(onClick = { onResolveConflict(href, false) }) {
+                                            TextButton(enabled = !resolving, onClick = { onResolveConflict(href, false) }) {
                                                 Text(stringResource(Res.string.sync_conflict_use_server))
                                             }
+                                            if (resolving) CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp), color = WarmBrown, strokeWidth = 2.dp,
+                                            )
                                         }
                                     }
                                 }
@@ -2076,7 +2090,7 @@ fun ProblemsPage(
                                 }
                             }
                         }
-                    }
+                    } }
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -2152,6 +2166,7 @@ private fun SettingsDestination.localizedTitle(): String = when (this) {
     SettingsDestination.About -> stringResource(Res.string.about_kgs_calendar)
     SettingsDestination.EventFieldOrder -> stringResource(Res.string.event_fields)
     SettingsDestination.TaskFieldOrder -> stringResource(Res.string.task_fields)
+    SettingsDestination.SidebarOrder -> stringResource(Res.string.calendar_order)
     SettingsDestination.RecentlyDeleted -> stringResource(Res.string.recently_deleted)
     SettingsDestination.KeyboardShortcuts -> stringResource(Res.string.settings_shortcuts)
     SettingsDestination.GoodToKnow -> stringResource(Res.string.settings_good_to_know)

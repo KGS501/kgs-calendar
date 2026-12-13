@@ -14,6 +14,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -147,13 +150,16 @@ fun RoundEditorAction(
     busy: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // The whole 48 dp square takes the click, but hover and press only light up the visible circle.
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(48.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(6.dp)
             .clip(CircleShape)
-            .background(containerColor),
+            .background(containerColor)
+            .indication(interaction, LocalIndication.current),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {

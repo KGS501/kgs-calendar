@@ -28,6 +28,7 @@ enum class SettingsDestination {
     About,
     EventFieldOrder,
     TaskFieldOrder,
+    SidebarOrder,
     /** "Recently deleted" beside the main page in two columns; on its own it is a page of its own. */
     RecentlyDeleted,
     /** The desktop's keyboard shortcuts. */

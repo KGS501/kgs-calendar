@@ -274,18 +274,28 @@ class CalendarEditActions constructor(
 
     /** Settles an upload conflict with this device's version ([keepLocal]) or the server's. */
     fun resolveConflict(resourceHref: String, keepLocal: Boolean) {
+        // A second press while the first is still waiting for a running sync must not start another.
+        if (!resolvingConflicts.add(resourceHref)) return
         scope.launch {
-            runCatching {
-                if (keepLocal) repository.resolveConflictKeepingLocal(resourceHref) else repository.resolveConflictUsingServer(resourceHref)
-            }.onSuccess {
-                message.value = null
-                widgetRefresher.updateAll()
-            }.onFailure {
-                message.value = it.message ?: "Could not save changes."
+            try {
+                runCatching {
+                    if (keepLocal) repository.resolveConflictKeepingLocal(resourceHref) else repository.resolveConflictUsingServer(resourceHref)
+                }.onSuccess {
+                    message.value = null
+                    widgetRefresher.updateAll()
+                }.onFailure {
+                    // A conflict that is still there shows on its own card; a banner would repeat it.
+                    if (!it.isOnlySyncConflicts()) message.value = it.message ?: "Could not save changes."
+                }
+                runCatching { reminderRescheduler.reschedule() }
+            } finally {
+                resolvingConflicts.remove(resourceHref)
             }
-            runCatching { reminderRescheduler.reschedule() }
         }
     }
+
+    /** Conflicts being settled right now, so their card can show progress instead of its buttons. */
+    val resolvingConflicts = androidx.compose.runtime.mutableStateSetOf<String>()
 
     private fun runEdit(
         rescheduleReminders: Boolean = false,

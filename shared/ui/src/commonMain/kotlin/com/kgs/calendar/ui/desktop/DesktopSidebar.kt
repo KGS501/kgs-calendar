@@ -156,30 +156,21 @@ internal fun DesktopSidebar(
         Spacer(Modifier.height(22.dp))
         SidebarHeading(stringResource(Res.string.desktop_calendars))
         val scroll = rememberScrollState()
-        val host = remember(scroll) { ReorderScrollHost(scroll) }
-        var editing by remember { mutableStateOf(false) }
-        HorizontalDivider(color = WarmLine.copy(alpha = if (scroll.canScrollBackward) 1f else 0f))
+        // The scroll edges fade; no hairlines on top of the fade.
         Column(
             modifier = Modifier
                 .weight(1f)
-                .onGloballyPositioned { host.viewport = it.boundsInWindow() }
                 .fadingScroll(scroll)
                 .padding(bottom = 12.dp),
         ) {
-            androidx.compose.runtime.CompositionLocalProvider(LocalReorderScrollHost provides host) {
-                CalendarSourceList(
-                    editing = editing,
-                    onStartEditing = { editing = true },
-                    state = state,
-                    onCollectionVisibleInViews = onCollectionVisibleInViews,
-                    onCollectionSettings = onCollectionSettings,
-                    onGroupSettings = onGroupSettings,
-                )
-            }
+            CalendarSourceList(
+                state = state,
+                onCollectionVisibleInViews = onCollectionVisibleInViews,
+                onCollectionSettings = onCollectionSettings,
+                onGroupSettings = onGroupSettings,
+            )
         }
-        HorizontalDivider(color = WarmLine.copy(alpha = if (scroll.canScrollForward) 1f else 0f))
-        if (editing) SidebarAction(stringResource(Res.string.done), Icons.Default.Check) { editing = false }
-        else SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
+        SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
         Spacer(Modifier.height(10.dp))
     }
 }

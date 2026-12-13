@@ -67,6 +67,7 @@ fun ProblemsOverlay(
             onTaskClick = shell::openProblemTaskDetail,
             onClose = shell::closeProblems,
             onResolveConflict = viewModel.edits::resolveConflict,
+            resolvingConflicts = viewModel.edits.resolvingConflicts,
         )
     }
 }

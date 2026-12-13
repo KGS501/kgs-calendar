@@ -22,20 +22,30 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgs.calendar.data.local.entity.TaskEntity
 
 @Composable
-internal fun PriorityLabel(task: TaskEntity, ink: Color, modifier: Modifier = Modifier) {
-    val priority = task.priority ?: return
-    if (!LocalViewOptions.current.priorityLabels || priority !in 1..9) return
+internal fun showsPriorityLabel(task: TaskEntity): Boolean =
+    LocalViewOptions.current.priorityLabels && task.priority in 1..9
+
+@Composable
+internal fun PriorityLabel(task: TaskEntity, ink: Color, modifier: Modifier = Modifier, endGap: Dp = 3.dp) {
+    if (!showsPriorityLabel(task)) return
     Text(
-        "P$priority",
-        modifier.padding(end = 3.dp).background(ink.copy(alpha = 0.16f), CircleShape).padding(horizontal = 3.dp),
+        "P${task.priority}",
+        modifier.padding(end = endGap).background(ink.copy(alpha = 0.16f), CircleShape).padding(horizontal = 3.dp),
         color = ink, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-        fontSize = 9.sp, lineHeight = 12.sp,
+        style = TextStyle(
+            fontSize = 9.sp,
+            lineHeight = 12.sp,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        ),
     )
 }
 

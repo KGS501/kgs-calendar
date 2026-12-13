@@ -247,19 +247,15 @@ private fun DesktopToolbarLayout(
         val start = nav.width + gap
         val actionsStart = width - acts.width
         val center = width / 2
-        val centeredHalf = minOf(center - start, actionsStart - gap - center)
         val searchMax = SearchMaxWidth.roundToPx()
         val searchMin = SearchMinWidth.roundToPx()
-        val searchWidth: Int
-        val searchX: Int
-        if (centeredHalf * 2 >= searchMin) {
-            searchWidth = minOf(searchMax, centeredHalf * 2)
-            searchX = center - searchWidth / 2
-        } else {
-            val free = actionsStart - gap - start
-            searchWidth = if (free >= searchMin) minOf(searchMax, free) else SearchButtonSize.roundToPx()
-            searchX = (actionsStart - gap - searchWidth).coerceAtLeast(start)
-        }
+        // As wide as the free space allows, centred while that fits and otherwise shifted towards
+        // the start: the field does not have to stay in the window's middle.
+        val free = actionsStart - gap - start
+        val searchWidth = if (free >= searchMin) minOf(searchMax, free) else SearchButtonSize.roundToPx()
+        val searchX = (center - searchWidth / 2)
+            .coerceAtMost(actionsStart - gap - searchWidth)
+            .coerceAtLeast(start)
         val searchPlaceable = searchM.first().measure(Constraints.fixed(searchWidth, SearchHeight.roundToPx()))
         layout(width, height) {
             nav.placeRelative(0, (height - nav.height) / 2)
@@ -269,7 +265,7 @@ private fun DesktopToolbarLayout(
     }
 }
 
-private val SearchMaxWidth = 420.dp
+private val SearchMaxWidth = 480.dp
 internal val SearchMinWidth = 160.dp
 private val SearchHeight = 40.dp
 private val SearchButtonSize = 40.dp
