@@ -4,7 +4,6 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.Context
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import com.kgs.calendar.R
@@ -17,7 +16,6 @@ import com.kgs.calendar.widget.model.PreparedMonthWidgetRender
 import com.kgs.calendar.widget.model.WidgetMonthPage
 import com.kgs.calendar.widget.model.WidgetMonthRenderSpec
 import com.kgs.calendar.widget.model.WidgetRenderSettings
-import com.kgs.calendar.widget.model.shouldHideWidgetTitle
 import com.kgs.calendar.widget.model.widgetRequestCode
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
@@ -63,13 +61,10 @@ internal class MonthWidgetRenderer(
         val padding = context.dpToPx(renderSpec.rootPaddingDp)
         views.setViewPadding(R.id.widget_root, padding, padding, padding, padding)
         val monthTitle = page.title(settings.locale)
-        val hideMonthTitle = shouldHideWidgetTitle(renderSpec.totalWidthDp, monthTitle, reservedDp = 178f, textSp = renderSpec.titleTextSp)
         val showingToday = page.showsToday(today)
         views.setTextViewText(R.id.widget_title, monthTitle)
         views.widgetTextColor(R.id.widget_title, palette, palette.text)
         views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, renderSpec.titleTextSp)
-        views.setViewVisibility(R.id.widget_title, if (hideMonthTitle) View.GONE else View.VISIBLE)
-        views.setInt(R.id.widget_header, "setGravity", if (hideMonthTitle) Gravity.CENTER else Gravity.CENTER_VERTICAL)
         val monthOpenPendingIntent = intents.openAppPendingIntent(
             kind = KgsWidgetKind.Month,
             requestCode = widgetRequestCode("month-open:$appWidgetId:${page.openDate}"),

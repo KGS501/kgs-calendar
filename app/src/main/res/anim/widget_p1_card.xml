@@ -1,5 +1,12 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@android:interpolator/accelerate_decelerate">
+    <!-- Three oscillations per ~260 ms, in physical pixels like taskPriorityMotion. -->
+    <translate
+        android:duration="42"
+        android:fromXDelta="-1.6"
+        android:toXDelta="1.6"
+        android:repeatCount="29"
+        android:repeatMode="reverse" />
     <translate
         android:duration="630"
         android:fromYDelta="0"
@@ -10,8 +17,8 @@
         android:duration="630"
         android:fromXScale="1"
         android:fromYScale="1"
-        android:toXScale="1.014"
-        android:toYScale="1.014"
+        android:toXScale="1.018"
+        android:toYScale="1.018"
         android:pivotX="50%"
         android:pivotY="50%"
         android:repeatCount="1"

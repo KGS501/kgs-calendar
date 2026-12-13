@@ -69,6 +69,7 @@ class WidgetHostTest {
         val parent = if (Build.VERSION.SDK_INT >= 32) AppWidgetHostView(context) else host
         val root = shell.apply(context, parent)
         assertTrue(root.findViewById<View>(R.id.widget_subtitle) is TextClock)
+        assertEquals(0, root.findViewById<ListView>(R.id.widget_list).dividerHeight)
         if (Build.VERSION.SDK_INT >= 32) {
             val adapter = root.findViewById<ListView>(R.id.widget_list).adapter
             assertEquals(1, adapter.count)
@@ -91,6 +92,27 @@ class WidgetHostTest {
             val flipper = card.parent as ViewFlipper
             assertEquals(1, flipper.childCount)
             assertNotNull(flipper.inAnimation)
+            val animations = (flipper.inAnimation as android.view.animation.AnimationSet).animations
+            val shake = animations.filterIsInstance<android.view.animation.TranslateAnimation>()
+                .singleOrNull { it.repeatCount > 1 }
+            val highest = layout == R.layout.widget_native_p1 || layout == R.layout.widget_native_p1_alt
+            assertEquals(highest, shake != null)
+            if (shake != null) {
+                val transform = android.view.animation.Transformation()
+                val values = FloatArray(9)
+                shake.initialize(300, 38, 300, 38)
+                shake.startTime = 0L
+                shake.getTransformation(0, transform)
+                transform.matrix.getValues(values)
+                assertEquals(-1.6f, values[android.graphics.Matrix.MTRANS_X], 0.01f)
+                shake.getTransformation(shake.duration, transform)
+                transform.matrix.getValues(values)
+                assertEquals(1.6f, values[android.graphics.Matrix.MTRANS_X], 0.01f)
+                shake.reset()
+            }
+            val glow = rowView.findViewById<View>(R.id.widget_native_glow).parent as ViewFlipper
+            assertNotNull(glow.inAnimation)
+            if (Build.VERSION.SDK_INT >= 30) assertEquals(flipper.flipInterval, glow.flipInterval)
             repeat(2) {
                 card.clearAnimation()
                 // The default Robolectric shadow only changes visibility. Dispatch the

@@ -5,7 +5,6 @@ import kotlinx.datetime.*
 import android.content.Context
 import android.os.Build
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import com.kgs.calendar.R
@@ -15,7 +14,6 @@ import com.kgs.calendar.widget.bitmap.widgetTodayDateIconBitmap
 import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.widget.model.PreparedMultiWidgetRender
 import com.kgs.calendar.widget.model.emptyText
-import com.kgs.calendar.widget.model.shouldHideWidgetTitle
 import com.kgs.calendar.widget.withWidgetLocale
 import com.kgs.calendar.time.ZoneId
 
@@ -55,13 +53,10 @@ internal class MultiWidgetRenderer(
         views.setOnClickPendingIntent(R.id.widget_root, openApp)
 
         val multiMonthTitle = page.title(settings.locale)
-        val hideMultiMonthTitle = shouldHideWidgetTitle(size.widthDp - contentPaddingDp * 2, multiMonthTitle, reservedDp = 150f, textSp = monthSpec.titleTextSp)
         val showingToday = page.showsToday(today)
         views.setTextViewText(R.id.widget_multi_month_title, multiMonthTitle)
         views.widgetTextColor(R.id.widget_multi_month_title, palette, palette.text)
         views.setTextViewTextSize(R.id.widget_multi_month_title, TypedValue.COMPLEX_UNIT_SP, monthSpec.titleTextSp)
-        views.setViewVisibility(R.id.widget_multi_month_title, if (hideMultiMonthTitle) View.GONE else View.VISIBLE)
-        views.setInt(R.id.widget_multi_month_header, "setGravity", if (hideMultiMonthTitle) Gravity.CENTER else Gravity.CENTER_VERTICAL)
         views.setTextViewText(R.id.widget_multi_month_badge, "+")
         views.setTextViewTextSize(R.id.widget_multi_month_badge, TypedValue.COMPLEX_UNIT_SP, 17f)
         views.widgetTextColor(R.id.widget_multi_month_badge, palette, palette.onAccent)

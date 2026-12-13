@@ -1894,22 +1894,25 @@ private fun SettingsLinkRow(
     }
 }
 
-/** A widget's color scheme and light or dark mode. */
+/** The calendar icon is a tappable fourth stop, distinct from the three numeric week counts. */
 @Composable
 private fun WidgetWeekSpanRow(selected: WidgetWeekSpan, onSelected: (WidgetWeekSpan) -> Unit) {
-    SettingsDropdownRow(
+    val spans = listOf(WidgetWeekSpan.Two, WidgetWeekSpan.Three, WidgetWeekSpan.Four, WidgetWeekSpan.FullMonth)
+    val labels = spans.map { span ->
+        val count = span.weeks
+        if (count == null) appString(Res.string.widget_full_month) else appString(Res.string.widget_weeks_count, count)
+    }
+    SettingsSliderRow(
         title = stringResource(Res.string.widget_visible_weeks),
-        options = WidgetWeekSpan.entries,
-        selected = selected,
-        label = { span ->
-            val count = span.weeks
-            if (count == null) appString(Res.string.widget_full_month)
-            else appString(Res.string.widget_weeks_count, count)
-        },
-        onSelected = onSelected,
+        value = spans.indexOf(selected),
+        range = spans.indices,
+        onValueChanged = { onSelected(spans[it]) },
+        endIcon = Icons.Default.CalendarMonth,
+        valueLabel = { labels[it] },
     )
 }
 
+/** A widget's color scheme and light or dark mode. */
 @Composable
 private fun WidgetLookGroup(
     themeMode: WidgetThemeMode,
@@ -2088,15 +2091,21 @@ private fun SettingsTopBar(
         } else {
             Spacer(Modifier.width(8.dp))
         }
+        var overflow by remember(title) { mutableStateOf(false) }
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Text(
             title,
             color = WarmInk,
             fontSize = 24.sp,
             lineHeight = 30.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            onTextLayout = { overflow = it.didOverflowWidth },
+            modifier = Modifier.weight(1f).then(
+                if (overflow) Modifier.horizontalEdgeFade(24.dp, fadeStart = rtl, fadeEnd = !rtl) else Modifier,
+            ),
         )
         trailing()
     }

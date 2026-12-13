@@ -9,11 +9,12 @@
 
     <TextView
         android:id="@+id/widget_native_date"
-        android:layout_width="54dp"
+        android:layout_width="46dp"
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
         android:gravity="center"
-        android:textSize="13sp"
+        android:includeFontPadding="false"
+        android:textSize="12sp"
         android:visibility="gone" />
 
     <FrameLayout
@@ -26,7 +27,7 @@
             android:layout_height="match_parent"
             android:autoStart="true"
             android:clipChildren="false"
-            android:flipInterval="1416"
+            android:flipInterval="1408"
             android:inAnimation="@anim/widget_p1_alt_glow">
             <ImageView
                 android:id="@+id/widget_native_glow"
@@ -41,7 +42,7 @@
             android:layout_height="wrap_content"
             android:autoStart="true"
             android:clipChildren="false"
-            android:flipInterval="1416"
+            android:flipInterval="1408"
             android:inAnimation="@anim/widget_p1_alt_card">
             <include layout="@layout/widget_native_card" />
         </ViewFlipper>

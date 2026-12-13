@@ -55,8 +55,8 @@ internal fun WidgetListRow.toRemoteViews(
         views.setTextViewText(R.id.widget_section_title_text, title)
         views.widgetTextColor(R.id.widget_section_title_text, palette, if (title.startsWith("\u25CF")) palette.accent else palette.muted)
         if (sourceKind.usesAgendaCollectionStyle()) {
-            views.setViewPadding(R.id.widget_section_title_text, context.dpToPx(62), 0, 0, 0)
-            views.setTextViewTextSize(R.id.widget_section_title_text, TypedValue.COMPLEX_UNIT_SP, if (sourceKind == KgsWidgetKind.Day) 12f else 15f)
+            views.setViewPadding(R.id.widget_section_title_text, context.dpToPx(53), 0, 0, 0)
+            views.setTextViewTextSize(R.id.widget_section_title_text, TypedValue.COMPLEX_UNIT_SP, if (sourceKind == KgsWidgetKind.Day) 12f else 13f)
         }
         return views
     }
@@ -73,10 +73,10 @@ internal fun WidgetListRow.toRemoteViews(
     val animated = priorityMotionEnabled && !completed && android.animation.ValueAnimator.areAnimatorsEnabled()
     val layout = nativeCardLayout(priority, animated, stableId)
     val views = RemoteViews(packageName, layout)
-    val inset = if (agenda) 4 else 12
+    val inset = if (agenda) 5 else 9
     views.setViewPadding(
         R.id.widget_native_row, context.dpToPx(inset + depth.coerceIn(0, 5) * 14),
-        context.dpToPx(5), context.dpToPx(inset), context.dpToPx(5),
+        context.dpToPx(2), context.dpToPx(inset), context.dpToPx(2),
     )
     if (agenda) {
         views.setViewVisibility(R.id.widget_native_date, View.VISIBLE)
@@ -125,7 +125,7 @@ internal fun RemoteViews.bindNativeCard(
 ) {
     val ink = if (shade.isDarkColor()) android.graphics.Color.WHITE else 0xFF1C1A18.toInt()
     setInt(R.id.widget_native_bg, "setColorFilter", shade)
-    if (layout == R.layout.widget_native_p1 || layout == R.layout.widget_native_p1_alt) {
+    if (layout != R.layout.widget_native_static) {
         setInt(R.id.widget_native_glow, "setColorFilter", shade)
     }
     setTextViewText(R.id.widget_native_title, title)

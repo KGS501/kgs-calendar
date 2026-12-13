@@ -17,8 +17,8 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="10dp">
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
 
         <include layout="@layout/widget_native_status" />
 
@@ -28,9 +28,9 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center_vertical"
-            android:minHeight="48dp"
+            android:minHeight="38dp"
             android:orientation="vertical"
-            android:paddingVertical="6dp">
+            android:paddingVertical="3dp">
             <TextView
                 android:id="@+id/widget_native_title"
                 android:layout_width="match_parent"
@@ -39,7 +39,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:maxLines="2"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
             <TextView
                 android:id="@+id/widget_native_meta"
                 android:layout_width="match_parent"
@@ -47,7 +47,7 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <TextView
@@ -56,7 +56,7 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:minWidth="36dp"
-            android:textSize="15sp"
+            android:textSize="13sp"
             android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

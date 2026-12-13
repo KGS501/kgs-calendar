@@ -78,6 +78,7 @@ import androidx.compose.animation.scaleOut
 import com.kgs.calendar.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.testTag
 
 /*
@@ -501,6 +502,7 @@ fun SettingsSliderRow(
     onValueChanged: (Int) -> Unit,
     subtitle: String? = null,
     step: Int = 1,
+    endIcon: ImageVector? = null,
     valueLabel: (Int) -> String = { it.toString() },
 ) {
     var dragged by remember(value) { mutableStateOf<Int?>(null) }
@@ -533,30 +535,53 @@ fun SettingsSliderRow(
             activeTickColor = if (showTicks) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f) else Color.Transparent,
             inactiveTickColor = if (showTicks) WarmBrown.copy(alpha = 0.55f) else Color.Transparent,
         )
-        Slider(
-            value = shown.toFloat(),
-            interactionSource = sliderInteraction,
-            // A short handle that barely rises above the track.
-            thumb = {
-                SliderDefaults.Thumb(
-                    interactionSource = sliderInteraction,
-                    colors = sliderColors,
-                    thumbSize = DpSize(4.dp, 26.dp),
-                )
-            },
-            onValueChange = {
-                val snapped = range.first + (((it - range.first) / safeStep).roundToInt() * safeStep)
-                val next = snapped.coerceIn(range.first, range.last)
-                stepHaptics(next)
-                dragged = next
-            },
-            onValueChangeFinished = {
-                dragged?.let { if (it != value) onValueChanged(it) }
-            },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            steps = steps,
-            colors = sliderColors,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                modifier = Modifier.weight(1f).semantics { stateDescription = valueLabel(shown) },
+                value = shown.toFloat(),
+                interactionSource = sliderInteraction,
+                // A short handle that barely rises above the track.
+                thumb = {
+                    SliderDefaults.Thumb(
+                        interactionSource = sliderInteraction,
+                        colors = sliderColors,
+                        thumbSize = DpSize(4.dp, 26.dp),
+                    )
+                },
+                onValueChange = {
+                    val snapped = range.first + (((it - range.first) / safeStep).roundToInt() * safeStep)
+                    val next = snapped.coerceIn(range.first, range.last)
+                    stepHaptics(next)
+                    dragged = next
+                },
+                onValueChangeFinished = {
+                    dragged?.let { if (it != value) onValueChanged(it) }
+                },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                steps = steps,
+                colors = sliderColors,
+            )
+            if (endIcon != null) {
+                val atEnd = shown == range.last
+                IconButton(
+                    onClick = {
+                        stepHaptics(range.last)
+                        dragged = range.last
+                        if (range.last != value) onValueChanged(range.last)
+                    },
+                ) {
+                    Icon(
+                        endIcon,
+                        contentDescription = valueLabel(range.last),
+                        tint = if (atEnd) MaterialTheme.colorScheme.onPrimary else WarmBrown,
+                        modifier = Modifier
+                            .background(if (atEnd) WarmBrown else WarmBrown.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .padding(6.dp)
+                            .size(22.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

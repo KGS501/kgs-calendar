@@ -51,6 +51,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Builds each widget kind with the production renderer and an in-memory repository.
@@ -152,6 +153,15 @@ class WidgetKindRenderingTest {
         val monthView = renderer.renderMonthUpdate(month).views.apply(context, FrameLayout(context))
         val multiView = renderer.render(KgsWidgetKind.Multi, appWidgetId + 1, Bundle(), preparedMulti = multi)
             .apply(context, FrameLayout(context))
+        for (title in listOf(
+            monthView.findViewById<TextView>(R.id.widget_title),
+            multiView.findViewById<TextView>(R.id.widget_multi_month_title),
+        )) {
+            assertEquals(View.VISIBLE, title.visibility)
+            assertTrue(title.isHorizontalFadingEdgeEnabled)
+            assertTrue(title.ellipsize == null)
+            assertEquals(1, title.maxLines)
+        }
         // Each grid has a weekday header in addition to the selected rows.
         assertEquals(3, monthView.findViewById<ViewGroup>(R.id.widget_month_page_a).childCount)
         assertEquals(5, multiView.findViewById<ViewGroup>(R.id.widget_month_section).childCount)
@@ -334,6 +344,7 @@ class WidgetKindRenderingTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun priorityCardsKeepRealTextAndCheckboxAcrossWidthsAndFontScales() = runBlocking {
         val snapshot = requireNotNull(widgets.renderer().collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId))
         for (priority in listOf(1, 2, null)) {
@@ -351,6 +362,15 @@ class WidgetKindRenderingTest {
                     assertEquals("Write report", title.text.toString())
                     assertTrue(title.width > 0)
                     assertEquals(1f, title.textScaleX, 0f)
+                    if (scale == 1f && width == 360) {
+                        val density = host.resources.displayMetrics.density
+                        val meta = view.findViewById<TextView>(R.id.widget_native_meta)
+                        assertTrue(
+                            "Row ${view.height}px at density $density, title ${title.height}px, meta ${meta.height}px",
+                            view.height / density <= 46f,
+                        )
+                        assertTrue(view.paddingTop + view.paddingBottom <= 4f * density + 1f)
+                    }
                     assertTrue(view.findViewById<View>(R.id.widget_native_status) is android.widget.CheckBox)
                 }
             }

@@ -1,0 +1,25 @@
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/accelerate_decelerate">
+    <translate
+        android:duration="720"
+        android:fromYDelta="0"
+        android:toYDelta="-1.45dip"
+        android:repeatCount="1"
+        android:repeatMode="reverse" />
+    <scale
+        android:duration="720"
+        android:fromXScale="1.01"
+        android:fromYScale="1.04"
+        android:toXScale="1.034"
+        android:toYScale="1.19"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:repeatCount="1"
+        android:repeatMode="reverse" />
+    <alpha
+        android:duration="720"
+        android:fromAlpha="0.22"
+        android:toAlpha="0.62"
+        android:repeatCount="1"
+        android:repeatMode="reverse" />
+</set>

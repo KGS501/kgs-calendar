@@ -12,11 +12,11 @@ Each refresh batch shares an immutable preferences snapshot, identical range que
 
 ## Visible weeks
 
-Month and Multi each have a visible weeks setting. Full month keeps the five or six row calendar. Two, three or four weeks starts at the configured first day of this week. The arrows page through consecutive ranges and Today resumes following the current week. The size is shared by widgets of the same kind. The displayed date is saved separately per widget. Compact pages query the exact visible range and skip speculative full-month preloading.
+Month and Multi each have a slider for two, three or four weeks and a calendar button at the full-month end. A long range title fades at the trailing edge. Full month keeps the five or six row calendar. Two, three or four weeks starts at the configured first day of this week. The arrows page through consecutive ranges and Today resumes following the current week. The size is shared by widgets of the same kind. The displayed date is saved separately per widget. Compact pages query the exact visible range and skip speculative full-month preloading.
 
 ## Rendering
 
-Tasks, Agenda and Multi share native card layouts. A one-child ViewFlipper animates the whole card when enabled. Each of three priority levels has two timings selected by stable item identity. Unchanged signatures skip publication to avoid restarting motion. AndroidX supplies inline collections from Android 12L and a scrolling compatibility service on earlier releases.
+Tasks, Agenda and Multi share native card layouts with a 38 dp minimum label height and 4 dp between rows. Long titles and scaled fonts can expand the row. When motion is enabled, paired one-child ViewFlippers animate the whole card and its glow. The highest priority also shakes horizontally. Each of three priority levels has two timings selected by stable item identity. Unchanged signatures skip publication to avoid restarting motion. AndroidX supplies inline collections from Android 12L and a scrolling compatibility service on earlier releases.
 
 Day uses reusable native grid slots, labels and controls on Android 12 and newer. A TextClock updates the time between renders. Its position on the timeline changes on the next widget refresh. Earlier releases retain the legacy timeline bitmap. Day compares the immutable model and sizes directly to avoid building a string for every hour and task.
 
