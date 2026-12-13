@@ -41,6 +41,12 @@ fun DetailSheetHost(
     today: LocalDate,
 ) {
     shell.detailSheet?.let { detail ->
+        if (detail is DetailSheet.Task && detail.task.isChristmasSupport &&
+            (!ChristmasSupport.visible(today) || state.scheduledOpenTasks.none { it.isChristmasSupport })
+        ) {
+            androidx.compose.runtime.LaunchedEffect(detail) { shell.closeDetail() }
+            return
+        }
         val currentDetail = when {
             // A "Recently deleted" item shows its snapshot; it has no live copy to follow.
             detail.trashedItem != null -> detail
@@ -105,6 +111,7 @@ fun DetailSheetHost(
                                     .background(MaterialTheme.colorScheme.surface),
                             ) {
                                 DetailSheetContent(
+                                    sponsorLinks = viewModel.sponsorLinks,
                                     detail = animatedDetail,
                                     collections = state.collections,
                                     collectionVisibility = state.collectionVisibility,

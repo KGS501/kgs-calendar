@@ -15,19 +15,15 @@ import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.data.settings.WidgetTaskSortMode
 import com.kgs.calendar.widget.KgsWidgetKind
-import com.kgs.calendar.widget.bitmap.WidgetBitmapUriStore
 import com.kgs.calendar.widget.bitmap.widgetSortIconBitmap
 import com.kgs.calendar.widget.data.KgsWidgetDataSource
 import com.kgs.calendar.widget.dpToPx
-import com.kgs.calendar.widget.model.WidgetCollectionRenderOptions
 import com.kgs.calendar.widget.model.WidgetCollectionSnapshot
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.model.WidgetSize
-import com.kgs.calendar.widget.model.collectionArtWidthDp
 import com.kgs.calendar.widget.model.emptyText
 import com.kgs.calendar.widget.model.preparedWidgetValue
 import com.kgs.calendar.widget.model.shouldHideWidgetTitle
-import com.kgs.calendar.widget.model.usesDirectCollectionItems
 import com.kgs.calendar.widget.model.widgetLabel
 import com.kgs.calendar.widget.theme.WidgetPalette
 import com.kgs.calendar.widget.withWidgetLocale
@@ -41,7 +37,6 @@ internal class CollectionWidgetRenderer(
     private val context: Context,
     private val zoneId: ZoneId,
     private val dataSource: KgsWidgetDataSource,
-    private val images: WidgetBitmapUriStore,
 ) {
     private val packageName = context.packageName
     private val intents = WidgetPendingIntents(context)
@@ -50,42 +45,35 @@ internal class CollectionWidgetRenderer(
         kind: KgsWidgetKind,
         appWidgetId: Int,
         options: Bundle,
-        forceServiceCollection: Boolean = false,
         collectionSnapshot: WidgetCollectionSnapshot? = null,
     ): RemoteViews {
         collectionSnapshot?.let { snapshot ->
             require(snapshot.kind == kind && snapshot.appWidgetId == appWidgetId)
         }
-        val today = LocalDate.now(zoneId)
+        val today = dataSource.snapshotDate
         val settings = preparedWidgetValue(collectionSnapshot?.settings) {
             dataSource.loadSettings(kind)
         }
         val textContext = context.withWidgetLocale(settings.locale)
         val palette = collectionSnapshot?.palette
             ?: WidgetPalette.from(context, settings.themeMode, settings.colorMode)
-        val size = collectionSnapshot?.renderSize ?: WidgetSize.from(context, options, kind)
+        val size = collectionSnapshot?.renderSize ?: WidgetSize.from(options, kind)
         val views = RemoteViews(packageName, if (kind == KgsWidgetKind.Tasks) R.layout.widget_calendar_tasks else R.layout.widget_calendar)
         views.bindBaseShell(kind, appWidgetId, settings, palette, today, size)
         views.setViewVisibility(R.id.widget_month_section, View.GONE)
         views.setTextViewText(R.id.widget_empty, kind.emptyText(textContext))
-        views.setTextColor(R.id.widget_empty, palette.muted)
-        if (kind.usesDirectCollectionItems() && !forceServiceCollection) {
-            val rows = preparedWidgetValue(collectionSnapshot?.rows) {
-                dataSource.listRows(kind, settings, appWidgetId)
-            }
-            views.bindDirectCollectionItems(
-                context = textContext,
-                images = images,
-                packageName = packageName,
-                palette = palette,
-                rows = rows,
-                sourceKind = kind,
-                appWidgetId = appWidgetId,
-                renderOptions = WidgetCollectionRenderOptions(taskArtWidthDp = size.collectionArtWidthDp(kind)),
-            )
-        } else {
-            views.setRemoteAdapter(R.id.widget_list, intents.collectionAdapterIntent(kind, appWidgetId))
+        views.widgetTextColor(R.id.widget_empty, palette, palette.muted)
+        val rows = preparedWidgetValue(collectionSnapshot?.rows) {
+            dataSource.listRows(kind, settings, appWidgetId)
         }
+        views.bindDirectCollectionItems(
+            context = textContext,
+            packageName = packageName,
+            palette = palette,
+            rows = rows,
+            sourceKind = kind,
+            appWidgetId = appWidgetId,
+        )
         if (kind != KgsWidgetKind.Tasks) {
             views.setEmptyView(R.id.widget_list, R.id.widget_empty)
         }
@@ -97,7 +85,7 @@ internal class CollectionWidgetRenderer(
         val settings = WidgetRenderSettings(locale = Locale.getDefault())
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Auto)
         val views = RemoteViews(packageName, if (kind == KgsWidgetKind.Tasks) R.layout.widget_calendar_tasks else R.layout.widget_calendar)
-        views.bindBaseShell(kind, appWidgetId, settings, palette, LocalDate.now(zoneId))
+        views.bindBaseShell(kind, appWidgetId, settings, palette, dataSource.snapshotDate)
         views.setViewVisibility(R.id.widget_month_section, View.GONE)
         views.setViewVisibility(R.id.widget_list, View.GONE)
         views.showEmpty(message, palette)
@@ -112,8 +100,8 @@ internal class CollectionWidgetRenderer(
         today: LocalDate,
         size: WidgetSize? = null,
         ) {
-        setInt(R.id.widget_root, "setBackgroundResource", palette.rootBackgroundRes)
-        setInt(R.id.widget_header, "setBackgroundResource", palette.rootBackgroundRes)
+        widgetBackground(R.id.widget_root, palette, palette.rootBackgroundRes)
+        widgetBackground(R.id.widget_header, palette, palette.rootBackgroundRes)
         val contentPadding = context.dpToPx(12)
         val textContext = context.withWidgetLocale(settings.locale)
         val agendaEdgeFade = kind == KgsWidgetKind.Agenda
@@ -129,9 +117,9 @@ internal class CollectionWidgetRenderer(
         }
         val titleText = kind.title(textContext)
         setTextViewText(R.id.widget_title, titleText)
-        setTextColor(R.id.widget_title, palette.text)
-        setTextViewText(R.id.widget_subtitle, headerSubtitle(kind, today, settings))
-        setTextColor(R.id.widget_subtitle, palette.muted)
+        widgetTextColor(R.id.widget_title, palette, palette.text)
+        if (kind == KgsWidgetKind.Tasks) setTextViewText(R.id.widget_subtitle, headerSubtitle(kind, today, settings))
+        widgetTextColor(R.id.widget_subtitle, palette, palette.muted)
         val hideTitleText = size?.let { widgetSize ->
             val reservedDp = if (kind == KgsWidgetKind.Tasks) {
                 56f + settings.tasksWidgetSortMode.widgetButtonWidthDp(textContext)
@@ -149,13 +137,13 @@ internal class CollectionWidgetRenderer(
             setOnClickPendingIntent(R.id.widget_title, openTasksIntent)
             setOnClickPendingIntent(R.id.widget_subtitle, openTasksIntent)
         }
-        setTextColor(R.id.widget_badge, palette.onAccent)
-        setInt(R.id.widget_badge, "setBackgroundResource", palette.badgeBackgroundRes)
-        setInt(R.id.widget_sort, "setBackgroundResource", palette.sortBackgroundRes)
+        widgetTextColor(R.id.widget_badge, palette, palette.onAccent)
+        widgetBackground(R.id.widget_badge, palette, palette.badgeBackgroundRes)
+        widgetBackground(R.id.widget_sort, palette, palette.sortBackgroundRes)
         setImageViewBitmap(R.id.widget_sort_icon, widgetSortIconBitmap(context, palette.onAccent))
-        setTextColor(R.id.widget_sort_label_date, palette.onAccent)
-        setTextColor(R.id.widget_sort_label_priority, palette.onAccent)
-        setTextColor(R.id.widget_sort_label_status, palette.onAccent)
+        widgetTextColor(R.id.widget_sort_label_date, palette, palette.onAccent)
+        widgetTextColor(R.id.widget_sort_label_priority, palette, palette.onAccent)
+        widgetTextColor(R.id.widget_sort_label_status, palette, palette.onAccent)
         setTextViewText(R.id.widget_sort_label_date, WidgetTaskSortMode.Date.widgetLabel(textContext))
         setTextViewText(R.id.widget_sort_label_priority, WidgetTaskSortMode.Priority.widgetLabel(textContext))
         setTextViewText(R.id.widget_sort_label_status, WidgetTaskSortMode.Status.widgetLabel(textContext))
@@ -165,7 +153,6 @@ internal class CollectionWidgetRenderer(
                 appWidgetId = appWidgetId,
                 mode = settings.tasksWidgetSortMode,
                 widthDp = settings.tasksWidgetSortMode.widgetButtonWidthDp(textContext),
-                createMode = settings.tasksWidgetCreateMode,
             )
         }
         setViewVisibility(R.id.widget_sort, if (kind == KgsWidgetKind.Tasks) View.VISIBLE else View.GONE)
@@ -197,7 +184,7 @@ internal class CollectionWidgetRenderer(
     private fun RemoteViews.showEmpty(text: String, palette: WidgetPalette) {
         setViewVisibility(R.id.widget_empty, View.VISIBLE)
         setTextViewText(R.id.widget_empty, text)
-        setTextColor(R.id.widget_empty, palette.muted)
+        widgetTextColor(R.id.widget_empty, palette, palette.muted)
     }
 
     private fun headerSubtitle(kind: KgsWidgetKind, today: LocalDate, settings: WidgetRenderSettings): String {

@@ -2,16 +2,17 @@ package com.kgs.calendar.widget
 
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
-import com.kgs.calendar.widget.model.MonthAuthoritativePageDecision
 import com.kgs.calendar.widget.model.MonthCommand
 import com.kgs.calendar.widget.model.MonthNavSnapshot
 import com.kgs.calendar.widget.model.MonthNavStorage
 import com.kgs.calendar.widget.model.MonthNavSynchronizationDomain
 import com.kgs.calendar.widget.model.WidgetMonthNavigation
 import com.kgs.calendar.widget.model.WidgetMonthPage
-import com.kgs.calendar.widget.model.authoritativeMonthPageDecision
 import com.kgs.calendar.widget.model.monthCacheWindow
-import com.kgs.calendar.widget.model.selectMonthNavigationInitialPage
+import com.kgs.calendar.widget.model.preparedWidgetValue
+import com.kgs.calendar.widget.update.WidgetVersions
+import com.kgs.calendar.widget.update.WidgetTarget
+import kotlinx.coroutines.test.runTest
 import com.kgs.calendar.widget.update.OnceCompletion
 import java.time.Clock
 import kotlin.time.Instant
@@ -221,63 +222,58 @@ class WidgetMonthNavigationTest {
     }
 
     @Test
-    fun cachedTargetUsesCompletePageImmediately() {
+    fun cachedTargetUsesCompletePageImmediately() = runTest {
         val cached = page(YearMonth.of(2026, 2))
-
-        val initial = selectMonthNavigationInitialPage(cached)
-
-        assertTrue(initial === cached)
+        assertTrue(preparedWidgetValue(cached) { error("Repeated load") } === cached)
     }
 
     @Test
-    fun cacheMissKeepsCurrentWidgetUntilCompleteTargetIsLoaded() {
-        assertEquals(null, selectMonthNavigationInitialPage(null))
+    fun cacheMissLoadsTheRequestedPage() = runTest {
+        val month = YearMonth.of(2026, 2)
+        val result = preparedWidgetValue<WidgetMonthPage>(null) { page(month) }
+        assertEquals(month, result.month)
     }
 
     @Test
-    fun currentNavigationAppliesLatestPageWithoutCachingDuringDataChurn() {
-        assertEquals(
-            MonthAuthoritativePageDecision(apply = true, cache = false),
-            authoritativeMonthPageDecision(
-                navigationCurrent = true,
-                loadedGeneration = 12,
-                currentGeneration = 13,
-            ),
-        )
+    fun dataChurnRejectsRenderEvenWhenNavigationIsCurrent() {
+        val versions = WidgetVersions()
+        val target = WidgetTarget(KgsWidgetKind.Month, widgetId)
+        val february = coordinator.navigate(widgetId, MonthCommand.Next)
+        val ticket = versions.ticket(target, versions.snapshot())
+        versions.invalidate(setOf(target.kind))
+        assertTrue(coordinator.isCurrent(february))
+        assertFalse(ticket.current())
     }
 
     @Test
-    fun stableCurrentNavigationAppliesAndCachesLatestPage() {
-        assertEquals(
-            MonthAuthoritativePageDecision(apply = true, cache = true),
-            authoritativeMonthPageDecision(
-                navigationCurrent = true,
-                loadedGeneration = 13,
-                currentGeneration = 13,
-            ),
-        )
+    fun eventChangesAllowAnUnrelatedTasksRenderToFinish() {
+        val versions = WidgetVersions()
+        val tasks = WidgetTarget(KgsWidgetKind.Tasks, widgetId)
+        val ticket = versions.ticket(tasks, versions.snapshot())
+        versions.invalidate(com.kgs.calendar.widget.update.widgetsAffectedBy(setOf("events")))
+        assertTrue(ticket.current())
     }
 
     @Test
-    fun supersededNavigationNeitherAppliesNorCachesLoadedPage() {
-        assertEquals(
-            MonthAuthoritativePageDecision(apply = false, cache = false),
-            authoritativeMonthPageDecision(
-                navigationCurrent = false,
-                loadedGeneration = 13,
-                currentGeneration = 13,
-            ),
-        )
+    fun deletingAndReusingAnIdRejectsTheOldRender() {
+        val versions = WidgetVersions()
+        val target = WidgetTarget(KgsWidgetKind.Month, widgetId)
+        val old = versions.ticket(target, versions.snapshot())
+        versions.forget(target)
+        val replacement = versions.ticket(target, versions.snapshot())
+        assertFalse(old.current())
+        assertTrue(replacement.current())
     }
 
     @Test
-    fun warmWindowCoversSixMonthsInBothDirections() {
+    fun warmWindowPrefersNearbyMonthsAndLimitsSpeculativeWork() {
         val center = YearMonth.of(2026, 7)
         val months = monthCacheWindow(center)
 
-        assertEquals(13, months.size)
-        assertEquals(center.minusMonths(6), months.first())
-        assertEquals(center.plusMonths(6), months.last())
+        assertEquals(
+            listOf(center, center.plusMonths(1), center.minusMonths(1), center.plusMonths(2), center.minusMonths(2)),
+            months,
+        )
     }
 
     private fun page(month: YearMonth): WidgetMonthPage = WidgetMonthPage(month, 5, emptyList())

@@ -53,6 +53,26 @@ class ReadOnlyCalendarRepositoryTest {
     }
 
     @Test
+    fun malformedRefreshKeepsTheWholeLastGoodSnapshotUntilAValidFeedArrives() = runTest {
+        val href = subscribe()
+        val valid = feed("unity-day" to "Changed")
+        val invalidFeeds = listOf(
+            valid.replace("END:VEVENT", ""),
+            valid.replace("UID:unity-day", "SUMMARY:No UID"),
+            valid.replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:broken\r\nEND:VEVENT\r\nEND:VCALENDAR"),
+            valid.replace("END:VEVENT", "END:VTODO"),
+        )
+        for (invalid in invalidFeeds) {
+            server.setFeed(feedPath, invalid)
+            runCatching { repository.syncNow() }
+            assertEquals(setOf("Unity Day", "Harvest festival"), harness.eventsIn(href).map { it.title }.toSet())
+        }
+        server.setFeed(feedPath, feed())
+        repository.syncNow()
+        assertTrue(harness.eventsIn(href).isEmpty())
+    }
+
+    @Test
     fun addReadOnlyCalendarImportsFeedIntoReadOnlyCollection() = runTest {
         server.setFeed(feedPath, feed("unity-day" to "Unity Day", "harvest" to "Harvest festival"))
 

@@ -1,0 +1,19 @@
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/accelerate_decelerate">
+    <translate
+        android:duration="1050"
+        android:fromYDelta="0"
+        android:toYDelta="-0.8dip"
+        android:repeatCount="1"
+        android:repeatMode="reverse" />
+    <scale
+        android:duration="1050"
+        android:fromXScale="1"
+        android:fromYScale="1"
+        android:toXScale="1.006"
+        android:toYScale="1.006"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:repeatCount="1"
+        android:repeatMode="reverse" />
+</set>

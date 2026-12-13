@@ -8,7 +8,6 @@ import com.kgs.calendar.widget.model.WidgetMonthPage
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.state.WidgetDataGeneration
 import com.kgs.calendar.widget.state.WidgetMonthPageCache
-import com.kgs.calendar.widget.state.WidgetMonthPageFreshness
 import com.kgs.calendar.widget.state.widgetMonthPageModelNamespace
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.YearMonth
@@ -18,7 +17,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class WidgetMonthCacheTest {
-    private val monthPages = WidgetMonthPageCache(WidgetDataGeneration())
+    private val generation = WidgetDataGeneration()
+    private val monthPages = WidgetMonthPageCache(generation)
 
     @Test
     fun pageModelNamespaceIgnoresPresentationOnlySettings() {
@@ -43,33 +43,24 @@ class WidgetMonthCacheTest {
     }
 
     @Test
-    fun navigationLookupPrefersCurrentGenerationThenFallsBackToLatestKnown() {
+    fun lateWarmerCannotReplaceNewerPage() {
         val month = YearMonth.of(2027, 2)
-        val settings = WidgetRenderSettings(firstDayOfWeek = DayOfWeek.MONDAY)
-        val page = WidgetMonthPage(month, 5, emptyList())
-        monthPages.put(month, settings, "cache-test-a", page, generation = 7)
-
-        val current = monthPages.getForNavigation(
-            month,
-            settings,
-            "cache-test-a",
-            generation = 7,
-        )
-        val latest = monthPages.getForNavigation(
-            month,
-            settings,
-            "cache-test-a",
-            generation = 8,
-        )
-
-        assertEquals(page, current?.page)
-        assertEquals(WidgetMonthPageFreshness.CurrentGeneration, current?.freshness)
-        assertEquals(page, latest?.page)
-        assertEquals(WidgetMonthPageFreshness.LatestKnown, latest?.freshness)
+        val settings = WidgetRenderSettings()
+        val previous = generation.current()
+        val old = WidgetMonthPage(month, 5, emptyList())
+        val fresh = old.copy(rowCount = 6)
+        monthPages.put(month, settings, "UTC", old, previous)
+        assertEquals(old, monthPages.get(month, settings, "UTC"))
+        generation.increment()
+        assertEquals(null, monthPages.get(month, settings, "UTC"))
+        monthPages.put(month, settings, "UTC", fresh)
+        monthPages.put(month, settings, "UTC", old, previous)
+        assertEquals(fresh, monthPages.get(month, settings, "UTC"))
+        assertEquals(null, monthPages.get(month, settings, "UTC", previous))
     }
 
     @Test
-    fun latestKnownNavigationPageDoesNotCrossModelNamespace() {
+    fun pageDoesNotCrossModelNamespace() {
         val month = YearMonth.of(2027, 3)
         val monday = WidgetRenderSettings(firstDayOfWeek = DayOfWeek.MONDAY)
         val sunday = monday.copy(firstDayOfWeek = DayOfWeek.SUNDAY)
@@ -78,16 +69,15 @@ class WidgetMonthCacheTest {
             monday,
             "cache-test-b",
             WidgetMonthPage(month, 5, emptyList()),
-            generation = 4,
         )
 
         assertEquals(
             null,
-            monthPages.getForNavigation(month, sunday, "cache-test-b", generation = 5),
+            monthPages.get(month, sunday, "cache-test-b"),
         )
         assertEquals(
             null,
-            monthPages.getForNavigation(month, monday, "cache-test-c", generation = 5),
+            monthPages.get(month, monday, "cache-test-c"),
         )
     }
 

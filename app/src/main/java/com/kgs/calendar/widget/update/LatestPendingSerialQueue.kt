@@ -13,6 +13,7 @@ internal class LatestPendingSerialQueue<K : Any, V : Any>(
     private val onSuperseded: (V) -> Unit = {},
     /** Told about a failed [worker]; the queue itself carries on with what is pending. */
     private val onFailure: (Throwable) -> Unit = {},
+    private val mergePending: ((V, V) -> V)? = null,
     private val worker: suspend (V) -> Unit,
 ) {
     private data class State<V : Any>(
@@ -28,8 +29,13 @@ internal class LatestPendingSerialQueue<K : Any, V : Any>(
         synchronized(lock) {
             val state = states.getOrPut(key) { State() }
             if (state.running?.isActive == true) {
-                superseded = state.pending
-                state.pending = value
+                val previous = state.pending
+                if (previous != null && mergePending != null) {
+                    state.pending = mergePending.invoke(previous, value)
+                } else {
+                    superseded = previous
+                    state.pending = value
+                }
             } else {
                 val job = scope.launch(start = CoroutineStart.LAZY) {
                     drain(key, value)
@@ -64,6 +70,7 @@ internal class LatestPendingSerialQueue<K : Any, V : Any>(
                 }
                 val next = synchronized(lock) {
                     val state = states[key] ?: return
+                    if (state.running !== currentJob) return
                     state.pending.also { pending ->
                         if (pending == null) {
                             states.remove(key)

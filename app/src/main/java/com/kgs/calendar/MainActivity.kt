@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
             // Jetpack WindowManager reports the fold; the tabletop and book layouts read it as LocalFoldPosture.
             val foldFeatures by rememberWindowFoldFeatures()
             ProvideFoldPosture(foldFeatures) {
-                KgsCalendarApp(viewModel = calendarViewModel)
+                AndroidTapSounds { KgsCalendarApp(viewModel = calendarViewModel) }
             }
         }
     }

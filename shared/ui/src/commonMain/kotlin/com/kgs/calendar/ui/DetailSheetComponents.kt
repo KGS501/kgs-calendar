@@ -413,7 +413,7 @@ fun CalendarParticipant.avatarColor(): Color {
         Color(0xFFBE123C),
         Color(0xFF4D7C0F),
     )
-    val index = abs((email.ifBlank { displayName }).hashCode()) % colors.size
+    val index = abs((email.ifBlank { displayName }).hashCode() % colors.size)
     return colors[index]
 }
 

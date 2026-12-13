@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.os.SystemClock
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.WidgetLog
-import com.kgs.calendar.widget.bitmap.WidgetBitmapUriStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -167,7 +166,6 @@ internal object WidgetPerformanceMonitor {
 
     suspend fun <T> trace(
         context: Context,
-        images: WidgetBitmapUriStore,
         kind: KgsWidgetKind,
         appWidgetId: Int,
         cause: WidgetUpdateCause,
@@ -179,7 +177,6 @@ internal object WidgetPerformanceMonitor {
                 block(metrics)
             }
         } finally {
-            images.endUpdate(appWidgetId)
             finish(context, metrics)
         }
     }
@@ -196,4 +193,19 @@ internal object WidgetPerformanceMonitor {
 
     private fun key(kind: KgsWidgetKind, appWidgetId: Int): String =
         "${kind.name}:$appWidgetId"
+}
+
+/** Only debug builds record these samples. Skipped and superseded updates are not timings
+ * of a successful publish, and would bias the distribution toward zero. */
+internal class WidgetPublishTimings(private val capacity: Int = 100) {
+    private val samples = ArrayDeque<Long>()
+
+    @Synchronized
+    fun record(elapsed: Long): String {
+        if (samples.size == capacity) samples.removeFirst()
+        samples.addLast(elapsed)
+        val sorted = samples.sorted()
+        fun percentile(percent: Int) = sorted[(sorted.size * percent - 1) / 100]
+        return "published=${sorted.size} p50Ms=${percentile(50)} p95Ms=${percentile(95)}"
+    }
 }

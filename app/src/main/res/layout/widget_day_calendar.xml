@@ -155,15 +155,6 @@
             android:clipToPadding="false"
             android:visibility="gone">
 
-            <ImageView
-                android:id="@+id/widget_day_all_day_art"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:scaleType="fitXY" />
-
-            <include layout="@layout/widget_day_priority_motion" />
-
             <FrameLayout
                 android:id="@+id/widget_day_all_day_overlay"
                 android:layout_width="match_parent"

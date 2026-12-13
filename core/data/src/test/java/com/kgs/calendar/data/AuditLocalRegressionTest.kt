@@ -46,6 +46,37 @@ class AuditLocalRegressionTest {
     )
 
     @Test
+    fun dateOnlyTasksRemainOnTheirDueDayForBothSnapshotAndLiveQueries() = runTest {
+        repository.ensureLocalCalendar()
+        repository.createTask(taskPayload("Today", dueDate = day).copy(startDate = day))
+        repository.createTask(taskPayload("Several days", dueDate = day).copy(startDate = day.minusDays(2)))
+        repository.createTask(taskPayload("Ends at midnight", dueDate = day, dueTime = LocalTime.MIDNIGHT).copy(
+            startDate = day.minusDays(1), startTime = LocalTime.of(23, 0), startHasTime = true,
+        ))
+        val from = harness.startOfDay(day)
+        val until = harness.startOfDay(day.plusDays(1))
+        val queries = harness.components.queries
+        val expected = setOf("Today", "Several days")
+        assertEquals(expected, queries.datedTasksSnapshot(from, until).map { it.title }.toSet())
+        assertEquals(expected, queries.observeDatedTasks(from, until).first().map { it.title }.toSet())
+    }
+
+    @Test
+    fun declinedInvitationStopsAnAlreadyScheduledReminder() = runTest {
+        val href = syncedEvent(SampleIcs.calendar(
+            "BEGIN:VEVENT", "UID:invitation", "DTSTAMP:20260901T000000Z",
+            "DTSTART:20261102T090000Z", "DTEND:20261102T100000Z", "SUMMARY:Meeting",
+            "ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com", "END:VEVENT",
+        ))
+        val account = harness.database.accountDao().getAll().single { it.username == harness.server.username }
+        val id = CalendarOccurrenceId.Event(href, harness.event(href)!!.startsAtMillis)
+        val queries = harness.components.queries
+        assertTrue(queries.isReminderDeliverable(id, CollectionVisibility()))
+        harness.database.accountDao().upsert(account.copy(username = "ME@example.com"))
+        assertFalse(queries.isReminderDeliverable(id, CollectionVisibility()))
+    }
+
+    @Test
     fun anRdateOnlySeriesShowsOnItsExtraDate() = runTest {
         syncedEvent(rDateOnly)
         val start = harness.startOfDay(LocalDate.of(2026, 11, 9))

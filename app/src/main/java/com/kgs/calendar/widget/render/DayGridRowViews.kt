@@ -1,22 +1,20 @@
 package com.kgs.calendar.widget.render
 
 import com.kgs.calendar.widget.providerClass
+import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import com.kgs.calendar.R
-import com.kgs.calendar.domain.task.taskPriorityIntensity
 import com.kgs.calendar.widget.COLLECTION_ACTION_OPEN
 import com.kgs.calendar.widget.COLLECTION_ACTION_TOGGLE_TASK
 import com.kgs.calendar.widget.EXTRA_COLLECTION_ACTION
@@ -29,255 +27,74 @@ import com.kgs.calendar.widget.EXTRA_WIDGET_TASK_UID
 import com.kgs.calendar.widget.KgsWidgetActionReceiver
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.KgsWidgetProvider
-import com.kgs.calendar.widget.TAG
 import com.kgs.calendar.widget.WIDGET_ACTION_OPEN_EVENT
 import com.kgs.calendar.widget.WIDGET_ACTION_OPEN_TASK
-import com.kgs.calendar.widget.WIDGET_AGENDA_PRIORITY_MOTION_FRAME_IDS
 import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_CARD_HEIGHT_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_LANE_STRIDE_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_TOP_PADDING_DP
 import com.kgs.calendar.widget.WIDGET_DAY_GRID_GAP_DP
-import com.kgs.calendar.widget.WIDGET_DAY_PRIORITY_OVERDRAW_DP
 import com.kgs.calendar.widget.WIDGET_DAY_TIME_COLUMN_WIDTH_DP
 import com.kgs.calendar.widget.WIDGET_TASK_MIN_CARD_WIDTH_DP
-import com.kgs.calendar.widget.bitmap.WidgetBitmapUriStore
-import com.kgs.calendar.widget.bitmap.dayGridRowBitmap
-import com.kgs.calendar.widget.bitmap.dayNowLineOverlayBitmap
-import com.kgs.calendar.widget.bitmap.dayPriorityMotionBitmap
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.hasDayPriorityMotion
-import com.kgs.calendar.widget.model.priorityMotionFrameIntervalMillis
 import com.kgs.calendar.widget.model.widgetRequestCode
 import com.kgs.calendar.widget.theme.WidgetPalette
-import com.kgs.calendar.widget.update.WidgetPerformanceMonitor
 import kotlinx.datetime.LocalDate
 
+@RequiresApi(Build.VERSION_CODES.S)
 internal fun WidgetDayGridRow.toRemoteViews(
     context: Context,
-    images: WidgetBitmapUriStore,
     packageName: String,
     palette: WidgetPalette,
     widthDp: Float,
     appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
-): RemoteViews {
-    val views = RemoteViews(packageName, R.layout.widget_day_hour_row)
-    bindInto(
-        target = views,
-        context = context,
-        images = images,
-        packageName = packageName,
-        palette = palette,
-        widthDp = widthDp,
-        rootId = R.id.widget_day_hour_root,
-        artId = R.id.widget_day_hour_art,
-        motionId = R.id.widget_day_priority_motion,
-        nowOverlayId = R.id.widget_day_now_overlay,
-        overlayId = R.id.widget_day_hour_overlay,
-        appWidgetId = appWidgetId,
-        useImageUris = appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID,
-        useFillInIntents = true,
-    )
-    return views
+): RemoteViews = RemoteViews(packageName, R.layout.widget_day_hour_row).also { views ->
+    views.setViewLayoutHeight(R.id.widget_day_hour_root, rowHeightDp, TypedValue.COMPLEX_UNIT_DIP)
+    views.setOnClickFillInIntent(R.id.widget_day_hour_root, openDayFillInIntent())
+    views.removeAllViews(R.id.widget_day_slots)
+    val first = hour
+    views.setViewVisibility(R.id.widget_day_boundary, if (first == null) View.VISIBLE else View.GONE)
+    if (first == null) {
+        views.setTextViewText(R.id.widget_day_boundary, daySwitchLabel.orEmpty())
+        views.widgetTextColor(R.id.widget_day_boundary, palette, palette.accent)
+    } else {
+        repeat(hourCount) { offset ->
+            val slot = RemoteViews(packageName, R.layout.widget_day_slot)
+            slot.setTextViewText(R.id.widget_day_hour_label, "%02d:00".format(first + offset))
+            slot.widgetTextColor(R.id.widget_day_hour_label, palette, palette.muted)
+            slot.widgetBackground(R.id.widget_day_slot_fill, palette, palette.itemBackgroundRes)
+            views.addStableView(R.id.widget_day_slots, slot, first + offset)
+        }
+    }
+    // TextClock ticks in the launcher. Only the marker's position needs a provider update.
+    val marker = nowMinute
+    val showMarker = first != null && marker != null
+    views.setViewVisibility(R.id.widget_day_now_overlay, if (showMarker) View.VISIBLE else View.GONE)
+    if (first != null && marker != null) {
+        val top = ((marker - first * 60) * hourRowHeightDp / 60f - 9f).coerceIn(0f, (rowHeightDp - 18f).coerceAtLeast(0f))
+        views.setViewLayoutMargin(R.id.widget_day_now_overlay, RemoteViews.MARGIN_TOP, top, TypedValue.COMPLEX_UNIT_DIP)
+        views.widgetBackground(R.id.widget_day_live_clock, palette, palette.badgeBackgroundRes)
+        views.widgetTextColor(R.id.widget_day_live_clock, palette, palette.onAccent)
+        if (palette.light != null && palette.night != null) {
+            views.setColorInt(R.id.widget_day_live_line, "setBackgroundColor", palette.light.text, palette.night.text)
+        } else views.setInt(R.id.widget_day_live_line, "setBackgroundColor", palette.text)
+    }
+    bindTouchTargets(views, context, packageName, palette, widthDp, R.id.widget_day_hour_overlay, appWidgetId, true)
 }
 
-internal fun WidgetDayGridRow.bindInto(
+@RequiresApi(Build.VERSION_CODES.S)
+internal fun WidgetDayGridRow.bindAllDay(
     target: RemoteViews,
     context: Context,
-    images: WidgetBitmapUriStore,
     packageName: String,
     palette: WidgetPalette,
     widthDp: Float,
-    rootId: Int,
-    artId: Int,
-    motionId: Int,
-    nowOverlayId: Int? = null,
-    overlayId: Int,
-    appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
-    useImageUris: Boolean = false,
-    useFillInIntents: Boolean = false,
-) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        target.setViewLayoutHeight(rootId, rowHeightDp, TypedValue.COMPLEX_UNIT_DIP)
-        target.setViewLayoutHeight(artId, rowHeightDp, TypedValue.COMPLEX_UNIT_DIP)
-        target.setViewLayoutHeight(overlayId, rowHeightDp, TypedValue.COMPLEX_UNIT_DIP)
-    }
-    target.setDayGridImage(
-        context = context,
-        images = images,
-        appWidgetId = appWidgetId,
-        viewId = artId,
-        cacheKey = imageCacheKey(palette, widthDp, "art"),
-        useImageUri = useImageUris,
-        bitmapProvider = { dayGridRowBitmap(
-            context = context,
-            palette = palette,
-            widthDp = widthDp,
-            heightDp = rowHeightDp,
-            omitPriorityCards = hasPriorityMotion,
-        ) },
-    )
-    bindPriorityMotion(
-        target = target,
-        context = context,
-        images = images,
-        palette = palette,
-        widthDp = widthDp,
-        motionId = motionId,
-        appWidgetId = appWidgetId,
-        useImageUris = useImageUris,
-    )
-    bindNowLineOverlay(
-        target = target,
-        context = context,
-        images = images,
-        palette = palette,
-        widthDp = widthDp,
-        nowOverlayId = nowOverlayId,
-        appWidgetId = appWidgetId,
-        useImageUris = useImageUris,
-    )
-    if (useFillInIntents) {
-        target.setOnClickFillInIntent(rootId, openDayFillInIntent())
-    } else if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-        target.setOnClickPendingIntent(rootId, openDayBroadcastPendingIntent(context, appWidgetId))
-    } else {
-        target.setOnClickFillInIntent(rootId, openDayFillInIntent())
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        bindTouchTargets(target, context, packageName, widthDp, overlayId, appWidgetId, useFillInIntents)
-    }
-}
-
-private fun WidgetDayGridRow.bindPriorityMotion(
-    target: RemoteViews,
-    context: Context,
-    images: WidgetBitmapUriStore,
-    palette: WidgetPalette,
-    widthDp: Float,
-    motionId: Int,
     appWidgetId: Int,
-    useImageUris: Boolean,
 ) {
-    if (!hasPriorityMotion) {
-        target.setViewVisibility(motionId, View.GONE)
-        return
-    }
-    val motionBounds = priorityMotionBounds(widthDp) ?: run {
-        target.setViewVisibility(motionId, View.GONE)
-        return
-    }
-    val frameIds = WIDGET_AGENDA_PRIORITY_MOTION_FRAME_IDS
-    val fastestPriority = (allDayItems.asSequence() + timedItems.asSequence().map { it.item })
-        .filter { it.hasDayPriorityMotion() }
-        .mapNotNull { it.priority }
-        .minOrNull()
-    val intensity = taskPriorityIntensity(fastestPriority)
-    val frameIntervalMillis = priorityMotionFrameIntervalMillis(fastestPriority, intensity, frameIds.size)
-    frameIds.forEachIndexed { frame, viewId ->
-        target.setDayGridImage(
-            context = context,
-            images = images,
-            appWidgetId = appWidgetId,
-            viewId = viewId,
-            cacheKey = imageCacheKey(palette, widthDp, "priority-$frame-$frameIntervalMillis"),
-            useImageUri = useImageUris,
-            bitmapProvider = { dayPriorityMotionBitmap(
-                context = context,
-                palette = palette,
-                widthDp = widthDp,
-                heightDp = rowHeightDp,
-                frame = frame,
-                frameCount = frameIds.size,
-                frameIntervalMillis = frameIntervalMillis,
-                motionBounds = motionBounds,
-            ) },
-        )
-    }
-    target.setInt(
-        motionId,
-        "setFlipInterval",
-        frameIntervalMillis,
-    )
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val overdraw = WIDGET_DAY_PRIORITY_OVERDRAW_DP
-        target.setViewLayoutWidth(motionId, motionBounds.width() + overdraw * 2f, TypedValue.COMPLEX_UNIT_DIP)
-        target.setViewLayoutHeight(motionId, motionBounds.height() + overdraw * 2f, TypedValue.COMPLEX_UNIT_DIP)
-        target.setViewLayoutMargin(motionId, RemoteViews.MARGIN_LEFT, motionBounds.left - overdraw, TypedValue.COMPLEX_UNIT_DIP)
-        target.setViewLayoutMargin(motionId, RemoteViews.MARGIN_TOP, motionBounds.top - overdraw, TypedValue.COMPLEX_UNIT_DIP)
-    }
-    target.setViewVisibility(motionId, View.VISIBLE)
-}
-
-private fun WidgetDayGridRow.bindNowLineOverlay(
-    target: RemoteViews,
-    context: Context,
-    images: WidgetBitmapUriStore,
-    palette: WidgetPalette,
-    widthDp: Float,
-    nowOverlayId: Int?,
-    appWidgetId: Int,
-    useImageUris: Boolean,
-) {
-    if (nowOverlayId == null) return
-    if (hour == null || nowMinute == null || rowHeightDp <= 0f) {
-        target.setViewVisibility(nowOverlayId, View.GONE)
-        return
-    }
-    target.setDayGridImage(
-        context = context,
-        images = images,
-        appWidgetId = appWidgetId,
-        viewId = nowOverlayId,
-        cacheKey = imageCacheKey(palette, widthDp, "now-line-$nowMinute"),
-        useImageUri = useImageUris,
-        bitmapProvider = { dayNowLineOverlayBitmap(
-            context = context,
-            palette = palette,
-            widthDp = widthDp,
-            heightDp = rowHeightDp,
-        ) },
-    )
-    target.setViewVisibility(nowOverlayId, View.VISIBLE)
-}
-
-private fun RemoteViews.setDayGridImage(
-    context: Context,
-    images: WidgetBitmapUriStore,
-    appWidgetId: Int,
-    viewId: Int,
-    cacheKey: String,
-    useImageUri: Boolean,
-    bitmapProvider: () -> Bitmap,
-) {
-    if (!useImageUri) {
-        val bitmap = bitmapProvider()
-        WidgetPerformanceMonitor.current()?.recordBitmapRendered()
-        setImageViewBitmap(viewId, bitmap)
-        return
-    }
-    val cachedUri = runCatching {
-        images.getIfPresent(appWidgetId, cacheKey)
-    }.onFailure { error ->
-        Log.w(TAG, "Failed to read cached Day widget image", error)
-    }.getOrNull()
-    if (cachedUri != null) {
-        setImageViewUri(viewId, cachedUri)
-        return
-    }
-    val bitmap = bitmapProvider()
-    WidgetPerformanceMonitor.current()?.recordBitmapRendered()
-    val uri = runCatching {
-        images.put(appWidgetId, cacheKey, bitmap)
-    }.onFailure { error ->
-        Log.w(TAG, "Failed to cache Day widget image; falling back to an inline bitmap", error)
-    }.getOrNull()
-    if (uri != null) {
-        setImageViewUri(viewId, uri)
-        bitmap.recycle()
-    } else {
-        setImageViewBitmap(viewId, bitmap)
-    }
+    target.setViewLayoutHeight(R.id.widget_day_all_day_section, rowHeightDp, TypedValue.COMPLEX_UNIT_DIP)
+    target.setOnClickPendingIntent(R.id.widget_day_all_day_section, openDayBroadcastPendingIntent(context, appWidgetId))
+    bindTouchTargets(target, context, packageName, palette, widthDp, R.id.widget_day_all_day_overlay, appWidgetId, false)
 }
 
 @RequiresApi(Build.VERSION_CODES.S)
@@ -285,6 +102,7 @@ private fun WidgetDayGridRow.bindTouchTargets(
     parent: RemoteViews,
     context: Context,
     packageName: String,
+    palette: WidgetPalette,
     widthDp: Float,
     overlayId: Int,
     appWidgetId: Int,
@@ -296,36 +114,40 @@ private fun WidgetDayGridRow.bindTouchTargets(
         else -> timedTouchTargets(widthDp, hour)
     }
     targets.forEach { target ->
-        val touch = RemoteViews(packageName, R.layout.widget_day_card_touch)
-        touch.setViewLayoutWidth(R.id.widget_day_card_touch_root, target.widthDp, TypedValue.COMPLEX_UNIT_DIP)
-        touch.setViewLayoutHeight(R.id.widget_day_card_touch_root, target.heightDp, TypedValue.COMPLEX_UNIT_DIP)
-        touch.setViewLayoutMargin(R.id.widget_day_card_touch_root, RemoteViews.MARGIN_LEFT, target.leftDp, TypedValue.COMPLEX_UNIT_DIP)
-        touch.setViewLayoutMargin(R.id.widget_day_card_touch_root, RemoteViews.MARGIN_TOP, target.topDp, TypedValue.COMPLEX_UNIT_DIP)
-        touch.setViewVisibility(
-            R.id.widget_day_card_checkbox_touch,
-            if (target.item.isTask && !target.item.taskResourceHref.isNullOrBlank()) View.VISIBLE else View.GONE,
-        )
-        if (useFillInIntents) {
-            touch.setOnClickFillInIntent(R.id.widget_day_card_click, target.item.openFillInIntent(day))
-            touch.setOnClickFillInIntent(R.id.widget_day_card_touch_root, target.item.openFillInIntent(day))
-            if (target.item.isTask && !target.item.taskResourceHref.isNullOrBlank()) {
-                touch.setOnClickFillInIntent(R.id.widget_day_card_checkbox_touch, target.item.toggleFillInIntent())
-            }
-        } else if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            val openPendingIntent = target.item.openBroadcastPendingIntent(context, appWidgetId, day)
-            touch.setOnClickPendingIntent(R.id.widget_day_card_click, openPendingIntent)
-            touch.setOnClickPendingIntent(R.id.widget_day_card_touch_root, openPendingIntent)
-            if (target.item.isTask && !target.item.taskResourceHref.isNullOrBlank()) {
-                touch.setOnClickPendingIntent(R.id.widget_day_card_checkbox_touch, target.item.toggleBroadcastPendingIntent(context, appWidgetId))
-            }
+        val item = target.item
+        val animated = priorityAnimationsEnabled && item.hasDayPriorityMotion() &&
+            android.animation.ValueAnimator.areAnimatorsEnabled()
+        val layout = nativeCardLayout(item.priority, animated, item.stableKey.hashCode().toLong())
+        val card = RemoteViews(packageName, layout)
+        val height = target.heightDp.coerceAtMost(rowHeightDp)
+        val top = target.topDp.coerceAtMost(rowHeightDp - height)
+        val detail = if (height >= 40f) item.meta else ""
+        card.bindNativeCard(layout, item.color, item.title, detail, item.isTask, item.completed, item.statusGlyph)
+        val dip = TypedValue.COMPLEX_UNIT_DIP
+        card.setViewLayoutWidth(R.id.widget_native_row, target.widthDp, dip)
+        card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_LEFT, target.leftDp, dip)
+        card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_TOP, top, dip)
+        card.setViewLayoutHeight(R.id.widget_native_row, height, dip)
+        card.setViewLayoutHeight(R.id.widget_native_content, height, dip)
+        card.setViewLayoutHeight(R.id.widget_native_labels, height, dip)
+        card.setViewPadding(R.id.widget_native_labels, 0, 0, 0, 0)
+        card.setViewPadding(R.id.widget_native_content, context.dpToPx(6), 0, context.dpToPx(4), 0)
+        card.setViewLayoutWidth(R.id.widget_native_status, 25f, dip)
+        card.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 11f)
+        card.setInt(R.id.widget_native_title, "setMaxLines", 1)
+        card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
+        val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
+        if (inList) {
+            card.setOnClickFillInIntent(R.id.widget_native_card, item.openFillInIntent(day))
         } else {
-            touch.setOnClickFillInIntent(R.id.widget_day_card_click, target.item.openFillInIntent(day))
-            touch.setOnClickFillInIntent(R.id.widget_day_card_touch_root, target.item.openFillInIntent(day))
-            if (target.item.isTask && !target.item.taskResourceHref.isNullOrBlank()) {
-                touch.setOnClickFillInIntent(R.id.widget_day_card_checkbox_touch, target.item.toggleFillInIntent())
-            }
+            card.setOnClickPendingIntent(R.id.widget_native_card, item.openBroadcastPendingIntent(context, appWidgetId, day))
         }
-        parent.addView(overlayId, touch)
+        if (item.isTask && !item.taskResourceHref.isNullOrBlank()) {
+            val response = if (inList) RemoteViews.RemoteResponse.fromFillInIntent(item.toggleFillInIntent())
+                else RemoteViews.RemoteResponse.fromPendingIntent(item.toggleBroadcastPendingIntent(context, appWidgetId))
+            card.setOnCheckedChangeResponse(R.id.widget_native_status, response)
+        }
+        parent.addStableView(overlayId, card, item.stableKey.hashCode())
     }
     if (hour == null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID && !useFillInIntents) {
         val showToggle = allDayHasOverflow || allDayExpanded
@@ -335,6 +157,8 @@ private fun WidgetDayGridRow.bindTouchTargets(
                 context = context,
                 appWidgetId = appWidgetId,
                 overlayId = overlayId,
+                palette = palette,
+                label = if (allDayExpanded) "▴" else "▾",
                 leftDp = 0f,
                 topDp = 0f,
                 widthDp = WIDGET_DAY_TIME_COLUMN_WIDTH_DP,
@@ -349,6 +173,8 @@ private fun WidgetDayGridRow.bindTouchTargets(
                 context = context,
                 appWidgetId = appWidgetId,
                 overlayId = overlayId,
+                palette = palette,
+                label = "+${allDayItems.size - collapsedVisibleAllDayLimit}",
                 leftDp = gridLeft,
                 topDp = WIDGET_DAY_ALL_DAY_TOP_PADDING_DP + allDayOverflowLane * WIDGET_DAY_ALL_DAY_LANE_STRIDE_DP,
                 widthDp = gridWidth,
@@ -364,18 +190,23 @@ private fun RemoteViews.addAllDayToggleTarget(
     context: Context,
     appWidgetId: Int,
     overlayId: Int,
+    palette: WidgetPalette,
+    label: String,
     leftDp: Float,
     topDp: Float,
     widthDp: Float,
     heightDp: Float,
 ) {
     val toggle = RemoteViews(packageName, R.layout.widget_day_all_day_toggle_touch)
+    toggle.setTextViewText(R.id.widget_day_all_day_toggle_root, label)
+    toggle.widgetTextColor(R.id.widget_day_all_day_toggle_root, palette, palette.text)
+    if (leftDp > 0) toggle.widgetBackground(R.id.widget_day_all_day_toggle_root, palette, palette.itemBackgroundRes)
     toggle.setViewLayoutWidth(R.id.widget_day_all_day_toggle_root, widthDp, TypedValue.COMPLEX_UNIT_DIP)
     toggle.setViewLayoutHeight(R.id.widget_day_all_day_toggle_root, heightDp, TypedValue.COMPLEX_UNIT_DIP)
     toggle.setViewLayoutMargin(R.id.widget_day_all_day_toggle_root, RemoteViews.MARGIN_LEFT, leftDp, TypedValue.COMPLEX_UNIT_DIP)
     toggle.setViewLayoutMargin(R.id.widget_day_all_day_toggle_root, RemoteViews.MARGIN_TOP, topDp, TypedValue.COMPLEX_UNIT_DIP)
     toggle.setOnClickPendingIntent(R.id.widget_day_all_day_toggle_root, allDayTogglePendingIntent(context, appWidgetId))
-    addView(overlayId, toggle)
+    addStableView(overlayId, toggle, if (leftDp > 0) -2 else -3)
 }
 
 private fun WidgetDayItem.openFillInIntent(date: LocalDate): Intent {
@@ -423,10 +254,12 @@ private fun WidgetDayItem.toggleBroadcastPendingIntent(context: Context, appWidg
         widgetRequestCode("day-grid-toggle:$appWidgetId:$stableKey"),
         toggleFillInIntent().apply {
             action = KgsWidgetProvider.ACTION_COLLECTION_CLICK
+            putExtra(com.kgs.calendar.widget.EXTRA_WIDGET_SOURCE, KgsWidgetKind.Day.name)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             setClass(context, KgsWidgetActionReceiver::class.java)
             data = Uri.parse("kgs-calendar://widget-day-grid-toggle/$appWidgetId/$stableKey")
         },
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
     )
 
 private fun WidgetDayGridRow.openDayFillInIntent(): Intent =

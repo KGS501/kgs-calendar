@@ -70,17 +70,17 @@ object ReminderScheduler {
     private suspend fun rescheduleLocked(context: Context) {
         ensureChannel(context)
         val graph = KgsCalendarApplication.graph(context)
-        val repository = graph.repository
+        val queries = graph.calendarQueries
         // Hidden calendars, and hidden events or tasks of a calendar, never notify.
         val visibility = graph.settingsStore.collectionVisibility.first()
-        val (events, tasks) = repository.reminderCandidates(visibility)
+        val (events, tasks) = queries.reminderCandidates(visibility)
         // What was finished or removed elsewhere since its notification came up takes it down now.
-        graph.reminderRegistry.dismissEnded { repository.isReminderDeliverable(it, visibility) }
+        graph.reminderRegistry.dismissEnded { queries.isReminderDeliverable(it, visibility) }
         val now = nowMillis()
         val windowEnd = now + WINDOW_DAYS * 24 * 60 * 60 * 1000
         // Recent occurrences are planned too, to catch up reminders whose alarm never went off.
         val planFrom = now - MissedReminders.GRACE_MILLIS
-        val ownAddresses = repository.ownAddressesByCollection()
+        val ownAddresses = queries.ownAddressesByCollection()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         cancelLegacySchedules(context, alarmManager)
         val planner = ReminderPlanner()
@@ -92,7 +92,7 @@ object ReminderScheduler {
                 RecurrenceOverrideCodec.decodeEvents(master.recurrenceOverridesJson).flatMap { it.remindersCsv.minutes() }
             if (allOffsets.isEmpty()) return@forEach
             val addresses = ownAddresses[master.collectionHref].orEmpty()
-            repository.expandEventReminderOccurrences(master, planFrom, windowEnd + allOffsets.leadMillis()).forEach { occurrence ->
+            queries.expandEventReminderOccurrences(master, planFrom, windowEnd + allOffsets.leadMillis()).forEach { occurrence ->
                 val event = occurrence.item
                 val offsets = event.remindersCsv.minutes()
                 // Cancelled events and invitations the user declined stay quiet.
@@ -117,7 +117,7 @@ object ReminderScheduler {
             val allOffsets = master.remindersCsv.minutes() +
                 RecurrenceOverrideCodec.decodeTasks(master.recurrenceOverridesJson).flatMap { it.remindersCsv.minutes() }
             if (allOffsets.isEmpty()) return@forEach
-            repository.expandTaskReminderOccurrences(master, planFrom, windowEnd + allOffsets.leadMillis()).forEach { occurrence ->
+            queries.expandTaskReminderOccurrences(master, planFrom, windowEnd + allOffsets.leadMillis()).forEach { occurrence ->
                 val task = occurrence.item
                 val offsets = task.remindersCsv.minutes()
                 // The list keeps finished occurrences for the calendar; they don't remind anyone.
@@ -163,7 +163,7 @@ object ReminderScheduler {
         // Snoozed reminders are set again, e.g. after a restart cleared their alarms.
         registry.pendingSnoozed(now).forEach { record ->
             val occurrence = record.occurrenceId()
-            if (occurrence != null && !repository.isReminderDeliverable(occurrence, visibility)) {
+            if (occurrence != null && !queries.isReminderDeliverable(occurrence, visibility)) {
                 registry.cancelSnoozed(record.alarmRequestCode)
             } else {
                 scheduleExactCompat(alarmManager, maxOf(record.triggerAtMillis, now), ReminderIntents.snoozedAlarmPendingIntent(context, record))
@@ -183,7 +183,7 @@ object ReminderScheduler {
     suspend fun isStillVisible(context: Context, occurrenceId: CalendarOccurrenceId): Boolean {
         val graph = KgsCalendarApplication.graph(context)
         val visibility = graph.settingsStore.collectionVisibility.first()
-        return graph.repository.isReminderDeliverable(occurrenceId, visibility)
+        return graph.calendarQueries.isReminderDeliverable(occurrenceId, visibility)
     }
 
     /**

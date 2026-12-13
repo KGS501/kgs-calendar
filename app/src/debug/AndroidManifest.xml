@@ -6,5 +6,26 @@
             android:exported="false"
             android:screenOrientation="unspecified"
             android:theme="@style/Theme.KgsCalendar" />
+
+        <activity android:name="com.kgs.calendar.widget.WidgetTestActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kgs-widget-debug" android:host="pin" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name="com.kgs.calendar.widget.DebugWidgetSpikeProvider"
+            android:exported="false"
+            android:label="KGS Widget Spike (Debug)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/debug_widget_spike_info" />
+        </receiver>
     </application>
 </manifest>

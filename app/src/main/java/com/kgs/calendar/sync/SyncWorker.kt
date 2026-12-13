@@ -40,7 +40,7 @@ class SyncWorker(
                 }
             },
             rescheduleReminders = { ReminderScheduler.reschedule(applicationContext) },
-            refreshWidgets = { KgsCalendarApplication.graph(applicationContext).widgets.scheduler.updateAllAndAwait() },
+            refreshWidgets = { graph.widgets.scheduler.refresh.publishPending() },
         )
         // An account that needs approval only fails quietly in the background otherwise.
         runCatching { OriginApprovalNotifier.update(applicationContext, graph.repository.observeAccounts().first()) }

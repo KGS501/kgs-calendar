@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
-import android.widget.RemoteViewsService
 import android.widget.TextView
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.kgs.calendar.R
@@ -20,6 +19,9 @@ import com.kgs.calendar.data.eventPayload
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.WidgetWeekSettings
 import com.kgs.calendar.data.settings.WidgetWeekSpan
+import com.kgs.calendar.ui.ChristmasSupport
+import com.kgs.calendar.ui.isChristmasSupport
+import com.kgs.calendar.widget.data.WidgetReads
 import com.kgs.calendar.widget.model.MonthCommand
 import kotlinx.coroutines.flow.first
 import com.kgs.calendar.data.settings.WidgetTaskDisplayMode
@@ -28,8 +30,8 @@ import com.kgs.calendar.domain.model.CalendarOccurrenceId
 import com.kgs.calendar.reminder.TaskMutationCoordinator
 import com.kgs.calendar.reminder.TaskNotificationReconciler
 import com.kgs.calendar.widget.model.WidgetListRowType
-import com.kgs.calendar.widget.render.KgsWidgetCollectionFactory
-import com.kgs.calendar.widget.render.KgsWidgetDayCollectionFactory
+import com.kgs.calendar.widget.render.toRemoteViews
+import com.kgs.calendar.widget.model.WidgetCollectionSnapshot
 import com.kgs.calendar.widget.update.WidgetTaskToggle
 import java.io.File
 import kotlinx.datetime.LocalDate
@@ -52,10 +54,11 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Builds each widget kind from the in-memory repository harness, the same way the updater and
- * the collection service do, and inflates the resulting RemoteViews to catch wiring mistakes.
+ * Builds each widget kind with the production renderer and an in-memory repository.
+ * Inflates the resulting RemoteViews to catch wiring mistakes.
  */
 @RunWith(RobolectricTestRunner::class)
 class WidgetKindRenderingTest {
@@ -76,13 +79,11 @@ class WidgetKindRenderingTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(TEST_ZONE.id))
         harness = RepositoryHarness()
         dataStoreScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        val settingsStore = SettingsStore(
-            PreferenceDataStoreFactory.create(scope = dataStoreScope) {
-                File(tempFolder.root, "settings.preferences_pb")
-            },
-        )
+        val settingsStore = newSettings("settings")
         widgets = WidgetDependencies(context, settingsStore, harness.components.queries)
         runBlocking {
+            // Keep the baseline row counts independent of the actual day of the test run.
+            settingsStore.dismissChristmasSupport()
             harness.repository.ensureLocalCalendar()
             harness.repository.createEvent(eventPayload("Standup", today, LocalTime.of(9, 0), LocalTime.of(9, 30)))
             harness.repository.createEvent(eventPayload("Offsite", today, start = null, end = null, allDay = true))
@@ -90,6 +91,12 @@ class WidgetKindRenderingTest {
             harness.repository.createTask(taskPayload("Buy milk"))
         }
     }
+
+    private fun newSettings(name: String) = SettingsStore(
+        PreferenceDataStoreFactory.create(scope = dataStoreScope) {
+            File(tempFolder.root, "$name.preferences_pb")
+        },
+    )
 
     @After
     fun tearDown() {
@@ -111,10 +118,10 @@ class WidgetKindRenderingTest {
         assertEquals(R.layout.widget_calendar, views.layoutId)
         assertTrue(texts(views).contains("Agenda"))
 
-        val items = collectionItems(KgsWidgetCollectionFactory(widgets, KgsWidgetKind.Agenda, appWidgetId))
+        val items = collectionItems(snapshot)
         assertEquals(snapshot.rows.size, items.size)
-        assertEquals(R.layout.widget_agenda_event_item, items.last().layoutId)
-        assertTrue(widgetImageFiles().isNotEmpty())
+        assertTrue(texts(items.last()).contains("Standup"))
+        assertTrue(widgetImageFiles().isEmpty())
     }
 
     @Test
@@ -128,7 +135,7 @@ class WidgetKindRenderingTest {
         assertEquals(R.layout.widget_calendar_tasks, views.layoutId)
         assertTrue(texts(views).contains("Tasks"))
 
-        val items = collectionItems(KgsWidgetCollectionFactory(widgets, KgsWidgetKind.Tasks, appWidgetId))
+        val items = collectionItems(snapshot)
         assertTrue(texts(items.single()).contains("Write report"))
     }
 
@@ -153,6 +160,15 @@ class WidgetKindRenderingTest {
         val monthView = renderer.renderMonthUpdate(month).views.apply(context, FrameLayout(context))
         val multiView = renderer.render(KgsWidgetKind.Multi, appWidgetId + 1, Bundle(), preparedMulti = multi)
             .apply(context, FrameLayout(context))
+        for (title in listOf(
+            monthView.findViewById<TextView>(R.id.widget_title),
+            multiView.findViewById<TextView>(R.id.widget_multi_month_title),
+        )) {
+            assertEquals(View.VISIBLE, title.visibility)
+            assertTrue(title.isHorizontalFadingEdgeEnabled)
+            assertTrue(title.ellipsize == null)
+            assertEquals(1, title.maxLines)
+        }
         // Each grid has a weekday header in addition to the selected rows.
         assertEquals(3, monthView.findViewById<ViewGroup>(R.id.widget_month_page_a).childCount)
         assertEquals(5, multiView.findViewById<ViewGroup>(R.id.widget_month_section).childCount)
@@ -212,28 +228,28 @@ class WidgetKindRenderingTest {
         assertEquals(R.layout.widget_calendar_multi, views.layoutId)
         assertTrue(texts(views).contains(today.dayOfMonth.toString()))
 
-        val items = collectionItems(KgsWidgetCollectionFactory(widgets, KgsWidgetKind.Multi, appWidgetId))
+        val items = collectionItems(prepared.collectionSnapshot)
         assertEquals(prepared.collectionSnapshot.rows.size, items.size)
     }
 
     @Test
     fun dayWidgetShowsTimedAndAllDayItems() = runBlocking {
         val renderer = widgets.renderer()
-        val grid = renderer.dayGridCollectionSnapshot(appWidgetId)
+        val grid = renderer.prepareDayUpdate(appWidgetId, Bundle())
 
-        val standupRow = grid.rows.single { row -> row.timedItems.any { it.item.title == "Standup" } }
+        val standupRow = grid.gridRows.single { row -> row.timedItems.any { it.item.title == "Standup" } }
         assertEquals(9, standupRow.hour)
-        val frame = renderer.dayAllDaySectionFrameData(appWidgetId, Bundle())
-        assertEquals(today, frame.timeline.day)
-        assertEquals(listOf("Offsite", "Write report"), frame.timeline.allDayItems.map { it.title })
+        assertEquals(today, grid.timeline.day)
+        assertEquals(listOf("Offsite", "Write report"), grid.timeline.allDayItems.map { it.title })
 
         val views = renderer.render(KgsWidgetKind.Day, appWidgetId, Bundle())
         assertEquals(R.layout.widget_day_calendar, views.layoutId)
         assertTrue(texts(views).contains("+"))
-        assertTrue(widgetImageFiles().isNotEmpty())
-
-        val items = collectionItems(KgsWidgetDayCollectionFactory(widgets, appWidgetId))
-        assertEquals(grid.rows.size, items.size)
+        assertTrue(widgetImageFiles().isEmpty())
+        assertTrue(texts(views).contains("Offsite"))
+        val row = standupRow.toRemoteViews(context, context.packageName, grid.palette, 300f)
+        assertTrue(texts(row).contains("09:00"))
+        assertTrue(texts(row).contains("Standup"))
     }
 
     @Test
@@ -330,10 +346,61 @@ class WidgetKindRenderingTest {
     private fun widgetImageFiles(): List<File> =
         File(context.filesDir, "widget_images/day_$appWidgetId").listFiles().orEmpty().filter { it.extension == "png" }
 
-    private fun collectionItems(factory: RemoteViewsService.RemoteViewsFactory): List<RemoteViews> {
-        factory.onCreate()
-        factory.onDataSetChanged()
-        return (0 until factory.count).map(factory::getViewAt)
+    private fun collectionItems(snapshot: WidgetCollectionSnapshot) = snapshot.rows.map {
+        it.toRemoteViews(context, context.packageName, snapshot.palette, snapshot.kind, appWidgetId)
+    }
+
+    @Test
+    fun widgetReadsRespectTheLocalChristmasWindowAndDismissal() = runBlocking {
+        val day = ChristmasSupport.date
+        val from = harness.startOfDay(day)
+        val to = harness.startOfDay(day.plusDays(1))
+        val settings = newSettings("seasonal")
+        fun reads(offset: Long) = WidgetReads(widgets.queries, settings, TEST_ZONE, day.plusDays(offset))
+        assertTrue(reads(-1).range(from, to).second.none { it.isChristmasSupport })
+        assertEquals(1, reads(0).range(from, to).second.count { it.isChristmasSupport })
+        settings.setLanguageMode(com.kgs.calendar.data.settings.AppLanguageMode.German)
+        assertEquals("Open-Source-Projekte unterstützen", reads(0).taskListSnapshot(from).single { it.isChristmasSupport }.title)
+        assertEquals(1, reads(1).taskListSnapshot(to).count { it.isChristmasSupport })
+        assertTrue(reads(1).range(to, to + 1).second.none { it.isChristmasSupport })
+        assertTrue(reads(2).range(from, to).second.none { it.isChristmasSupport })
+        settings.dismissChristmasSupport()
+        assertTrue(reads(0).taskListSnapshot(from).none { it.isChristmasSupport })
+        assertTrue(reads(0).range(from, to).second.none { it.isChristmasSupport })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun priorityCardsKeepRealTextAndCheckboxAcrossWidthsAndFontScales() = runBlocking {
+        val snapshot = requireNotNull(widgets.renderer().collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId))
+        for (priority in listOf(1, 2, null)) {
+            val row = snapshot.rows.single().copy(priority = priority, priorityMotionEnabled = true)
+            val views = collectionItems(snapshot.copy(rows = listOf(row))).single()
+            for (scale in listOf(1f, 1.5f)) {
+                val configuration = android.content.res.Configuration(context.resources.configuration).apply { fontScale = scale }
+                val host = context.createConfigurationContext(configuration)
+                val view = views.apply(host, FrameLayout(host))
+                for (width in listOf(210, 360, 540)) {
+                    val pixels = (width * host.resources.displayMetrics.density).toInt()
+                    view.measure(View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY), 0)
+                    view.layout(0, 0, pixels, view.measuredHeight)
+                    val title = view.findViewById<TextView>(R.id.widget_native_title)
+                    assertEquals("Write report", title.text.toString())
+                    assertTrue(title.width > 0)
+                    assertEquals(1f, title.textScaleX, 0f)
+                    if (scale == 1f && width == 360) {
+                        val density = host.resources.displayMetrics.density
+                        val meta = view.findViewById<TextView>(R.id.widget_native_meta)
+                        assertTrue(
+                            "Row ${view.height}px at density $density, title ${title.height}px, meta ${meta.height}px",
+                            view.height / density <= 46f,
+                        )
+                        assertTrue(view.paddingTop + view.paddingBottom <= 4f * density + 1f)
+                    }
+                    assertTrue(view.findViewById<View>(R.id.widget_native_status) is android.widget.CheckBox)
+                }
+            }
+        }
     }
 
     private fun texts(views: RemoteViews): List<String> {

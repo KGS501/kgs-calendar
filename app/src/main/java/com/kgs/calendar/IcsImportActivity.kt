@@ -52,18 +52,20 @@ class IcsImportActivity : ComponentActivity() {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val theme by graph.settingsStore.themeMode.collectAsStateWithLifecycle(AppThemeMode.KgsBlue)
             KgsCalendarTheme(themeMode = theme) {
-                IcsImportScreen(
-                    state = state,
-                    onSelectCalendar = viewModel::selectCalendar,
-                    onImport = viewModel::importEvents,
-                    onClose = ::finish,
-                    onOpenCalendar = {
-                        val start = state.events.firstOrNull()?.event?.startsAtMillis ?: nowMillis()
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/$start"), this, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                        finish()
-                    },
-                )
+                AndroidTapSounds {
+                    IcsImportScreen(
+                        state = state,
+                        onSelectCalendar = viewModel::selectCalendar,
+                        onImport = viewModel::importEvents,
+                        onClose = ::finish,
+                        onOpenCalendar = {
+                            val start = state.events.firstOrNull()?.event?.startsAtMillis ?: nowMillis()
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/$start"), this, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                            finish()
+                        },
+                    )
+                }
             }
         }
     }

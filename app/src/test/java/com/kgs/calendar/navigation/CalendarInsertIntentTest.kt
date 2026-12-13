@@ -18,6 +18,18 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class CalendarInsertIntentTest {
     @Test
+    fun onlyInternalLaunchUrisCanProvideFallbackNavigation() {
+        val target = CalendarLaunchTarget(date = LocalDate.of(2026, 8, 21), action = CalendarLaunchAction.OpenDate)
+        val intent = Intent().also { target.writeTo(it) }
+        intent.removeExtra(CalendarLaunchTarget.EXTRA_TARGET)
+        assertEquals(target, CalendarLaunchTarget.readFrom(intent))
+        intent.data = intent.data!!.buildUpon().scheme("https").authority("example.org").build()
+        assertNull(CalendarLaunchTarget.readFrom(intent))
+        intent.data = Uri.parse("mailto:person@example.org")
+        assertNull(CalendarLaunchTarget.readFrom(intent))
+    }
+
+    @Test
     fun insertPrefillsTextAndTimedScheduleAcrossMidnight() {
         val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
             .putExtra(CalendarContract.Events.TITLE, "Trip")

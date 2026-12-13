@@ -298,6 +298,10 @@ class RecurrenceExpanderTest {
 
         val occurrence = expander.expand(master, s, e).single()
 
+        val lastMinute = occurrence.endsAtMillis - 60_000
+        assertEquals(occurrence, expander.expand(master, lastMinute, occurrence.endsAtMillis).single())
+        val extra = master.copy(recurrenceRule = null, rDatesCsv = occurrence.startsAtMillis.toString())
+        assertEquals(occurrence.endsAtMillis, expander.expand(extra, lastMinute, occurrence.endsAtMillis).single().endsAtMillis)
         assertEquals(LocalDate.of(2027, 3, 29), occurrence.startsAtMillis.atZoneDate())
         assertEquals(LocalDate.of(2027, 3, 30).atStartOfDay(zone).toInstant().toEpochMilli(), occurrence.endsAtMillis)
     }

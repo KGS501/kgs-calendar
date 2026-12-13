@@ -21,8 +21,21 @@ internal object WidgetDayRollover {
     private const val ROLLOVER_DELAY_MILLIS = 5_000L
     private const val ROLLOVER_WINDOW_MILLIS = 10L * 60L * 1000L
 
+    fun cancel(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(pendingIntent(context.applicationContext))
+    }
+
     fun schedule(context: Context, now: ZonedDateTime = ZonedDateTime.now()) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val operation = pendingIntent(context.applicationContext)
+        if (android.os.Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, nextRolloverAtMillis(now), operation)
+                return
+            } catch (_: SecurityException) {
+                // Permission can be revoked between checking and scheduling.
+            }
+        }
         runCatching {
             // set() may be deferred by up to an hour on Android 12+; 10 minutes is the shortest
             // window an inexact alarm gets.
@@ -30,7 +43,7 @@ internal object WidgetDayRollover {
                 AlarmManager.RTC,
                 nextRolloverAtMillis(now),
                 ROLLOVER_WINDOW_MILLIS,
-                pendingIntent(context.applicationContext),
+                operation,
             )
         }
     }

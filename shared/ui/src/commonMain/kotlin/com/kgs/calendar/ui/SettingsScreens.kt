@@ -191,6 +191,7 @@ import com.kgs.calendar.ui.desktop.PaneSeam
 
 @Composable
 fun SettingsPage(
+    sponsorLinks: SponsorLinks,
     state: CalendarUiState,
     initialDestination: SettingsDestination = SettingsDestination.Main,
     onViewSelected: (CalendarViewMode) -> Unit,
@@ -532,14 +533,14 @@ fun SettingsPage(
                         subtitle = explanation(Res.string.sponsor_project_summary),
                         icon = Icons.Default.Favorite,
                         iconColor = SettingsColors.Sponsor,
-                        url = SponsorProjectUrl,
+                        onClick = { sponsorLinks.open(context, onlyIfNew = false) },
                     )
                     SettingsLinkRow(
                         title = stringResource(Res.string.report_bug),
                         subtitle = explanation(Res.string.report_bug_summary),
                         icon = Icons.Default.BugReport,
                         iconColor = SettingsColors.Bug,
-                        url = BugReportIssuesUrl,
+                        onClick = { context.openUrl(BugReportIssuesUrl) },
                     )
                 }
             }
@@ -551,7 +552,7 @@ fun SettingsPage(
                         subtitle = "github.com/KGS501/kgs-calendar",
                         icon = Icons.Default.Code,
                         iconColor = SettingsColors.Views,
-                        url = SourceCodeUrl,
+                        onClick = { context.openUrl(SourceCodeUrl) },
                     )
                     SettingsNavRow(
                         title = stringResource(Res.string.privacy),
@@ -564,7 +565,7 @@ fun SettingsPage(
                         subtitle = explanation(Res.string.release_notes_summary),
                         icon = Icons.Default.NewReleases,
                         iconColor = SettingsColors.NewItems,
-                        url = ReleasesUrl,
+                        onClick = { context.openUrl(ReleasesUrl) },
                     )
                 }
             }
@@ -1873,17 +1874,16 @@ private fun SettingsSecondaryAction(
 private fun SettingsLinkRow(
     title: String,
     icon: ImageVector,
-    url: String,
+    onClick: () -> Unit,
     subtitle: String? = null,
     iconColor: Color? = null,
 ) {
-    val context = LocalPlatformContext.current
     SettingsRow(
         title = title,
         subtitle = subtitle,
         icon = icon,
         iconColor = iconColor,
-        onClick = { context.openUrl(url) },
+        onClick = onClick,
     ) {
         Icon(
             Icons.AutoMirrored.Filled.OpenInNew,
@@ -1894,22 +1894,25 @@ private fun SettingsLinkRow(
     }
 }
 
-/** A widget's color scheme and light or dark mode. */
+/** The calendar icon is a tappable fourth stop, distinct from the three numeric week counts. */
 @Composable
 private fun WidgetWeekSpanRow(selected: WidgetWeekSpan, onSelected: (WidgetWeekSpan) -> Unit) {
-    SettingsDropdownRow(
+    val spans = listOf(WidgetWeekSpan.Two, WidgetWeekSpan.Three, WidgetWeekSpan.Four, WidgetWeekSpan.FullMonth)
+    val labels = spans.map { span ->
+        val count = span.weeks
+        if (count == null) appString(Res.string.widget_full_month) else appString(Res.string.widget_weeks_count, count)
+    }
+    SettingsSliderRow(
         title = stringResource(Res.string.widget_visible_weeks),
-        options = WidgetWeekSpan.entries,
-        selected = selected,
-        label = { span ->
-            val count = span.weeks
-            if (count == null) appString(Res.string.widget_full_month)
-            else appString(Res.string.widget_weeks_count, count)
-        },
-        onSelected = onSelected,
+        value = spans.indexOf(selected),
+        range = spans.indices,
+        onValueChanged = { onSelected(spans[it]) },
+        endIcon = Icons.Default.CalendarMonth,
+        valueLabel = { labels[it] },
     )
 }
 
+/** A widget's color scheme and light or dark mode. */
 @Composable
 private fun WidgetLookGroup(
     themeMode: WidgetThemeMode,
@@ -2088,15 +2091,21 @@ private fun SettingsTopBar(
         } else {
             Spacer(Modifier.width(8.dp))
         }
+        var overflow by remember(title) { mutableStateOf(false) }
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Text(
             title,
             color = WarmInk,
             fontSize = 24.sp,
             lineHeight = 30.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            onTextLayout = { overflow = it.didOverflowWidth },
+            modifier = Modifier.weight(1f).then(
+                if (overflow) Modifier.horizontalEdgeFade(24.dp, fadeStart = rtl, fadeEnd = !rtl) else Modifier,
+            ),
         )
         trailing()
     }
@@ -2131,11 +2140,12 @@ private fun SettingsDestination.localizedTitle(): String = when (this) {
 
 @Composable
 private fun PrivacyPolicyPage() {
+    val context = LocalPlatformContext.current
     SettingsGroup {
         SettingsLinkRow(
             title = stringResource(Res.string.open_privacy_policy),
             icon = Icons.Default.Lock,
-            url = PrivacyPolicyUrl,
+            onClick = { context.openUrl(PrivacyPolicyUrl) },
         )
     }
     SettingsGroup {
@@ -2231,7 +2241,6 @@ private fun AboutIdentityCard() {
         )
     }
 }
-const val SponsorProjectUrl = "https://github.com/sponsors/KGS501"
 private const val GoogleCalendarSyncSelectUrl = "https://calendar.google.com/calendar/syncselect"
 
 @Composable

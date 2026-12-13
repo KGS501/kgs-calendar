@@ -18,4 +18,4 @@ fun List<CollectionEntity>.readOnlyHrefs(): Set<String> =
 /** Whether an item of [collectionHref] may be moved by dragging it. */
 @Composable
 fun canMoveItemsOf(collectionHref: String): Boolean =
-    !collectionHref.isReadOnlyCollectionHref() && collectionHref !in LocalReadOnlyCollectionHrefs.current
+    collectionHref != ChristmasSupport.Collection && !collectionHref.isReadOnlyCollectionHref() && collectionHref !in LocalReadOnlyCollectionHrefs.current

@@ -16,6 +16,7 @@ import com.kgs.calendar.data.recurrence.TaskRecurrenceExpander
 import com.kgs.calendar.data.search.CalendarOccurrenceSearch
 import com.kgs.calendar.data.search.CalendarSearchMode
 import com.kgs.calendar.domain.event.ownCalendarAddresses
+import com.kgs.calendar.domain.event.remindsUser
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
 import com.kgs.calendar.domain.source.CollectionVisibility
 import kotlinx.coroutines.Dispatchers
@@ -247,8 +248,13 @@ class CalendarQueries(
                 val event = database.eventDao().byResource(occurrenceId.resourceHref) ?: return false
                 val override = RecurrenceOverrideCodec.decodeEvents(event.recurrenceOverridesJson)
                     .firstOrNull { it.recurrenceIdMillis == recurrenceId }
-                !event.excludes(recurrenceId) &&
-                    !(override?.status ?: event.status).equals("CANCELLED", ignoreCase = true)
+                if (event.excludes(recurrenceId)) return false
+                val occurrence = override?.applyTo(event) ?: event
+                val ownAddresses = if (occurrence.attendeesJson.isNullOrBlank()) emptySet() else {
+                    val collection = database.collectionDao().get(event.collectionHref) ?: return false
+                    database.accountDao().get(collection.accountId)?.ownCalendarAddresses().orEmpty()
+                }
+                occurrence.remindsUser(ownAddresses)
             }
             is CalendarOccurrenceId.Task -> {
                 val task = database.taskDao().byResource(occurrenceId.resourceHref) ?: return false

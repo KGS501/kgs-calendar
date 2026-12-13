@@ -186,6 +186,7 @@ fun SettingsOverlay(
         // so closing Problems returns to the same settings page.
         val covered = shell.problemsOpen
         SettingsPage(
+            sponsorLinks = viewModel.sponsorLinks,
             modifier = Modifier.hiddenWhen(covered),
             state = state,
             initialDestination = shell.settingsStartDestination,
@@ -436,7 +437,7 @@ fun RecurringSaveDialogHost(
                 is RecurringSaveRequest.Event -> EditorSaveOutcome(request.payload.collectionHref, HiddenSaveKind.Event, finishCreation = false)
                 is RecurringSaveRequest.Task -> EditorSaveOutcome(request.payload.collectionHref, HiddenSaveKind.Task, finishCreation = false)
             }
-            viewModel.edits.trackEditorSave(outcome, save)
+            viewModel.edits.trackEditorSave(outcome.copy(draftId = shell.editorDraftId), save)
         }
         RecurringSaveScopeDialog(
             itemLabel = when (request) {

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.first
 internal suspend fun AppGraph.reparseForCurrentZoneIfNeeded(): Boolean = reparseForZoneChangeIfNeeded(
     storedZoneId = settingsStore.parsedZoneId.first(),
     currentZoneId = ZoneId.systemDefault().id,
-    reparseAllResources = repository::reparseLocalResources,
+    reparseAllResources = { repository.reparseLocalResources() },
     reloadDeviceCalendars = { repository.refreshAndroidCalendarsIfEnabled() },
     recordZone = settingsStore::setParsedZoneId,
 )

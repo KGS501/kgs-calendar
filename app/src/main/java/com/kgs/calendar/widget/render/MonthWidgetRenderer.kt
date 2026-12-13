@@ -4,7 +4,6 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.Context
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import com.kgs.calendar.R
@@ -17,7 +16,6 @@ import com.kgs.calendar.widget.model.PreparedMonthWidgetRender
 import com.kgs.calendar.widget.model.WidgetMonthPage
 import com.kgs.calendar.widget.model.WidgetMonthRenderSpec
 import com.kgs.calendar.widget.model.WidgetRenderSettings
-import com.kgs.calendar.widget.model.shouldHideWidgetTitle
 import com.kgs.calendar.widget.model.widgetRequestCode
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
@@ -59,17 +57,14 @@ internal class MonthWidgetRenderer(
         renderSpec: WidgetMonthRenderSpec,
     ): RemoteViews {
         val views = RemoteViews(packageName, monthRenderedLayout())
-        views.setInt(R.id.widget_root, "setBackgroundResource", palette.rootBackgroundRes)
+        views.widgetBackground(R.id.widget_root, palette, palette.rootBackgroundRes)
         val padding = context.dpToPx(renderSpec.rootPaddingDp)
         views.setViewPadding(R.id.widget_root, padding, padding, padding, padding)
         val monthTitle = page.title(settings.locale)
-        val hideMonthTitle = shouldHideWidgetTitle(renderSpec.totalWidthDp, monthTitle, reservedDp = 178f, textSp = renderSpec.titleTextSp)
         val showingToday = page.showsToday(today)
         views.setTextViewText(R.id.widget_title, monthTitle)
-        views.setTextColor(R.id.widget_title, palette.text)
+        views.widgetTextColor(R.id.widget_title, palette, palette.text)
         views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, renderSpec.titleTextSp)
-        views.setViewVisibility(R.id.widget_title, if (hideMonthTitle) View.GONE else View.VISIBLE)
-        views.setInt(R.id.widget_header, "setGravity", if (hideMonthTitle) Gravity.CENTER else Gravity.CENTER_VERTICAL)
         val monthOpenPendingIntent = intents.openAppPendingIntent(
             kind = KgsWidgetKind.Month,
             requestCode = widgetRequestCode("month-open:$appWidgetId:${page.openDate}"),
@@ -79,17 +74,17 @@ internal class MonthWidgetRenderer(
         views.setOnClickPendingIntent(R.id.widget_header, monthOpenPendingIntent)
         views.setOnClickPendingIntent(R.id.widget_title, monthOpenPendingIntent)
         views.setTextViewText(R.id.widget_badge, "+")
-        views.setTextColor(R.id.widget_badge, palette.onAccent)
-        views.setInt(R.id.widget_badge, "setBackgroundResource", palette.badgeBackgroundRes)
+        views.widgetTextColor(R.id.widget_badge, palette, palette.onAccent)
+        views.widgetBackground(R.id.widget_badge, palette, palette.badgeBackgroundRes)
         views.setOnClickPendingIntent(R.id.widget_badge, intents.createEventPendingIntent(appWidgetId, today))
         views.setImageViewBitmap(R.id.widget_day_today, widgetTodayDateIconBitmap(context, palette.onAccent, today.dayOfMonth))
-        views.setInt(R.id.widget_day_today, "setBackgroundResource", palette.badgeBackgroundRes)
+        views.widgetBackground(R.id.widget_day_today, palette, palette.badgeBackgroundRes)
         views.setViewVisibility(R.id.widget_day_today, if (showingToday) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.widget_day_today, intents.monthTodayPendingIntent(appWidgetId))
         views.setTextViewText(R.id.widget_month_prev, "\u2039")
         views.setTextViewText(R.id.widget_month_next, "\u203A")
-        views.setTextColor(R.id.widget_month_prev, palette.accent)
-        views.setTextColor(R.id.widget_month_next, palette.accent)
+        views.widgetTextColor(R.id.widget_month_prev, palette, palette.accent)
+        views.widgetTextColor(R.id.widget_month_next, palette, palette.accent)
         views.setOnClickPendingIntent(R.id.widget_month_prev, intents.monthNavigationPendingIntent(appWidgetId, weeks = page.visibleWeeks, previous = true))
         views.setOnClickPendingIntent(R.id.widget_month_next, intents.monthNavigationPendingIntent(appWidgetId, weeks = page.visibleWeeks, previous = false))
 

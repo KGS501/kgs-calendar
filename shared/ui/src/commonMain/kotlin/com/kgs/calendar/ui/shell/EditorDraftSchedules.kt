@@ -109,11 +109,8 @@ fun newEventSchedule(
     defaultEventDurationMinutes: Int,
 ): EditorScheduleState {
     val start = now.nextDraftStart()
-    return editorScheduleState(
-        date = date,
-        start = start,
-        end = start.defaultDraftEnd(defaultEventDurationMinutes),
-    )
+    val end = date.atTime(start).plusMinutes(defaultEventDurationMinutes.coerceIn(15, 24 * 60))
+    return editorScheduleState(date = date, start = start, end = end.time, endDate = end.date)
 }
 
 fun newTaskSchedule(
@@ -135,10 +132,14 @@ fun newTaskSchedule(
     val hasStartDate = dates == TaskDefaultDates.Start || dates == TaskDefaultDates.StartAndDue
     val hasDueDate = dates == TaskDefaultDates.Due || dates == TaskDefaultDates.StartAndDue
     val usesTime = !scheduledForDay && dates != TaskDefaultDates.None && defaultTaskHasTime
+    val timedRange = if (usesTime && hasStartDate && hasDueDate) {
+        date.atTime(start).plusMinutes(defaultEventDurationMinutes.coerceIn(15, 24 * 60))
+    } else null
     return editorScheduleState(
         date = date,
         start = start,
-        end = start.defaultDraftEnd(defaultEventDurationMinutes),
+        endDate = timedRange?.date ?: date,
+        end = timedRange?.time ?: start.defaultDraftEnd(defaultEventDurationMinutes),
         hasStartDate = hasStartDate,
         hasEndDate = hasDueDate,
         hasStartTime = usesTime && hasStartDate,

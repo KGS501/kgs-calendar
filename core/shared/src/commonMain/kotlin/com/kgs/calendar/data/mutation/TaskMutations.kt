@@ -41,6 +41,11 @@ class TaskMutations internal constructor(
     private val trashSnapshots: TrashSnapshots,
     private val fixedZoneId: ZoneId?,
 ) {
+    /** Local edits and the durable outbox can run without constructing any sync clients. */
+    constructor(database: KgsDatabase, icalCodec: IcalCodec) : this(
+        database, LocalWriteSupport(database, icalCodec), icalCodec, TrashSnapshots(database, icalCodec), null,
+    )
+
     private val zoneId: ZoneId get() = fixedZoneId.orDeviceZone()
 
     suspend fun createTask(payload: TaskEditPayload): Unit = localWrites.writeTransaction {

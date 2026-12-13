@@ -1,6 +1,8 @@
 package com.kgs.calendar.widget
 
 import com.kgs.calendar.widget.update.LatestPendingSerialQueue
+import com.kgs.calendar.widget.update.ScheduledWidgetWork
+import com.kgs.calendar.widget.update.WidgetUpdateCause
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -12,6 +14,30 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WidgetSerialUpdateQueueTest {
+    @Test
+    fun mergedRefreshRetainsForcedPublishAndBothWaiters() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val finished = mutableListOf<Int>()
+        val renders = mutableListOf<Boolean>()
+        val queue = LatestPendingSerialQueue<Int, ScheduledWidgetWork>(this, mergePending = ScheduledWidgetWork::merge) {
+            renders += it.force
+            release.await()
+            it.complete(true)
+        }
+        fun enqueue(index: Int, force: Boolean) = queue.submit(
+            42, ScheduledWidgetWork(KgsWidgetKind.Multi, 42, WidgetUpdateCause.DataChange, force, listOf { finished += index }),
+        )
+        enqueue(1, false)
+        runCurrent()
+        enqueue(2, true)
+        enqueue(3, false)
+        assertTrue(finished.isEmpty())
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), renders)
+        assertEquals(listOf(1, 2, 3), finished)
+    }
+
     @Test
     fun sameKeyRunsSeriallyAndKeepsOnlyNewestPendingRequest() = runTest {
         val firstRelease = CompletableDeferred<Unit>()

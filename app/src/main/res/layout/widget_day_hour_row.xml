@@ -6,22 +6,47 @@
     android:clipChildren="false"
     android:clipToPadding="false">
 
-    <ImageView
-        android:id="@+id/widget_day_hour_art"
+    <LinearLayout
+        android:id="@+id/widget_day_slots"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="@null"
-        android:scaleType="fitXY" />
+        android:orientation="vertical" />
 
-    <include layout="@layout/widget_day_priority_motion" />
+    <TextView
+        android:id="@+id/widget_day_boundary"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:fontFamily="sans-serif-medium"
+        android:textSize="10sp"
+        android:includeFontPadding="false"
+        android:visibility="gone" />
 
-    <ImageView
+    <LinearLayout
         android:id="@+id/widget_day_now_overlay"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:contentDescription="@null"
-        android:scaleType="fitXY"
-        android:visibility="gone" />
+        android:layout_height="18dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextClock
+            android:id="@+id/widget_day_live_clock"
+            android:layout_width="30dp"
+            android:layout_height="18dp"
+            android:format12Hour="HH:mm"
+            android:format24Hour="HH:mm"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textSize="9dp" />
+
+        <TextView
+            android:id="@+id/widget_day_live_line"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:alpha="0.55" />
+    </LinearLayout>
 
     <FrameLayout
         android:id="@+id/widget_day_hour_overlay"

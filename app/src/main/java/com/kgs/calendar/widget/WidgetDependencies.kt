@@ -3,9 +3,12 @@ package com.kgs.calendar.widget
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.Context
+import com.kgs.calendar.widget.model.next
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.kgs.calendar.data.query.CalendarQueries
 import com.kgs.calendar.data.settings.SettingsStore
-import com.kgs.calendar.widget.data.KgsWidgetDataSource
 import com.kgs.calendar.widget.data.WidgetMonthPageSource
 import com.kgs.calendar.widget.render.KgsWidgetRenderer
 import com.kgs.calendar.widget.state.WidgetStateStore
@@ -15,7 +18,7 @@ import com.kgs.calendar.time.ZoneId
 
 /**
  * Everything the widgets need, owned by [com.kgs.calendar.AppGraph]. Widget entry points
- * (providers, receivers, the collection service) fetch it once and pass it down.
+ * (providers and receivers) fetch it once and pass it down.
  */
 internal class WidgetDependencies(
     context: Context,
@@ -27,12 +30,15 @@ internal class WidgetDependencies(
     val updater = KgsWidgetUpdater(this)
     val scheduler = KgsWidgetUpdateScheduler(this)
 
-    fun renderer(zoneId: ZoneId = ZoneId.systemDefault()): KgsWidgetRenderer =
-        KgsWidgetRenderer(this, zoneId)
+    private val sortLock = Mutex()
 
-    fun dataSource(zoneId: ZoneId = ZoneId.systemDefault()): KgsWidgetDataSource =
-        KgsWidgetDataSource(appContext, settingsStore, queries, state.taskExpansion, zoneId)
+    suspend fun cycleTasksSort() = sortLock.withLock {
+        settingsStore.setTasksWidgetSortMode(settingsStore.tasksWidgetSortMode.first().next())
+    }
+
+    fun renderer(zoneId: ZoneId = ZoneId.systemDefault()): KgsWidgetRenderer =
+        KgsWidgetRenderer(this, zoneId = zoneId)
 
     fun monthPageSource(zoneId: ZoneId = ZoneId.systemDefault()): WidgetMonthPageSource =
-        WidgetMonthPageSource(appContext, queries, zoneId)
+        WidgetMonthPageSource(appContext, com.kgs.calendar.widget.data.WidgetReads(queries, settingsStore, zoneId), zoneId)
 }

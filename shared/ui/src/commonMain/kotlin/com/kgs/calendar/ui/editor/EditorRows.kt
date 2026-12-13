@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.data.local.entity.CollectionEntity
 
+internal val LocalEditorSaving = compositionLocalOf { false }
+
 @Composable
 fun EditorTopBar(
     title: String,
@@ -88,11 +91,11 @@ fun EditorTopBar(
 ) {
     val typeSlide = LocalEditorTypeSlide.current
     val inPlace = typeSlide?.run { Modifier.staysInPlace() } ?: Modifier
+    val dragHeader = LocalSheetHeaderDragModifier.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .then(LocalSheetHeaderDragModifier.current)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -114,7 +117,10 @@ fun EditorTopBar(
             maxLines = 1,
             modifier = Modifier
                 .weight(1f)
-                .then(typeSlide?.run { Modifier.crossfades() } ?: Modifier),
+                .height(48.dp)
+                .then(dragHeader)
+                .then(typeSlide?.run { Modifier.crossfades() } ?: Modifier)
+                .wrapContentHeight(),
             textAlign = TextAlign.Center,
         )
         RoundEditorAction(
@@ -122,7 +128,8 @@ fun EditorTopBar(
             contentDescription = stringResource(Res.string.save),
             containerColor = if (saveEnabled) WarmBrown else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
             contentColor = if (saveEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f),
-            enabled = saveEnabled,
+            enabled = saveEnabled && !LocalEditorSaving.current,
+            busy = LocalEditorSaving.current,
             onClick = onSave,
             modifier = inPlace,
         )
@@ -137,17 +144,25 @@ fun RoundEditorAction(
     contentColor: Color,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    busy: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier
-            .size(36.dp)
+            .size(48.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(6.dp)
             .clip(CircleShape)
-            .background(containerColor)
-            .clickable(enabled = enabled, onClick = onClick),
+            .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = contentColor, modifier = Modifier.size(20.dp))
+        if (busy) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(18.dp), color = contentColor, strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(icon, contentDescription = contentDescription, tint = contentColor, modifier = Modifier.size(20.dp))
+        }
     }
 }
 

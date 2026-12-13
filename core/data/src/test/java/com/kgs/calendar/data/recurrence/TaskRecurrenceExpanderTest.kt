@@ -20,6 +20,20 @@ class TaskRecurrenceExpanderTest {
     private val expander = TaskRecurrenceExpander(RecurrenceExpander(zone))
 
     @Test
+    fun aDateOnlyDueDayIsInclusiveEvenWhenItIsTwentyFiveHoursLong() {
+        val start = LocalDate.of(2026, 10, 24)
+        val due = start.plusDays(1)
+        val task = dailyTask(start, "FREQ=WEEKLY;COUNT=2").copy(
+            startAtMillis = startOfDay(start), dueAtMillis = startOfDay(due),
+            startHasTime = false, dueHasTime = false,
+        )
+        val next = startOfDay(due.plusDays(1))
+        assertEquals(startOfDay(due), expander.expand(task, next - 1, next).single().dueAtMillis)
+        assertTrue(expander.expand(task, next, next + 1).isEmpty())
+        assertEquals(startOfDay(due), expander.expand(task.copy(startAtMillis = null), next - 1, next).single().dueAtMillis)
+    }
+
+    @Test
     fun expandsRecurringTaskUsingStartAndDueOffsets() {
         val start = LocalDate.of(2026, 6, 1).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
         val due = LocalDate.of(2026, 6, 1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()

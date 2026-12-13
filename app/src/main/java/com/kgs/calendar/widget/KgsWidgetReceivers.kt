@@ -7,24 +7,20 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import com.kgs.calendar.sync.reparseForCurrentZoneIfNeeded
 import com.kgs.calendar.KgsCalendarApplication
 import com.kgs.calendar.MainActivity
 import com.kgs.calendar.reminder.ReminderScheduler
-import com.kgs.calendar.widget.model.loadSubtaskTransitionSnapshots
 import com.kgs.calendar.widget.model.resolveSubtasksExpandedByDefault
-import com.kgs.calendar.widget.model.usesDirectCollectionItems
 import com.kgs.calendar.widget.update.WidgetDayRollover
 import com.kgs.calendar.widget.update.WidgetTaskToggle
 import com.kgs.calendar.widget.update.WidgetUpdateCause
-import com.kgs.calendar.widget.update.animateTasksSubtaskToggle
-import com.kgs.calendar.widget.update.refreshTasksWidgetRows
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import com.kgs.calendar.widget.update.WidgetTarget
+import com.kgs.calendar.widget.update.allWidgetKinds
 
 class KgsWidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -53,17 +49,40 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                     null
                 }
                 val pending = goAsync()
+                val receivedAt = SystemClock.elapsedRealtime()
                 val graph = KgsCalendarApplication.graph(context.applicationContext)
-                graph.widgets.scheduler.launch {
+                val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val source = intent.getStringExtra(EXTRA_WIDGET_SOURCE)
+                val target = KgsWidgetKind.entries.firstOrNull { it.name == source && id > 0 }?.let { WidgetTarget(it, id) }
+                graph.widgets.scheduler.taskWrites.submit { release ->
                     try {
-                        WidgetTaskToggle(
-                            taskByResource = graph.repository::taskByResource,
+                        if (taskId == com.kgs.calendar.ui.ChristmasSupport.Resource) {
+                            graph.settingsStore.dismissChristmasSupport()
+                            release()
+                            graph.widgets.scheduler.refresh.invalidate()
+                            if (target != null) {
+                                graph.widgets.scheduler.updateAndAwait(
+                                    target.kind, intArrayOf(target.id), WidgetUpdateCause.Interaction,
+                                )
+                            }
+                            return@submit
+                        }
+                        val toggle = WidgetTaskToggle(
+                            taskByResource = graph.calendarQueries::taskByResource,
                             currentOccurrence = { master ->
                                 val todayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                                graph.repository.currentOpenTaskOccurrence(master, todayStart)
+                                graph.calendarQueries.currentOpenTaskOccurrence(master, todayStart)
                             },
-                            coordinator = graph.taskMutationCoordinator,
-                        ).toggle(taskId, occurrenceMillis)
+                            coordinator = graph.widgetTaskCoordinator(target, receivedAt, release),
+                        )
+                        val checked = android.widget.RemoteViews.EXTRA_CHECKED
+                        val requested = if (intent.hasExtra(checked)) intent.getBooleanExtra(checked, false) else null
+                        toggle.toggle(taskId, occurrenceMillis, requested)
+                    } catch (error: Exception) {
+                        android.util.Log.e(TAG, "Task status change failed", error)
+                        release()
+                        if (target == null) graph.widgets.scheduler.refresh.invalidate()
+                        else graph.widgets.scheduler.updateAndAwait(target.kind, intArrayOf(target.id), WidgetUpdateCause.Manual)
                     } finally {
                         pending.finish()
                     }
@@ -76,37 +95,14 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                 if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
                 val pending = goAsync()
                 val widgets = KgsCalendarApplication.graph(context.applicationContext).widgets
-                widgets.scheduler.launch {
+                widgets.scheduler.navigation.submit { release ->
                     try {
-                        val defaultExpanded = widgets.settingsStore.tasksWidgetSubtaskDefaultMode.first()
-                            .resolveSubtasksExpandedByDefault(widgets.settingsStore.subtasksExpandedByDefault.first())
-                        val renderer = widgets.renderer()
-                        val before = if (KgsWidgetKind.Tasks.usesDirectCollectionItems()) {
-                            widgets.state.collectionRows.get(KgsWidgetKind.Tasks, appWidgetId)
-                        } else {
-                            null
-                        }
-                        val wasExpanded = widgets.state.taskExpansion.isExpanded(appWidgetId, taskId, defaultExpanded)
-                        widgets.state.taskExpansion.setExpanded(appWidgetId, taskId, !wasExpanded)
-                        val animated = if (
-                            before != null &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                            KgsWidgetKind.Tasks.usesDirectCollectionItems()
-                        ) {
-                            val snapshots = loadSubtaskTransitionSnapshots(before) {
-                                runCatching {
-                                    renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)
-                                }.getOrNull()
-                            }
-                            snapshots.target?.let { target ->
-                                animateTasksSubtaskToggle(widgets, before, target, taskId)
-                            } == true
-                        } else {
-                            false
-                        }
-                        if (!animated) {
-                            refreshTasksWidgetRows(widgets, intArrayOf(appWidgetId))
-                        }
+                        val settings = widgets.settingsStore.widgetPreferences.first()
+                        val defaultExpanded = settings.tasksWidgetSubtaskDefaultMode
+                            .resolveSubtasksExpandedByDefault(settings.subtasksExpandedByDefault)
+                        widgets.state.taskExpansion.toggle(appWidgetId, taskId, defaultExpanded)
+                        release()
+                        widgets.scheduler.updateAndAwait(KgsWidgetKind.Tasks, intArrayOf(appWidgetId), WidgetUpdateCause.Interaction)
                     } finally {
                         pending.finish()
                     }
@@ -127,12 +123,13 @@ class KgsWidgetRefreshReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         val graph = KgsCalendarApplication.graph(appContext)
         val widgets = graph.widgets
-        WidgetDayRollover.schedule(appContext)
         widgets.state.dataGeneration.increment()
+        widgets.state.versions.invalidate(allWidgetKinds)
         val rollover = action == WidgetDayRollover.ACTION_DAY_ROLLOVER
         val pending = goAsync()
         widgets.scheduler.launch {
             try {
+                if (KgsWidgetKind.entries.any(widgets.scheduler::installed)) WidgetDayRollover.schedule(appContext)
                 // All-day items are stored in the zone they were read in; read them again in the new one.
                 if (action == Intent.ACTION_TIMEZONE_CHANGED) runCatching { graph.reparseForCurrentZoneIfNeeded() }
                 // All-day and floating reminders were planned in local time.

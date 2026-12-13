@@ -15,71 +15,25 @@ import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.WIDGET_DAY_LIST_SIDE_BLEED_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ROOT_PADDING_DP
 import com.kgs.calendar.widget.WidgetLog
-import com.kgs.calendar.widget.bitmap.WidgetBitmapUriStore
 import com.kgs.calendar.widget.bitmap.dayTimelineBitmap
 import com.kgs.calendar.widget.bitmap.widgetTodayDateIconBitmap
 import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.widget.model.PreparedDayWidgetRender
-import com.kgs.calendar.widget.model.WidgetDayAllDaySectionFrameData
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.dayGridContentWidthDp
 import com.kgs.calendar.widget.model.shouldHideWidgetTitle
-import com.kgs.calendar.widget.model.usesDirectDayGridItems
 import com.kgs.calendar.widget.withWidgetLocale
 import com.kgs.calendar.time.ZoneId
-import com.kgs.calendar.time.DateTimeFormatter
 
 internal class DayWidgetRenderer(
     private val context: Context,
     private val zoneId: ZoneId,
-    private val images: WidgetBitmapUriStore,
 ) {
     private val packageName = context.packageName
     private val intents = WidgetPendingIntents(context)
 
-    fun renderDayAllDaySectionFrame(
-        frameData: WidgetDayAllDaySectionFrameData,
-        expansionProgress: Float,
-    ): RemoteViews {
-        val textContext = context.withWidgetLocale(frameData.settings.locale)
-        val views = RemoteViews(packageName, R.layout.widget_day_calendar)
-        views.bindCollectionBottomFade(frameData.palette, visible = true)
-        if (frameData.timeline.allDayItems.isNotEmpty()) {
-            views.setViewVisibility(R.id.widget_day_all_day_section, View.VISIBLE)
-            val settled = expansionProgress <= 0.001f || expansionProgress >= 0.999f
-            WidgetDayGridRow(
-                day = frameData.timeline.day,
-                hour = null,
-                allDayItems = frameData.timeline.allDayItems,
-                priorityAnimationsEnabled = frameData.settings.priorityAnimationsEnabled && settled,
-                maxVisibleAllDayItems = frameData.settings.maxVisibleAllDayItems,
-                allDayExpanded = frameData.allDayExpanded,
-                allDayExpansionProgress = expansionProgress,
-            ).bindInto(
-                target = views,
-                context = textContext,
-                images = images,
-                packageName = packageName,
-                palette = frameData.palette,
-                widthDp = frameData.contentWidthDp,
-                rootId = R.id.widget_day_all_day_section,
-                artId = R.id.widget_day_all_day_art,
-                motionId = R.id.widget_day_priority_motion,
-                overlayId = R.id.widget_day_all_day_overlay,
-                appWidgetId = frameData.appWidgetId,
-                useImageUris = true,
-            )
-        } else {
-            views.setViewVisibility(R.id.widget_day_all_day_section, View.GONE)
-            views.removeAllViews(R.id.widget_day_all_day_overlay)
-        }
-        return views
-    }
-
     fun renderDayWidget(
         prepared: PreparedDayWidgetRender,
-        applyInitialScroll: Boolean = true,
-        forceServiceCollection: Boolean = false,
     ): RemoteViews {
         val appWidgetId = prepared.appWidgetId
         val settings = prepared.settings
@@ -93,9 +47,9 @@ internal class DayWidgetRenderer(
         val gridRows = prepared.gridRows
         val views = RemoteViews(packageName, R.layout.widget_day_calendar)
         val contentPadding = context.dpToPx(WIDGET_DAY_ROOT_PADDING_DP)
-        views.setInt(R.id.widget_root, "setBackgroundResource", palette.rootBackgroundRes)
-        views.setInt(R.id.widget_header, "setBackgroundResource", palette.rootBackgroundRes)
-        views.setInt(R.id.widget_day_header_compact, "setBackgroundResource", palette.rootBackgroundRes)
+        views.widgetBackground(R.id.widget_root, palette, palette.rootBackgroundRes)
+        views.widgetBackground(R.id.widget_header, palette, palette.rootBackgroundRes)
+        views.widgetBackground(R.id.widget_day_header_compact, palette, palette.rootBackgroundRes)
         views.setViewPadding(R.id.widget_content, contentPadding, contentPadding, contentPadding, 0)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             views.setViewLayoutMargin(R.id.widget_day_list_viewport, RemoteViews.MARGIN_BOTTOM, 0f, TypedValue.COMPLEX_UNIT_DIP)
@@ -105,13 +59,13 @@ internal class DayWidgetRenderer(
         views.setViewVisibility(R.id.widget_header, if (hideDayTitle) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.widget_day_header_compact, if (hideDayTitle) View.VISIBLE else View.GONE)
         views.setTextViewText(R.id.widget_title, dayTitle)
-        views.setTextColor(R.id.widget_title, palette.text)
+        views.widgetTextColor(R.id.widget_title, palette, palette.text)
         views.setViewVisibility(R.id.widget_title, View.VISIBLE)
         views.setInt(R.id.widget_header, "setGravity", Gravity.CENTER_VERTICAL)
         views.setImageViewBitmap(R.id.widget_day_today, widgetTodayDateIconBitmap(context, palette.onAccent, today.dayOfMonth))
         views.setImageViewBitmap(R.id.widget_day_today_compact, widgetTodayDateIconBitmap(context, palette.onAccent, today.dayOfMonth))
-        views.setInt(R.id.widget_day_today, "setBackgroundResource", palette.badgeBackgroundRes)
-        views.setInt(R.id.widget_day_today_compact, "setBackgroundResource", palette.badgeBackgroundRes)
+        views.widgetBackground(R.id.widget_day_today, palette, palette.badgeBackgroundRes)
+        views.widgetBackground(R.id.widget_day_today_compact, palette, palette.badgeBackgroundRes)
         val todayVisibility = if (day == today) View.GONE else View.VISIBLE
         views.setViewVisibility(R.id.widget_day_today, todayVisibility)
         views.setViewVisibility(R.id.widget_day_today_compact, todayVisibility)
@@ -121,10 +75,10 @@ internal class DayWidgetRenderer(
         views.setTextViewText(R.id.widget_badge_compact, "+")
         views.setTextViewTextSize(R.id.widget_badge, TypedValue.COMPLEX_UNIT_SP, 17f)
         views.setTextViewTextSize(R.id.widget_badge_compact, TypedValue.COMPLEX_UNIT_SP, 17f)
-        views.setTextColor(R.id.widget_badge, palette.onAccent)
-        views.setTextColor(R.id.widget_badge_compact, palette.onAccent)
-        views.setInt(R.id.widget_badge, "setBackgroundResource", palette.badgeBackgroundRes)
-        views.setInt(R.id.widget_badge_compact, "setBackgroundResource", palette.badgeBackgroundRes)
+        views.widgetTextColor(R.id.widget_badge, palette, palette.onAccent)
+        views.widgetTextColor(R.id.widget_badge_compact, palette, palette.onAccent)
+        views.widgetBackground(R.id.widget_badge, palette, palette.badgeBackgroundRes)
+        views.widgetBackground(R.id.widget_badge_compact, palette, palette.badgeBackgroundRes)
         val createTaskIntent = intents.createTaskPendingIntent(appWidgetId, day, WidgetTaskCreateMode.Today)
         views.setOnClickPendingIntent(R.id.widget_badge, createTaskIntent)
         views.setOnClickPendingIntent(R.id.widget_badge_compact, createTaskIntent)
@@ -132,10 +86,10 @@ internal class DayWidgetRenderer(
         views.setTextViewText(R.id.widget_month_next, "\u203A")
         views.setTextViewText(R.id.widget_month_prev_compact, "\u2039")
         views.setTextViewText(R.id.widget_month_next_compact, "\u203A")
-        views.setTextColor(R.id.widget_month_prev, palette.accent)
-        views.setTextColor(R.id.widget_month_next, palette.accent)
-        views.setTextColor(R.id.widget_month_prev_compact, palette.accent)
-        views.setTextColor(R.id.widget_month_next_compact, palette.accent)
+        views.widgetTextColor(R.id.widget_month_prev, palette, palette.accent)
+        views.widgetTextColor(R.id.widget_month_next, palette, palette.accent)
+        views.widgetTextColor(R.id.widget_month_prev_compact, palette, palette.accent)
+        views.widgetTextColor(R.id.widget_month_next_compact, palette, palette.accent)
         val previousDayIntent = intents.dayNavigationPendingIntent(appWidgetId, previous = true)
         val nextDayIntent = intents.dayNavigationPendingIntent(appWidgetId, previous = false)
         views.setOnClickPendingIntent(R.id.widget_month_prev, previousDayIntent)
@@ -158,38 +112,27 @@ internal class DayWidgetRenderer(
                     priorityAnimationsEnabled = settings.priorityAnimationsEnabled,
                     maxVisibleAllDayItems = settings.maxVisibleAllDayItems,
                     allDayExpanded = prepared.allDayExpanded,
-                ).bindInto(
+                ).bindAllDay(
                     target = views,
                     context = textContext,
-                    images = images,
                     packageName = packageName,
                     palette = palette,
                     widthDp = contentWidthDp,
-                    rootId = R.id.widget_day_all_day_section,
-                    artId = R.id.widget_day_all_day_art,
-                    motionId = R.id.widget_day_priority_motion,
-                    overlayId = R.id.widget_day_all_day_overlay,
                     appWidgetId = appWidgetId,
                 )
             } else {
                 views.setViewVisibility(R.id.widget_day_all_day_section, View.GONE)
                 views.removeAllViews(R.id.widget_day_all_day_overlay)
             }
-            if (usesDirectDayGridItems() && !forceServiceCollection) {
-                views.setPendingIntentTemplate(R.id.widget_list, intents.collectionClickPendingIntent(KgsWidgetKind.Day, appWidgetId))
-                views.bindDirectDayGridItems(
-                    context = textContext,
-                    images = images,
-                    packageName = packageName,
-                    palette = palette,
-                    rows = gridRows,
-                    widthDp = contentWidthDp + WIDGET_DAY_LIST_SIDE_BLEED_DP * 2f,
-                    appWidgetId = appWidgetId,
-                )
-            } else if (applyInitialScroll) {
-                views.setRemoteAdapter(R.id.widget_list, intents.collectionAdapterIntent(KgsWidgetKind.Day, appWidgetId))
-                views.setPendingIntentTemplate(R.id.widget_list, intents.collectionClickPendingIntent(KgsWidgetKind.Day, appWidgetId))
-            }
+            views.setPendingIntentTemplate(R.id.widget_list, intents.collectionClickPendingIntent(KgsWidgetKind.Day, appWidgetId))
+            views.bindDirectDayGridItems(
+                context = textContext,
+                packageName = packageName,
+                palette = palette,
+                rows = gridRows,
+                widthDp = contentWidthDp + WIDGET_DAY_LIST_SIDE_BLEED_DP * 2f,
+                appWidgetId = appWidgetId,
+            )
         } else {
             views.setOnClickPendingIntent(R.id.widget_day_timeline_art, openApp)
             views.setViewVisibility(R.id.widget_day_all_day_section, View.GONE)

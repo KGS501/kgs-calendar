@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 
 data class SearchUiState(
@@ -48,61 +49,34 @@ class SearchStateHolder constructor(
 
     private val searchRequest = combine(searchQuery, searchMode, searchOccurrenceRange, ::SearchRequest)
         .distinctUntilChanged()
-    private val searchResults = searchRequest
-        .flatMapLatest { request ->
-            val trimmed = request.query.trim()
-            if (trimmed.isBlank()) {
-                flowOf(emptyList())
-            } else {
-                combine(
-                    repository.searchEvents(
-                        query = trimmed,
-                        mode = request.mode,
-                        rangeStartMillis = request.range.startMillis(zoneId),
-                        rangeEndMillis = request.range.endMillis(zoneId),
-                    ),
-                    collectionVisibility,
-                ) { events, visibility ->
-                    visibility.visibleEvents(events)
-                }
-            }
-        }
-    private val searchTaskResults = searchRequest
-        .flatMapLatest { request ->
-            val trimmed = request.query.trim()
-            if (trimmed.isBlank()) {
-                flowOf(emptyList())
-            } else {
-                combine(
-                    repository.searchTasks(
-                        query = trimmed,
-                        mode = request.mode,
-                        rangeStartMillis = request.range.startMillis(zoneId),
-                        rangeEndMillis = request.range.endMillis(zoneId),
-                    ),
-                    collectionVisibility,
-                ) { tasks, visibility ->
-                    visibility.visibleTasks(tasks)
-                }
-            }
-        }
-
-    private val filteredResults = combine(searchResults, searchTaskResults, searchCalendars) { events, tasks, calendars ->
-        if (calendars == null) {
-            events to tasks
+    // Keep the request and its two result lists together. Changing the query cancels
+    // both searches before any rows can be presented under the new search text.
+    val state: Flow<SearchUiState> = searchRequest.flatMapLatest { request ->
+        val trimmed = request.query.trim()
+        val empty = emptyList<EventEntity>() to emptyList<TaskEntity>()
+        val rows = if (trimmed.isEmpty()) {
+            flowOf(empty)
         } else {
-            events.filter { it.collectionHref in calendars } to tasks.filter { it.collectionHref in calendars }
+            val start = request.range.startMillis(zoneId)
+            val end = request.range.endMillis(zoneId)
+            combine(
+                repository.searchEvents(trimmed, request.mode, start, end),
+                repository.searchTasks(trimmed, request.mode, start, end),
+                collectionVisibility,
+            ) { events, tasks, visibility ->
+                visibility.visibleEvents(events) to visibility.visibleTasks(tasks)
+            }.onStart { emit(empty) }
         }
-    }
-
-    val state: Flow<SearchUiState> = combine(
-        searchQuery,
-        searchMode,
-        searchOccurrenceRange,
-        searchCalendars,
-        filteredResults,
-    ) { query, mode, range, calendars, (events, tasks) ->
-        SearchUiState(query, mode, range, events, tasks, calendars)
+        combine(rows, searchCalendars) { (events, tasks), calendars ->
+            SearchUiState(
+                query = request.query,
+                mode = request.mode,
+                occurrenceRange = request.range,
+                results = if (calendars == null) events else events.filter { it.collectionHref in calendars },
+                taskResults = if (calendars == null) tasks else tasks.filter { it.collectionHref in calendars },
+                calendars = calendars,
+            )
+        }
     }
 
     fun setSearchQuery(query: String) {

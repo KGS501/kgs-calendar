@@ -19,7 +19,10 @@ interface TaskDao {
             (
               startAtMillis IS NOT NULL
               AND startAtMillis < :rangeEndMillis
-              AND COALESCE(dueAtMillis, startAtMillis + 1800000) > :rangeStartMillis
+              AND (
+                COALESCE(dueAtMillis, startAtMillis + 1800000) > :rangeStartMillis
+                OR (dueAtMillis = :rangeStartMillis AND (dueHasTime = 0 OR dueAtMillis = startAtMillis))
+              )
             )
             OR (
               startAtMillis IS NULL
@@ -44,7 +47,10 @@ interface TaskDao {
             (
               startAtMillis IS NOT NULL
               AND startAtMillis < :rangeEndMillis
-              AND COALESCE(dueAtMillis, startAtMillis + 1800000) > :rangeStartMillis
+              AND (
+                COALESCE(dueAtMillis, startAtMillis + 1800000) > :rangeStartMillis
+                OR (dueAtMillis = :rangeStartMillis AND (dueHasTime = 0 OR dueAtMillis = startAtMillis))
+              )
             )
             OR (
               startAtMillis IS NULL

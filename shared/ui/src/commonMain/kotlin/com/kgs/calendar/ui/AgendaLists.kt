@@ -100,7 +100,6 @@ import com.kgs.calendar.domain.event.occursOn
 import com.kgs.calendar.domain.task.displayColor
 import com.kgs.calendar.domain.task.effectiveStatus
 import com.kgs.calendar.domain.task.isInactive
-import com.kgs.calendar.domain.task.statusSortRank
 import com.kgs.calendar.domain.task.withoutHiddenClosedSubtasks
 import com.kgs.calendar.domain.time.toDate
 import com.kgs.calendar.ui.agenda.AgendaNavigationRequest
@@ -410,23 +409,7 @@ fun TaskInbox(
     val activeSections = remember(activeRootTasks) { activeRootTasks.partitionByRootSchedule() }
     val openInboxTasks = activeSections.first
     val scheduledTasks = remember(activeSections.second, plannedSort) {
-        when (plannedSort) {
-            PlannedTaskSort.Priority -> activeSections.second.sortedWith(
-                compareBy<TaskEntity> { it.priority ?: 9 }
-                    .thenBy { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-                    .thenBy { it.title.lowercase() },
-            )
-            PlannedTaskSort.Status -> activeSections.second.sortedWith(
-                compareBy<TaskEntity> { it.statusSortRank() }
-                    .thenBy { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-                    .thenBy { it.title.lowercase() },
-            )
-            PlannedTaskSort.Date -> activeSections.second.sortedWith(
-                compareBy<TaskEntity> { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-                    .thenBy { it.priority ?: 9 }
-                    .thenBy { it.title.lowercase() },
-            )
-        }
+        activeSections.second.sortedWith(plannedSort.comparator())
     }
     val showDateColumn = plannedSort == PlannedTaskSort.Date
     val calendarTime = LocalCalendarTimeSnapshot.current
@@ -1162,6 +1145,7 @@ fun TaskRow(
                 .itemContextMenu(task),
         ) {
             Box(Modifier.fillMaxWidth()) {
+                if (task.isChristmasSupport) WinterDecoration(Modifier.matchParentSize())
                 TaskCardCompletionBurst(burstKey, color = contentColor, modifier = Modifier.matchParentSize())
                 Row(
                     Modifier

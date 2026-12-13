@@ -8,31 +8,24 @@ import android.os.SystemClock
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.WidgetDependencies
-import com.kgs.calendar.widget.WIDGET_DAY_LIST_SIDE_BLEED_DP
 import com.kgs.calendar.widget.WIDGET_MULTI_CONTENT_PADDING_DP
 import com.kgs.calendar.widget.WidgetLog
 import com.kgs.calendar.widget.model.PreparedDayWidgetRender
 import com.kgs.calendar.widget.model.PreparedMonthWidgetRender
 import com.kgs.calendar.widget.model.PreparedMultiWidgetRender
 import com.kgs.calendar.widget.model.WidgetCollectionSnapshot
-import com.kgs.calendar.widget.model.WidgetDayAllDaySectionFrameData
-import com.kgs.calendar.widget.model.WidgetDayGridCollectionSnapshot
 import com.kgs.calendar.widget.model.WidgetMonthPage
 import com.kgs.calendar.widget.model.WidgetMonthRenderSpec
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.model.WidgetSize
-import com.kgs.calendar.widget.model.collectionArtWidthDp
 import com.kgs.calendar.widget.model.collectionRenderSignature
-import com.kgs.calendar.widget.model.dayGridContentWidthDp
 import com.kgs.calendar.widget.model.loadingSkeleton
 import com.kgs.calendar.widget.model.monthRenderSignature
 import com.kgs.calendar.widget.model.multiWidgetRenderSignature
 import com.kgs.calendar.widget.model.preparedWidgetValue
-import com.kgs.calendar.widget.model.priorityMotionFrameCount
 import com.kgs.calendar.widget.model.usesCollectionList
 import com.kgs.calendar.widget.model.widgetDayGridRows
 import com.kgs.calendar.widget.theme.WidgetPalette
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import com.kgs.calendar.time.ZoneId
 import kotlin.math.roundToInt
@@ -45,21 +38,30 @@ internal class WidgetSnapshotLoader(
 ) {
     private val context = widgets.appContext
     private val state = widgets.state
-    val dataSource = widgets.dataSource(zoneId)
-    private val monthPageSource = widgets.monthPageSource(zoneId)
+    private val reads = WidgetReads(widgets.queries, widgets.settingsStore, zoneId)
+    val dataSource = KgsWidgetDataSource(context, widgets.settingsStore, reads, state.taskExpansion, zoneId)
+    private val monthPageSource = WidgetMonthPageSource(context, reads, zoneId)
+    private val generation = state.dataGeneration.current()
+    private val pages = ReadCache<Pair<YearMonth, String>, WidgetMonthPage>()
+
+    private suspend fun monthPage(month: YearMonth, settings: WidgetRenderSettings) =
+        pages.get(month to com.kgs.calendar.widget.state.widgetMonthPageModelNamespace(settings, zoneId.id)) {
+            monthPageSource.load(month, settings)
+        }
 
     suspend fun prepareDayWidget(appWidgetId: Int, options: Bundle): PreparedDayWidgetRender {
         val settings = dataSource.loadSettings(KgsWidgetKind.Day)
         val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
-        val today = LocalDate.now(zoneId)
+        val today = dataSource.snapshotDate
         val day = state.day.day(appWidgetId, today)
-        val size = WidgetSize.from(context, options, KgsWidgetKind.Day)
-        val timeline = dataSource.dayTimeline(day, settings)
+        val size = WidgetSize.from(options, KgsWidgetKind.Day)
         val useCurrentHourStart = settings.dayWidgetStartAtCurrentHour && day == today
-        val nextTimeline = if (useCurrentHourStart) {
-            dataSource.dayTimeline(day.plusDays(1), settings)
-        } else {
-            null
+        val (timeline, nextTimeline) = coroutineScope {
+            val current = async { dataSource.dayTimeline(day, settings) }
+            val next = if (useCurrentHourStart && android.os.Build.VERSION.SDK_INT >= 31) {
+                dataSource.dayTimeline(day.plusDays(1), settings)
+            } else null
+            current.await() to next
         }
         return PreparedDayWidgetRender(
             appWidgetId = appWidgetId,
@@ -69,63 +71,22 @@ internal class WidgetSnapshotLoader(
             day = day,
             size = size,
             timeline = timeline,
-            gridRows = widgetDayGridRows(timeline, settings, nextTimeline, zoneId),
+            gridRows = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                widgetDayGridRows(timeline, settings, nextTimeline, zoneId, today)
+            } else emptyList(),
             allDayExpanded = state.day.isAllDayExpanded(appWidgetId),
         )
     }
 
-
-    suspend fun dayAllDaySectionFrameData(
-        appWidgetId: Int,
-        options: Bundle,
-    ): WidgetDayAllDaySectionFrameData {
-        val settings = dataSource.loadSettings(KgsWidgetKind.Day)
-        val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
-        val today = LocalDate.now(zoneId)
-        val day = state.day.day(appWidgetId, today)
-        val size = WidgetSize.from(context, options, KgsWidgetKind.Day)
-        val timeline = dataSource.dayTimeline(day, settings)
-        return WidgetDayAllDaySectionFrameData(
-            appWidgetId = appWidgetId,
-            settings = settings,
-            palette = palette,
-            timeline = timeline,
-            contentWidthDp = size.dayGridContentWidthDp(),
-            allDayExpanded = state.day.isAllDayExpanded(appWidgetId),
-        )
-    }
-
-    suspend fun dayGridCollectionSnapshot(appWidgetId: Int): WidgetDayGridCollectionSnapshot {
-        val settings = dataSource.loadSettings(KgsWidgetKind.Day)
-        val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
-        val day = state.day.day(appWidgetId, LocalDate.now(zoneId))
-        val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-        val size = WidgetSize.from(context, options, KgsWidgetKind.Day)
-        val timeline = dataSource.dayTimeline(day, settings)
-        val nextTimeline = if (settings.dayWidgetStartAtCurrentHour && day == LocalDate.now(zoneId)) {
-            dataSource.dayTimeline(day.plusDays(1), settings)
-        } else {
-            null
-        }
-        return WidgetDayGridCollectionSnapshot(
-            rows = widgetDayGridRows(timeline, settings, nextTimeline, zoneId),
-            settings = settings,
-            palette = palette,
-            widthDp = size.dayGridContentWidthDp() + WIDGET_DAY_LIST_SIDE_BLEED_DP * 2f,
-        )
-    }
 
     suspend fun collectionSnapshot(kind: KgsWidgetKind, appWidgetId: Int): WidgetCollectionSnapshot? {
         if (!kind.usesCollectionList) return null
         val settings = dataSource.loadSettings(kind)
         val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
         val renderSize = WidgetSize.from(
-            context,
             AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId),
             kind,
         )
-        val taskArtWidthDp = renderSize.collectionArtWidthDp(kind)
-        val priorityFrameCount = kind.priorityMotionFrameCount()
         val rows = dataSource.listRows(kind, settings, appWidgetId)
         val dataSignature = dataSource.collectionSignature(kind, settings, appWidgetId, rows)
         return WidgetCollectionSnapshot(
@@ -134,13 +95,10 @@ internal class WidgetSnapshotLoader(
             settings = settings,
             palette = palette,
             renderSize = renderSize,
-            taskArtWidthDp = taskArtWidthDp,
             rows = rows,
             signature = collectionRenderSignature(
                 dataSignature = dataSignature,
                 renderSize = renderSize,
-                taskArtWidthDp = taskArtWidthDp,
-                priorityFrameCount = priorityFrameCount,
             ),
         )
     }
@@ -153,12 +111,11 @@ internal class WidgetSnapshotLoader(
         val navigation = state.month.snapshot(appWidgetId)
         val settings = dataSource.loadSettings(KgsWidgetKind.Month, navigation?.weekAnchor)
         val settingsMillis = SystemClock.elapsedRealtime() - settingsStarted
-        val month = navigation?.month ?: YearMonth.now(zoneId)
-        val generation = state.dataGeneration.current()
+        val month = navigation?.month ?: YearMonth.from(dataSource.snapshotDate)
         val cachedPage = state.monthPages.get(month, settings, zoneId.id, generation)
         val pageStarted = SystemClock.elapsedRealtime()
         val page = preparedWidgetValue(cachedPage) {
-            monthPageSource.load(month, settings)
+            monthPage(month, settings)
         }
         WidgetLog.d(
             context,
@@ -179,8 +136,8 @@ internal class WidgetSnapshotLoader(
         val navigation = state.month.snapshot(appWidgetId)
         val settings = dataSource.loadSettings(KgsWidgetKind.Multi, navigation?.weekAnchor)
         val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
-        val today = LocalDate.now(zoneId)
-        val size = WidgetSize.from(context, options, KgsWidgetKind.Multi)
+        val today = dataSource.snapshotDate
+        val size = WidgetSize.from(options, KgsWidgetKind.Multi)
         val contentHeightDp = (size.heightDp - WIDGET_MULTI_CONTENT_PADDING_DP).coerceAtLeast(2)
         val monthPercent = SettingsStore.normalizeMultiWidgetMonthPercent(settings.multiWidgetMonthPercent)
         val monthPanelHeightDp = ((contentHeightDp * monthPercent) / 100f)
@@ -188,11 +145,10 @@ internal class WidgetSnapshotLoader(
             .coerceIn(1, contentHeightDp - 1)
         val agendaPanelHeightDp = (contentHeightDp - monthPanelHeightDp).coerceAtLeast(1)
         val month = navigation?.month ?: YearMonth.from(today)
-        val generation = state.dataGeneration.current()
         val cachedPage = state.monthPages.get(month, settings, zoneId.id, generation)
         val page = coroutineScope {
             val pageDeferred = async {
-                preparedWidgetValue(cachedPage) { monthPageSource.load(month, settings) }
+                preparedWidgetValue(cachedPage) { monthPage(month, settings) }
             }
             val rowsDeferred = async {
                 dataSource.listRows(KgsWidgetKind.Multi, settings, appWidgetId)
@@ -209,7 +165,6 @@ internal class WidgetSnapshotLoader(
             WidgetSize(widthDp = size.widthDp, heightDp = monthPanelHeightDp),
             monthPage.rowCount,
         )
-        val taskArtWidthDp = size.collectionArtWidthDp(KgsWidgetKind.Multi)
         val dataSignature = dataSource.collectionSignature(KgsWidgetKind.Multi, settings, appWidgetId, rows)
         val collectionSnapshot = WidgetCollectionSnapshot(
             kind = KgsWidgetKind.Multi,
@@ -217,13 +172,10 @@ internal class WidgetSnapshotLoader(
             settings = settings,
             palette = palette,
             renderSize = size,
-            taskArtWidthDp = taskArtWidthDp,
             rows = rows,
             signature = collectionRenderSignature(
                 dataSignature = dataSignature,
                 renderSize = size,
-                taskArtWidthDp = taskArtWidthDp,
-                priorityFrameCount = KgsWidgetKind.Multi.priorityMotionFrameCount(),
             ),
         )
         val monthSignature = monthRenderSignature(
@@ -261,10 +213,10 @@ internal class WidgetSnapshotLoader(
         page: WidgetMonthPage,
         hasCompleteData: Boolean,
     ): PreparedMonthWidgetRender {
-        val today = LocalDate.now(zoneId)
+        val today = dataSource.snapshotDate
         val palette = WidgetPalette.from(context, settings.themeMode, settings.colorMode)
         val renderedPage = if (hasCompleteData) page else page.loadingSkeleton(palette.muted)
-        val currentSize = WidgetSize.from(context, options, KgsWidgetKind.Month)
+        val currentSize = WidgetSize.from(options, KgsWidgetKind.Month)
         val renderSpec = WidgetMonthRenderSpec.from(currentSize, renderedPage.rowCount)
 
         return PreparedMonthWidgetRender(

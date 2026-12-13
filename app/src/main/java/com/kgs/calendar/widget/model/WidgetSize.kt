@@ -1,14 +1,10 @@
 package com.kgs.calendar.widget.model
 
 import android.appwidget.AppWidgetManager
-import android.content.Context
-import android.content.res.Configuration
+import android.os.Build
+import android.util.SizeF
 import android.os.Bundle
 import com.kgs.calendar.widget.KgsWidgetKind
-import com.kgs.calendar.widget.WIDGET_AGENDA_COLUMN_GAP_DP
-import com.kgs.calendar.widget.WIDGET_AGENDA_DATE_COLUMN_WIDTH_DP
-import com.kgs.calendar.widget.WIDGET_TASK_CARD_SIDE_INSET_DP
-import com.kgs.calendar.widget.WIDGET_TASK_MIN_CARD_WIDTH_DP
 
 internal data class WidgetSize(
     val widthDp: Int,
@@ -17,7 +13,24 @@ internal data class WidgetSize(
     val compact: Boolean = widthDp < 280 || heightDp < 300
 
     companion object {
-        fun from(context: Context, options: Bundle, kind: KgsWidgetKind): WidgetSize {
+        // The foreground app can rotate independently of the launcher. Only use host dimensions.
+        @Suppress("DEPRECATION")
+        fun variants(options: Bundle, kind: KgsWidgetKind): List<WidgetSize> {
+            if (kind == KgsWidgetKind.Tasks || kind == KgsWidgetKind.Agenda) return emptyList()
+            if (Build.VERSION.SDK_INT >= 32) {
+                val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                    .orEmpty().filter { it.width >= 1 && it.height >= 1 }
+                    .map { WidgetSize(it.width.toInt(), it.height.toInt()) }.distinct()
+                // Bound the combined Binder payload on resizable and foldable hosts.
+                if (sizes.isNotEmpty()) {
+                    val order = compareBy<WidgetSize>({ it.widthDp }, { it.heightDp })
+                    return listOf(sizes.minWith(order), sizes.maxWith(order)).distinct()
+                }
+            }
+            return listOf(from(options, kind))
+        }
+
+        fun from(options: Bundle, kind: KgsWidgetKind): WidgetSize {
             val fallback = when (kind) {
                 KgsWidgetKind.Month -> 320 to 320
                 KgsWidgetKind.Multi -> 320 to 460
@@ -27,17 +40,8 @@ internal data class WidgetSize(
             val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
             val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
             val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-            val portrait = context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
-            val currentWidth = if (portrait) {
-                minWidth.takeIf { it > 0 } ?: maxWidth
-            } else {
-                maxWidth.takeIf { it > 0 } ?: minWidth
-            }
-            val currentHeight = if (portrait) {
-                maxHeight.takeIf { it > 0 } ?: minHeight
-            } else {
-                minHeight.takeIf { it > 0 } ?: maxHeight
-            }
+            val currentWidth = minWidth.takeIf { it > 0 } ?: maxWidth
+            val currentHeight = maxHeight.takeIf { it > 0 } ?: minHeight
             return WidgetSize(
                 widthDp = currentWidth.takeIf { it > 0 } ?: fallback.first,
                 heightDp = currentHeight.takeIf { it > 0 } ?: fallback.second,
@@ -45,19 +49,6 @@ internal data class WidgetSize(
         }
     }
 }
-
-internal fun WidgetSize.collectionArtWidthDp(kind: KgsWidgetKind): Float =
-    when (kind) {
-        KgsWidgetKind.Agenda,
-        KgsWidgetKind.Multi,
-        KgsWidgetKind.Day -> (
-            widthDp -
-                WIDGET_TASK_CARD_SIDE_INSET_DP * 2 -
-                WIDGET_AGENDA_DATE_COLUMN_WIDTH_DP -
-                WIDGET_AGENDA_COLUMN_GAP_DP
-            ).toFloat().coerceAtLeast(WIDGET_TASK_MIN_CARD_WIDTH_DP)
-        else -> widthDp.toFloat().coerceAtLeast(1f)
-    }
 
 internal fun WidgetSize.dayGridContentWidthDp(): Float =
     widthDp.toFloat().coerceAtLeast(120f)

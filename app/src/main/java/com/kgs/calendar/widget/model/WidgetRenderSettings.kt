@@ -14,7 +14,8 @@ import com.kgs.calendar.data.settings.WidgetTaskDisplayMode
 import com.kgs.calendar.data.settings.WidgetTaskSortMode
 import com.kgs.calendar.data.settings.WidgetTaskSubtaskDefaultMode
 import com.kgs.calendar.domain.source.CollectionVisibility
-import com.kgs.calendar.domain.task.statusSortRank
+import com.kgs.calendar.ui.PlannedTaskSort
+import com.kgs.calendar.ui.comparator
 import com.kgs.calendar.widget.WIDGET_DAY_HOUR_ROW_HEIGHT_DP
 import kotlinx.datetime.DayOfWeek
 import java.util.Locale
@@ -59,20 +60,11 @@ internal data class WidgetRenderSettings(
     fun weekDays(): List<DayOfWeek> =
         (0..6).map { firstDayOfWeek.plus(it.toLong()) }
 
-    fun taskComparator(): Comparator<TaskEntity> {
-        val titleComparator = compareBy<TaskEntity> { it.title.lowercase(locale) }
-        return when (tasksWidgetSortMode) {
-            WidgetTaskSortMode.Priority -> compareBy<TaskEntity> { it.priority ?: 9 }
-                .thenBy { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-                .then(titleComparator)
-            WidgetTaskSortMode.Status -> compareBy<TaskEntity> { it.statusSortRank() }
-                .thenBy { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-                .then(titleComparator)
-            WidgetTaskSortMode.Date -> compareBy<TaskEntity> { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-                .thenBy { it.priority ?: 9 }
-                .then(titleComparator)
-        }
-    }
+    fun taskComparator(): Comparator<TaskEntity> = when (tasksWidgetSortMode) {
+        WidgetTaskSortMode.Priority -> PlannedTaskSort.Priority
+        WidgetTaskSortMode.Status -> PlannedTaskSort.Status
+        WidgetTaskSortMode.Date -> PlannedTaskSort.Date
+    }.comparator()
 }
 
 private fun DayOfWeek.plus(days: Long): DayOfWeek =

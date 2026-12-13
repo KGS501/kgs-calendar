@@ -1,6 +1,6 @@
 package com.kgs.calendar.widget
 
-import com.kgs.calendar.widget.model.loadSubtaskTransitionSnapshots
+import com.kgs.calendar.widget.data.ReadCache
 import com.kgs.calendar.widget.model.preparedWidgetValue
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -34,16 +34,11 @@ class WidgetPreparedValueTest {
     }
 
     @Test
-    fun subtaskTransitionUsesCachedBeforeAndLoadsOnlyTarget() = runTest {
+    fun identicalReadsAreSharedOnlyWithinTheCurrentBatch() = runTest {
         var loads = 0
-
-        val snapshots = loadSubtaskTransitionSnapshots("before") {
-            loads += 1
-            "target"
-        }
-
-        assertEquals("before", snapshots.before)
-        assertEquals("target", snapshots.target)
-        assertEquals(1, loads)
+        val batch = ReadCache<String, Int>()
+        assertEquals(1, batch.get("agenda") { ++loads })
+        assertEquals(1, batch.get("agenda") { ++loads })
+        assertEquals(2, ReadCache<String, Int>().get("agenda") { ++loads })
     }
 }

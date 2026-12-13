@@ -35,11 +35,9 @@ class TaskRecurrenceExpander(
         rangeEndMillis: Long,
     ): List<CalendarOccurrenceEnvelope<TaskEntity>> {
         val anchor = master.startAtMillis ?: master.dueAtMillis ?: return emptyList()
-        val end = when {
-            master.startAtMillis != null && master.dueAtMillis != null && master.dueAtMillis > master.startAtMillis ->
-                master.dueAtMillis
-            else -> anchor + DEFAULT_TASK_DURATION_MILLIS
-        }
+        val allDay = (master.startAtMillis == null || !master.startHasTime) &&
+            (master.dueAtMillis == null || !master.dueHasTime)
+        val end = exclusiveEnd(anchor, master.dueAtMillis, master.dueHasTime, allDay)
         val recurrenceEvent = EventEntity(
             uid = master.uid,
             collectionHref = master.collectionHref,
@@ -49,7 +47,7 @@ class TaskRecurrenceExpander(
             location = master.location,
             startsAtMillis = anchor,
             endsAtMillis = end,
-            allDay = !(master.startHasTime || master.dueHasTime),
+            allDay = allDay,
             recurrenceRule = master.recurrenceRule,
             isRecurring = !master.recurrenceRule.isNullOrBlank() || !master.rDatesCsv.isNullOrBlank(),
             exDatesCsv = master.exDatesCsv,
@@ -79,13 +77,24 @@ class TaskRecurrenceExpander(
         }
     }
 
+    // A date-only DUE includes its entire day. Only the synthetic event uses an
+    // exclusive end. The returned task retains the original date and time flags.
+    private fun exclusiveEnd(start: Long, due: Long?, dueHasTime: Boolean, allDay: Boolean): Long = when {
+        allDay || (due != null && !dueHasTime && due >= start) ->
+            maxOf(start, due ?: start).toDate(eventExpander.zoneId).plusDays(1)
+                .atStartOfDay(eventExpander.zoneId).toInstant().toEpochMilli()
+        due != null && due > start -> due
+        else -> start + DEFAULT_TASK_DURATION_MILLIS
+    }
+
     /** Only where the task's exception puts it matters for the recurrence set; its status doesn't. */
     private fun TaskRecurrenceOverride.asTimingOverride(master: TaskEntity, series: EventEntity): EventRecurrenceOverride {
         val start = (if (master.startAtMillis != null) startAtMillis else dueAtMillis) ?: recurrenceIdMillis
-        val end = dueAtMillis?.takeIf { master.startAtMillis != null && it > start } ?: (start + DEFAULT_TASK_DURATION_MILLIS)
+        val allDay = (startAtMillis == null || !startHasTime) && (dueAtMillis == null || !dueHasTime)
+        val end = exclusiveEnd(start, dueAtMillis, dueHasTime, allDay)
         return EventRecurrenceOverride.fromEvent(
             recurrenceIdMillis,
-            series.copy(startsAtMillis = start, endsAtMillis = end, status = null),
+            series.copy(startsAtMillis = start, endsAtMillis = end, allDay = allDay, status = null),
             thisAndFuture,
         )
     }

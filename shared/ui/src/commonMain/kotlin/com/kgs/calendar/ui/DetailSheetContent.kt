@@ -431,6 +431,7 @@ private fun TaskDetailHeaderActions(
 
 @Composable
 fun DetailSheetContent(
+    sponsorLinks: SponsorLinks,
     detail: DetailSheet,
     collections: List<CollectionEntity>,
     collectionVisibility: CollectionVisibility,
@@ -468,6 +469,15 @@ fun DetailSheetContent(
     // An item from "Recently deleted" is shown read-only, as it was deleted, without its live relatives.
     val trashedItem = detail.trashedItem
     val task = (detail as? DetailSheet.Task)?.task
+    if (task?.isChristmasSupport == true) {
+        ChristmasSupportDetail(
+            task = task,
+            sponsorLinks = sponsorLinks,
+            onDone = { onTaskStatusChanged(task, "COMPLETED") },
+            onRemove = { onDeleteTask(task.resourceHref) },
+        )
+        return
+    }
     val taskInactive = task?.isInactive() == true
     val descendantTasks = remember(task?.resourceHref, allTasks, showCompletedTasks, taskInactive) {
         task?.takeIf { trashedItem == null }?.let { current ->

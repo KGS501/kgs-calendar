@@ -396,7 +396,14 @@ class CalendarShellUiState(
     }
 
     fun moveDraft(preview: EditorSchedulePreview) {
-        editorSchedule = editorSchedule.applyTimelineChange(preview)
+        // The wireframe only represents one day. Moving it must retain the full event span.
+        val movingLongEvent = (creationSheet == CreationSheet.EventLow || creationSheet == CreationSheet.EventFull) &&
+            editorSchedule.startDateText != editorSchedule.endDateText && preview.allDay == editorSchedule.allDay
+        editorSchedule = if (movingLongEvent) {
+            editorSchedule.moveEventStart(preview.date.toString(), preview.start.toString().take(5))
+        } else {
+            editorSchedule.applyTimelineChange(preview)
+        }
     }
 
     fun onDraftInteraction() {

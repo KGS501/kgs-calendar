@@ -1,22 +1,16 @@
 package com.kgs.calendar.widget.data
 
-import com.kgs.calendar.widget.model.WidgetWeekWindow
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.time.dayMonthFormatter
 import android.content.Context
-import android.content.res.Configuration
 import com.kgs.calendar.R
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
-import com.kgs.calendar.data.query.CalendarQueries
-import com.kgs.calendar.data.settings.AppColorMode
-import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.data.settings.SettingsStore
+import com.kgs.calendar.data.settings.WidgetPreferences
 import com.kgs.calendar.data.settings.TaskColorMode
-import com.kgs.calendar.data.settings.WidgetColorMode
 import com.kgs.calendar.data.settings.WidgetTaskDisplayMode
-import com.kgs.calendar.data.settings.WidgetThemeMode
 import com.kgs.calendar.domain.event.hasRecurrence
 import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.event.endDateInclusive
@@ -34,7 +28,6 @@ import com.kgs.calendar.domain.time.toDate
 import com.kgs.calendar.domain.time.toTimeText
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.WIDGET_AGENDA_MAX_ROWS
-import com.kgs.calendar.widget.WIDGET_DAY_RENDER_SIGNATURE_VERSION
 import com.kgs.calendar.widget.WIDGET_TASK_MAX_DEPTH
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.WidgetDayTimedItem
@@ -45,109 +38,55 @@ import com.kgs.calendar.widget.model.emptyText
 import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
 import com.kgs.calendar.widget.model.resolveSubtasksExpandedByDefault
 import com.kgs.calendar.widget.state.WidgetTaskExpansionState
-import com.kgs.calendar.widget.toLocale
 import com.kgs.calendar.widget.withWidgetLocale
+import com.kgs.calendar.ui.model.isOverdueTask
+import com.kgs.calendar.ui.model.orderedOverdueTasks
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.time.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 
 internal class KgsWidgetDataSource(
     private val context: Context,
     private val settingsStore: SettingsStore,
-    private val queries: CalendarQueries,
+    private val queries: WidgetReads,
     private val taskExpansion: WidgetTaskExpansionState,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
+    val snapshotDate = queries.today
+
     private fun textContext(settings: WidgetRenderSettings): Context =
         context.withWidgetLocale(settings.locale)
 
     private fun textContext(locale: Locale): Context =
         context.withWidgetLocale(locale)
 
-    suspend fun loadSettings(kind: KgsWidgetKind, weekAnchor: LocalDate? = null): WidgetRenderSettings = coroutineScope {
-        val appThemeMode = async { settingsStore.themeMode.first() }
-        val appColorMode = async { settingsStore.colorMode.first() }
-        val widgetThemeMode = async {
-            when (kind) {
-                KgsWidgetKind.Agenda -> settingsStore.agendaWidgetThemeMode.first()
-                KgsWidgetKind.Month -> settingsStore.monthWidgetThemeMode.first()
-                KgsWidgetKind.Tasks -> settingsStore.tasksWidgetThemeMode.first()
-                KgsWidgetKind.Multi -> settingsStore.multiWidgetThemeMode.first()
-                KgsWidgetKind.Day -> settingsStore.dayWidgetThemeMode.first()
-            }
-        }
-        val widgetColorMode = async {
-            when (kind) {
-                KgsWidgetKind.Agenda -> settingsStore.agendaWidgetColorMode.first()
-                KgsWidgetKind.Month -> settingsStore.monthWidgetColorMode.first()
-                KgsWidgetKind.Tasks -> settingsStore.tasksWidgetColorMode.first()
-                KgsWidgetKind.Multi -> settingsStore.multiWidgetColorMode.first()
-                KgsWidgetKind.Day -> settingsStore.dayWidgetColorMode.first()
-            }
-        }
-        val languageMode = async { settingsStore.languageMode.first() }
-        val firstDayOfWeek = async { settingsStore.firstDayOfWeek.first() }
-        val collectionVisibility = async { settingsStore.collectionVisibility.first() }
-        val showCompletedTasks = async { settingsStore.showCompletedTasksInCalendar.first() }
-        val taskColorMode = async { settingsStore.taskColorMode.first() }
-        val priorityAnimationsEnabled = async { settingsStore.priorityAnimationsEnabled.first() }
-        val subtasksExpandedByDefault = async { settingsStore.subtasksExpandedByDefault.first() }
-        val tasksWidgetDisplayMode = async { settingsStore.tasksWidgetDisplayMode.first() }
-        val tasksWidgetIncludeOverdue = async { settingsStore.tasksWidgetIncludeOverdue.first() }
-        val tasksWidgetSortMode = async { settingsStore.tasksWidgetSortMode.first() }
-        val tasksWidgetCreateMode = async { settingsStore.tasksWidgetCreateMode.first() }
-        val tasksWidgetSubtaskDefaultMode = async { settingsStore.tasksWidgetSubtaskDefaultMode.first() }
-        val maxVisibleAllDayItems = async { settingsStore.maxVisibleAllDayItems.first() }
-        val dayWidgetScalePercent = async { settingsStore.dayWidgetScalePercent.first() }
-        val dayWidgetStartHour = async { settingsStore.dayWidgetStartHour.first() }
-        val dayWidgetStartAtCurrentHour = async { settingsStore.dayWidgetStartAtCurrentHour.first() }
-        val multiWidgetMonthPercent = async { settingsStore.multiWidgetMonthPercent.first() }
-        val span = when (kind) {
-            KgsWidgetKind.Month -> settingsStore.widgetWeeks.first().month
-            KgsWidgetKind.Multi -> settingsStore.widgetWeeks.first().multi
-            else -> null
-        }
-        val weekStartsOn = firstDayOfWeek.await()
-        val systemNightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        WidgetRenderSettings(
-            locale = languageMode.await().toLocale(context),
-            firstDayOfWeek = weekStartsOn,
-            weekWindow = span?.let { WidgetWeekWindow.from(it, weekAnchor ?: LocalDate.now(zoneId), weekStartsOn) },
-            collectionVisibility = collectionVisibility.await(),
-            showCompletedTasks = showCompletedTasks.await(),
-            themeMode = widgetThemeMode.await().resolve(appThemeMode.await()),
-            colorMode = widgetColorMode.await().resolve(appColorMode.await()),
-            systemNightMode = systemNightMode,
-            taskColorMode = taskColorMode.await(),
-            priorityAnimationsEnabled = priorityAnimationsEnabled.await(),
-            subtasksExpandedByDefault = subtasksExpandedByDefault.await(),
-            tasksWidgetDisplayMode = tasksWidgetDisplayMode.await(),
-            tasksWidgetIncludeOverdue = tasksWidgetIncludeOverdue.await(),
-            tasksWidgetSortMode = tasksWidgetSortMode.await(),
-            tasksWidgetCreateMode = tasksWidgetCreateMode.await(),
-            tasksWidgetSubtaskDefaultMode = tasksWidgetSubtaskDefaultMode.await(),
-            maxVisibleAllDayItems = maxVisibleAllDayItems.await(),
-            dayWidgetScalePercent = dayWidgetScalePercent.await(),
-            dayWidgetStartHour = dayWidgetStartHour.await(),
-            dayWidgetStartAtCurrentHour = dayWidgetStartAtCurrentHour.await(),
-            multiWidgetMonthPercent = multiWidgetMonthPercent.await(),
-        )
-    }
+    private val preferences = ReadCache<Unit, WidgetPreferences>()
+    private val settings = ReadCache<Pair<KgsWidgetKind, LocalDate?>, WidgetRenderSettings>()
+    private val agenda = ReadCache<WidgetRenderSettings, List<WidgetListRow>>()
+    private val timelines = ReadCache<Pair<LocalDate, WidgetRenderSettings>, WidgetDayTimeline>()
 
-    suspend fun dayTimeline(day: LocalDate, settings: WidgetRenderSettings): WidgetDayTimeline {
+    suspend fun loadSettings(kind: KgsWidgetKind, weekAnchor: LocalDate? = null) =
+        settings.get(kind to weekAnchor) {
+            preferences.get(Unit) { settingsStore.widgetPreferences.first() }
+                .forWidget(context, kind, weekAnchor ?: snapshotDate)
+        }
+
+    suspend fun dayTimeline(day: LocalDate, settings: WidgetRenderSettings) =
+        timelines.get(day to settings) { buildTimeline(day, settings) }
+
+    private suspend fun buildTimeline(day: LocalDate, settings: WidgetRenderSettings): WidgetDayTimeline {
         val labels = textContext(settings)
         val start = day.atStartOfDay(zoneId).toInstant().toEpochMilli()
         val end = day.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val events = queries.eventsSnapshot(start, end)
+        val range = queries.range(start, end)
+        val events = range.first
             .let(settings.collectionVisibility::visibleEvents)
             .filterNot { it.isCancelled() }
-        val tasks = queries.datedTasksSnapshot(start, end)
+        val tasks = range.second
             .let(settings.collectionVisibility::visibleTasks)
             .filterNot { it.taskStatus == TaskStatus.Cancelled }
             .filter { settings.showCompletedTasks || !it.isCompleted }
@@ -163,7 +102,7 @@ internal class KgsWidgetDataSource(
                             color = event.displayColor(),
                             completed = false,
                             isTask = false,
-                            stableKey = "event:${event.resourceHref}",
+                            stableKey = "event:${event.resourceHref}:${event.startsAtMillis}",
                             location = event.location,
                             eventStatus = event.status,
                             eventResourceHref = event.resourceHref,
@@ -182,7 +121,7 @@ internal class KgsWidgetDataSource(
                             color = task.displayColor(settings.taskColorMode),
                             completed = task.isCompleted,
                             isTask = true,
-                            stableKey = "task:${task.resourceHref}",
+                            stableKey = "task:${task.resourceHref}:${task.occurrenceIdOrNull()?.recurrenceIdMillis}",
                             location = task.location,
                             taskResourceHref = task.resourceHref,
                             statusGlyph = task.widgetStatusGlyph(),
@@ -201,7 +140,7 @@ internal class KgsWidgetDataSource(
                         color = event.displayColor(),
                         completed = false,
                         isTask = false,
-                        stableKey = "event:${event.resourceHref}",
+                        stableKey = "event:${event.resourceHref}:${event.startsAtMillis}",
                         location = event.location,
                         eventStatus = event.status,
                         eventResourceHref = event.resourceHref,
@@ -218,7 +157,7 @@ internal class KgsWidgetDataSource(
                         color = task.displayColor(settings.taskColorMode),
                         completed = task.isCompleted,
                         isTask = true,
-                        stableKey = "task:${task.resourceHref}",
+                        stableKey = "task:${task.resourceHref}:${task.occurrenceIdOrNull()?.recurrenceIdMillis}",
                         location = task.location,
                         taskResourceHref = task.resourceHref,
                         statusGlyph = task.widgetStatusGlyph(),
@@ -234,44 +173,29 @@ internal class KgsWidgetDataSource(
             day = day,
             allDayItems = allDayItems,
             timedItems = timedLayouts,
-            signature = buildString {
-                append(WIDGET_DAY_RENDER_SIGNATURE_VERSION)
-                append('|').append(day.toEpochDay())
-                append('|').append(settings.locale.toLanguageTag())
-                append('|').append(settings.collectionVisibility.signature())
-                append('|').append(settings.showCompletedTasks)
-                append('|').append(settings.themeMode.name)
-                append('|').append(settings.colorMode.name)
-                append('|').append(settings.systemNightMode)
-                append('|').append(settings.taskColorMode.name)
-                allDayItems.forEach { item ->
-                    append("\na|").append(item.stableKey).append('|').append(item.title).append('|').append(item.color).append('|').append(item.completed)
-                        .append('|').append(item.location.orEmpty()).append('|').append(item.eventStatus.orEmpty())
-                }
-                timedLayouts.forEach { item ->
-                    append("\nt|").append(item.item.stableKey).append('|').append(item.startMinute).append('|').append(item.endMinute)
-                        .append('|').append(item.item.title).append('|').append(item.item.color).append('|').append(item.item.completed)
-                        .append('|').append(item.item.location.orEmpty()).append('|').append(item.item.eventStatus.orEmpty())
-                }
-            },
         )
     }
 
     suspend fun listRows(kind: KgsWidgetKind, settings: WidgetRenderSettings, appWidgetId: Int): List<WidgetListRow> = when (kind) {
-        KgsWidgetKind.Agenda -> loadAgendaItems(days = 45, settings = settings)
-            .filter { it.sortMillis >= todayStartMillis() }
-            .sortedWith(compareBy<WidgetListRow> { it.sortMillis }.thenBy { it.title.lowercase(settings.locale) })
-            .take(WIDGET_AGENDA_MAX_ROWS)
-            .withAgendaSections()
-
-        KgsWidgetKind.Day -> loadDayItems(LocalDate.now(zoneId), settings).take(80)
-
-        KgsWidgetKind.Multi -> loadAgendaItems(days = 45, settings = settings)
-            .filter { it.sortMillis >= todayStartMillis() }
-            .sortedWith(compareBy<WidgetListRow> { it.sortMillis }.thenBy { it.title.lowercase(settings.locale) })
-            .take(WIDGET_AGENDA_MAX_ROWS)
-            .withAgendaSections()
-
+        KgsWidgetKind.Agenda, KgsWidgetKind.Multi -> {
+            // Panel geometry and theme are applied later by each host.
+            val key = WidgetRenderSettings(
+                locale = settings.locale,
+                collectionVisibility = settings.collectionVisibility,
+                showCompletedTasks = settings.showCompletedTasks,
+                taskColorMode = settings.taskColorMode,
+                priorityAnimationsEnabled = settings.priorityAnimationsEnabled,
+            )
+            agenda.get(key) {
+                val start = todayStartMillis()
+                loadAgendaItems(days = 45, settings = settings)
+                    .filter { it.sortMillis >= start }
+                    .sortedWith(compareBy<WidgetListRow> { it.sortMillis }.thenBy { it.title.lowercase(settings.locale) })
+                    .take(WIDGET_AGENDA_MAX_ROWS)
+                    .withAgendaSections()
+            }
+        }
+        KgsWidgetKind.Day -> loadDayItems(snapshotDate, settings).take(80)
         KgsWidgetKind.Tasks -> loadTaskItems(settings, appWidgetId)
             .take(150)
             .ifEmpty { listOf(WidgetListRow.empty(kind.emptyText(textContext(settings)))) }
@@ -286,7 +210,7 @@ internal class KgsWidgetDataSource(
     ): String =
         buildString {
             append(kind.name)
-            append('|').append(LocalDate.now(zoneId).toEpochDay())
+            append('|').append(snapshotDate.toEpochDay())
             append('|').append(settings.locale.toLanguageTag())
             append('|').append(settings.collectionVisibility.signature())
             append('|').append(settings.showCompletedTasks)
@@ -315,7 +239,7 @@ internal class KgsWidgetDataSource(
         }
 
     private suspend fun loadAgendaItems(days: Long, settings: WidgetRenderSettings): List<WidgetListRow> {
-        val today = LocalDate.now(zoneId)
+        val today = snapshotDate
         val start = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
         val end = today.plusDays(days).atStartOfDay(zoneId).toInstant().toEpochMilli()
         return loadCalendarItems(start, end, settings, KgsWidgetKind.Agenda)
@@ -337,10 +261,11 @@ internal class KgsWidgetDataSource(
         val labels = textContext(settings)
         val startDate = Instant.ofEpochMilli(startMillis).atZone(zoneId).toLocalDate()
         val endDateExclusive = Instant.ofEpochMilli(endMillis).atZone(zoneId).toLocalDate()
-        val eventSnapshot = queries.eventsSnapshot(startMillis, endMillis)
+        val range = queries.range(startMillis, endMillis)
+        val eventSnapshot = range.first
             .let(settings.collectionVisibility::visibleEvents)
             .filterNot { it.isCancelled() }
-        val taskSnapshot = queries.datedTasksSnapshot(startMillis, endMillis)
+        val taskSnapshot = range.second
             .let(settings.collectionVisibility::visibleTasks)
             .filterNot { it.taskStatus == TaskStatus.Cancelled }
             .filter { settings.showCompletedTasks || !it.isCompleted }
@@ -383,7 +308,7 @@ internal class KgsWidgetDataSource(
         }
 
     private suspend fun loadTaskItems(settings: WidgetRenderSettings, appWidgetId: Int): List<WidgetListRow> {
-        val today = LocalDate.now(zoneId)
+        val today = snapshotDate
         val todayStart = todayStartMillis()
         val allTasks = queries.taskListSnapshot(todayStart)
             .distinctBy { it.resourceHref }
@@ -394,7 +319,8 @@ internal class KgsWidgetDataSource(
             WidgetTaskDisplayMode.Unplanned -> activeTasks.filter { it.widgetTaskDate(zoneId) == null }
             WidgetTaskDisplayMode.Today -> activeTasks.filter { task ->
                 val date = task.widgetTaskDate(zoneId) ?: return@filter false
-                date == today || (settings.tasksWidgetIncludeOverdue && date.isBefore(today))
+                date == today || task.dueAtMillis?.toDate(zoneId) == today ||
+                    (settings.tasksWidgetIncludeOverdue && task.isOverdueTask(today, zoneId))
             }
         }
         val visibleActiveTasks = includeDescendantTasks(selectedTasks, allTasks)
@@ -407,6 +333,7 @@ internal class KgsWidgetDataSource(
             val listedOccurrences = selectedTasks.mapNotNullTo(mutableSetOf()) { it.occurrenceIdOrNull() }
             queries.missedTaskOccurrencesSnapshot(todayStart)
                 .let(settings.collectionVisibility::visibleTasks)
+                .let { orderedOverdueTasks(it, today, zoneId) }
                 .filterNot { it.occurrenceIdOrNull() in listedOccurrences }
         } else {
             emptyList()
@@ -527,7 +454,7 @@ internal class KgsWidgetDataSource(
     }
 
     private fun todayStartMillis(): Long =
-        LocalDate.now(zoneId).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        snapshotDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
 
     private fun EventEntity.toListRow(locale: Locale, launchKind: KgsWidgetKind, labels: Context): WidgetListRow {
         val start = Instant.ofEpochMilli(startsAtMillis).atZone(zoneId)
@@ -681,7 +608,7 @@ internal class KgsWidgetDataSource(
             completed = false,
             allDaySort = if (allDay) 0 else 1,
             launchKind = KgsWidgetKind.Agenda,
-            stableKey = "event:$resourceHref:${startDate.toEpochDay()}:${endDate.toEpochDay()}",
+            stableKey = "event:$resourceHref:$startsAtMillis:${startDate.toEpochDay()}:${endDate.toEpochDay()}",
             eventResourceHref = resourceHref,
             eventOccurrenceMillis = startsAtMillis.takeIf { hasRecurrence() },
             location = location?.takeIf { it.isNotBlank() },
@@ -703,7 +630,7 @@ internal class KgsWidgetDataSource(
             meta = "${labels.getString(R.string.task)} - $dateText$timeText",
             color = displayColor(taskColorMode),
             sortMillis = millis ?: Long.MAX_VALUE,
-            date = date ?: LocalDate.now(zoneId),
+            date = date ?: snapshotDate,
             completed = isCompleted,
             allDaySort = if (hasTime) 1 else 0,
             launchKind = launchKind,
@@ -715,7 +642,7 @@ internal class KgsWidgetDataSource(
 
     private fun TaskEntity.toAgendaTaskRow(settings: WidgetRenderSettings, labels: Context): WidgetListRow {
         val millis = startAtMillis ?: dueAtMillis
-        val date = widgetTaskDate(zoneId) ?: LocalDate.now(zoneId)
+        val date = widgetTaskDate(zoneId) ?: snapshotDate
         return WidgetListRow.task(
             title = title.ifBlank { labels.getString(R.string.no_title) },
             meta = localizedWidgetTaskTimeLabel(settings.locale, labels),
@@ -739,6 +666,7 @@ internal class KgsWidgetDataSource(
             priorityMotionEnabled = settings.priorityAnimationsEnabled,
             launchKind = KgsWidgetKind.Agenda,
             taskOccurrenceMillis = occurrenceIdOrNull()?.recurrenceIdMillis,
+            distinctOccurrence = occurrenceIdOrNull() != null,
         )
     }
 
@@ -775,7 +703,7 @@ internal class KgsWidgetDataSource(
     ): WidgetListRow {
         val labels = textContext(settings)
         val millis = startAtMillis ?: dueAtMillis
-        val date = widgetTaskDate(zoneId) ?: LocalDate.now(zoneId)
+        val date = widgetTaskDate(zoneId) ?: snapshotDate
         val time = millis?.let { Instant.ofEpochMilli(it).atZone(zoneId).toLocalTime() }
         val hasTime = if (startAtMillis != null) startHasTime else dueHasTime
         val dateText = if (millis == null) labels.getString(R.string.no_date) else date.relativeDateLabel(settings.locale)
@@ -819,7 +747,7 @@ internal class KgsWidgetDataSource(
     }
 
     private fun LocalDate.relativeDateLabel(locale: Locale): String {
-        val today = LocalDate.now(zoneId)
+        val today = snapshotDate
         val labels = textContext(locale)
         return when (this) {
             today -> labels.getString(R.string.today)
@@ -834,19 +762,4 @@ internal class KgsWidgetDataSource(
 
     private fun LocalTime.timeText(): String =
         format(DateTimeFormatter.ofPattern("HH:mm"))
-}
-
-private fun WidgetThemeMode.resolve(appThemeMode: AppThemeMode): AppThemeMode = when (this) {
-    WidgetThemeMode.FollowApp -> appThemeMode
-    WidgetThemeMode.KgsBlue -> AppThemeMode.KgsBlue
-    WidgetThemeMode.KgsWarm -> AppThemeMode.KgsWarm
-    WidgetThemeMode.KgsFresh -> AppThemeMode.KgsFresh
-    WidgetThemeMode.SystemDynamic -> AppThemeMode.SystemDynamic
-}
-
-private fun WidgetColorMode.resolve(appColorMode: AppColorMode): AppColorMode = when (this) {
-    WidgetColorMode.FollowApp -> appColorMode
-    WidgetColorMode.FollowOs -> AppColorMode.Auto
-    WidgetColorMode.Light -> AppColorMode.Light
-    WidgetColorMode.Dark -> AppColorMode.Dark
 }

@@ -169,7 +169,7 @@ fun EventScheduleEditor(
         EditorScheduleLine(label = stringResource(Res.string.start)) {
             DatePickerField(
                 value = schedule.startDateText,
-                onValueChange = { onScheduleChange(schedule.copy(startDateText = it).recalculatePreview()) },
+                onValueChange = { onScheduleChange(schedule.moveEventStart(dateText = it)) },
                 label = stringResource(Res.string.start_date),
                 modifier = Modifier.weight(1f).testTag("editor-start-date"),
             )
@@ -182,7 +182,7 @@ fun EventScheduleEditor(
             ) {
                 TimePickerField(
                     value = schedule.startTimeText,
-                    onValueChange = { onScheduleChange(schedule.copy(startTimeText = it).recalculatePreview()) },
+                    onValueChange = { onScheduleChange(schedule.moveEventStart(timeText = it)) },
                     label = stringResource(Res.string.start),
                     modifier = Modifier.width(editorTimeChipWidth()).testTag("editor-start-time"),
                 )

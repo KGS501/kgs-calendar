@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 
 /** Schedules home-screen widget refreshes after the UI changed data or widget settings. */
 interface WidgetRefresher {
+    /** Platforms observing committed settings directly already refresh the affected kinds. */
+    val observesSettings: Boolean get() = false
+
     fun updateAll()
 
     fun update(kind: KgsWidgetKind, forceFullDayUpdate: Boolean = false)

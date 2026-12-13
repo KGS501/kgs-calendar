@@ -7,6 +7,9 @@ import kotlinx.datetime.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.kgs.calendar.ui.shell.newEventSchedule
+import com.kgs.calendar.ui.shell.newTaskSchedule
+import com.kgs.calendar.data.settings.TaskDefaultDates
 
 class EditorScheduleStateTest {
     private val date = LocalDate.of(2026, 7, 10)
@@ -28,6 +31,46 @@ class EditorScheduleStateTest {
         allDay = false,
         lastValidPreview = initialPreview,
     )
+
+    @Test
+    fun reschedulingKeepsTheLastChosenDurationAcrossMidnightAndYearEnd() {
+        val moved = initial.copy(endTimeText = "10:45").moveEventStart(dateText = "2026-12-31")
+        assertEquals("2026-12-31", moved.endDateText)
+        val late = moved.moveEventStart(timeText = "23:30")
+        assertEquals("2027-01-01", late.endDateText)
+        assertEquals("01:15", late.endTimeText)
+        assertEquals("10:45", late.moveEventStart(timeText = "09:00").endTimeText)
+    }
+
+    @Test
+    fun movingAllDayEventsPreservesInclusiveLength() {
+        val moved = initial.copy(allDay = true, endDateText = "2026-07-12")
+            .moveEventStart(dateText = "2028-02-28")
+        assertEquals("2028-03-01", moved.endDateText)
+        assertEquals(true, moved.lastValidPreview?.allDay)
+    }
+
+    @Test
+    fun zeroLengthEventsMoveAndInvalidEndsStayEditable() {
+        val instant = initial.copy(endTimeText = "09:00").moveEventStart(timeText = "11:00")
+        assertEquals("11:00", instant.endTimeText)
+        assertEquals(LocalTime.of(11, 0), instant.lastValidPreview?.start)
+        assertEquals("08:00", initial.copy(endTimeText = "08:00").moveEventStart(timeText = "07:00").endTimeText)
+        assertEquals("10:", initial.copy(endTimeText = "10:").moveEventStart(timeText = "07:00").endTimeText)
+    }
+
+    @Test
+    fun lateDraftsKeepConfiguredDurationAndDueOnlyTasksStayOnSelectedDay() {
+        val now = LocalTime.of(22, 30)
+        val event = newEventSchedule(date, now, 90)
+        assertEquals("2026-07-11", event.endDateText)
+        assertEquals("00:30", event.endTimeText)
+        val task = newTaskSchedule(date, now, false, true, TaskDefaultDates.StartAndDue, true, 90)
+        assertEquals(event.endDateText, task.endDateText)
+        assertEquals(event.endTimeText, task.endTimeText)
+        val dueOnly = newTaskSchedule(date, now, false, true, TaskDefaultDates.Due, true, 90)
+        assertEquals(date.toString(), dueOnly.endDateText)
+    }
 
     @Test
     fun timelineMoveUpdatesEditorFields() {

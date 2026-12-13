@@ -8,6 +8,15 @@ import org.junit.Test
 
 class WidgetPerformanceMetricsTest {
     @Test
+    fun percentilesUseOnlyTheLastWindow() {
+        val window = com.kgs.calendar.widget.update.WidgetPublishTimings(20)
+        window.record(1000)
+        var summary = ""
+        for (elapsed in 20L downTo 1L) summary = window.record(elapsed)
+        assertEquals("published=20 p50Ms=10 p95Ms=19", summary)
+    }
+
+    @Test
     fun completedSnapshotContainsRecordedPhaseAndCacheCounters() {
         val metrics = WidgetPerformanceMetrics(
             updateId = 7L,

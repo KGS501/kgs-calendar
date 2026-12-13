@@ -13,11 +13,9 @@ internal class WidgetStateStore(context: Context) {
     val month = WidgetMonthState(appContext)
     val day = WidgetDayState(appContext)
     val taskExpansion = WidgetTaskExpansionState(appContext)
-    val interactionTokens = WidgetInteractionTokens()
+    val versions = com.kgs.calendar.widget.update.WidgetVersions()
     val dataGeneration = WidgetDataGeneration()
     val monthPages = WidgetMonthPageCache(dataGeneration)
-    val monthSignatures = WidgetMonthUpdateSignatures()
     val collectionSignatures = WidgetCollectionUpdateSignatures()
-    val collectionRows = WidgetCollectionRowsCache()
     val bitmapUris = WidgetBitmapUriStore(appContext)
 }
