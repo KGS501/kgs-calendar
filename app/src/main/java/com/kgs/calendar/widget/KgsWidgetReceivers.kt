@@ -56,6 +56,17 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                 val target = KgsWidgetKind.entries.firstOrNull { it.name == source && id > 0 }?.let { WidgetTarget(it, id) }
                 graph.widgets.scheduler.taskWrites.submit { release ->
                     try {
+                        if (taskId == com.kgs.calendar.ui.ChristmasSupport.Resource) {
+                            graph.settingsStore.dismissChristmasSupport()
+                            release()
+                            graph.widgets.scheduler.refresh.invalidate()
+                            if (target != null) {
+                                graph.widgets.scheduler.updateAndAwait(
+                                    target.kind, intArrayOf(target.id), WidgetUpdateCause.Interaction,
+                                )
+                            }
+                            return@submit
+                        }
                         val toggle = WidgetTaskToggle(
                             taskByResource = graph.calendarQueries::taskByResource,
                             currentOccurrence = { master ->

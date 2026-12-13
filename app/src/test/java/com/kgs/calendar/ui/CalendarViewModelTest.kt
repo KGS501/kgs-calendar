@@ -380,6 +380,7 @@ class CalendarViewModelTest {
 
     @Test
     fun hidingOnlyTheTasksOfACalendarKeepsItsEventsAndReplansReminders() = runTest {
+        settingsStore.dismissChristmasSupport()
         harness.repository.ensureLocalCalendar()
         harness.repository.createEvent(eventPayload("Team standup", today))
         harness.repository.createTask(taskPayload("Team report", dueDate = today))
@@ -441,6 +442,7 @@ class CalendarViewModelTest {
 
     @Test
     fun tickingAMissedOccurrenceInTheOverdueListCompletesOnlyThatOccurrence() = runTest {
+        settingsStore.dismissChristmasSupport()
         harness.repository.ensureLocalCalendar()
         harness.repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
         harness.repository.createTask(taskPayload("Single", dueDate = today.minusDays(1)))
@@ -509,7 +511,53 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun christmasSupportOnlyAppearsDuringTheLocalWindowAndNeverCreatesAResource() = runTest {
+        val date = ChristmasSupport.date
+        val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(date, CalendarViewMode.Day))
+        vm.setCurrentDay(date.minusDays(1))
+        assertTrue(vm.awaitState { it.initialDataLoaded }.allTasks.none { it.isChristmasSupport })
+        vm.setCurrentDay(date)
+        val active = vm.awaitState { state -> state.datedTasks.any { it.isChristmasSupport } }
+        val card = active.allTasks.single { it.isChristmasSupport }
+        assertEquals(date, card.dueDate())
+        assertEquals(SponsorProjectUrl, card.url)
+        settingsStore.setLanguageMode(com.kgs.calendar.data.settings.AppLanguageMode.German)
+        vm.awaitState { state -> state.datedTasks.any { it.isChristmasSupport && it.notes == "😶‍🌫️Vielleicht diese App?" } }
+        assertTrue(harness.repository.taskByResource(card.resourceHref) == null)
+        vm.setCurrentDay(date.plusDays(2))
+        vm.awaitState { state -> state.allTasks.none { it.isChristmasSupport } }
+        vm.setCurrentDay(date.plusDays(1))
+        vm.awaitState { state -> state.scheduledOpenTasks.any { it.isChristmasSupport } }
+        assertTrue(orderedOverdueTasks(listOf(card), date.plusDays(1), TEST_ZONE).isEmpty())
+        vm.edits.setTaskStatus(card, "CANCELLED")
+        vm.awaitState { state -> state.allTasks.none { it.isChristmasSupport } }
+        assertTrue(settingsStore.christmasSupportDismissed.first())
+        assertTrue(harness.pendingMutations().isEmpty())
+        assertTrue(harness.database.trashDao().all().isEmpty())
+        assertTrue(harness.database.taskDao().all().isEmpty())
+        val restarted = viewModel()
+        restarted.setCurrentDay(date)
+        assertTrue(restarted.awaitState { it.initialDataLoaded }.allTasks.none { it.isChristmasSupport })
+    }
+
+    @Test
+    fun christmasDeleteAndCompletionOnlyDismissTheCard() = runTest {
+        val vm = viewModel()
+        vm.setCurrentDay(ChristmasSupport.date)
+        val card = vm.awaitState { state -> state.allTasks.any { it.isChristmasSupport } }
+            .allTasks.single { it.isChristmasSupport }
+        vm.edits.deleteTask(card.resourceHref)
+        vm.awaitState { state -> state.allTasks.none { it.isChristmasSupport } }
+        vm.edits.setTaskCompleted(card.resourceHref, true)
+        advanceUntilIdle()
+        assertTrue(settingsStore.christmasSupportDismissed.first())
+        assertTrue(harness.database.trashDao().all().isEmpty())
+        assertTrue(harness.pendingMutations().isEmpty())
+    }
+
+    @Test
     fun taskListFollowsTheCurrentDay() = runTest {
+        settingsStore.dismissChristmasSupport()
         harness.repository.ensureLocalCalendar()
         harness.repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
         val viewModel = viewModel()

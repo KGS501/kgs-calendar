@@ -277,6 +277,23 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         prefs[KEY_AUTO_LOAD_MAP_PREVIEWS] ?: false
     }
 
+    val sponsorsOpened: Flow<Boolean> = dataStore.data.map {
+        it[KEY_SPONSORS_OPENED] == true
+    }.distinctUntilChanged()
+
+    suspend fun markSponsorsOpened() {
+        dataStore.edit { it[KEY_SPONSORS_OPENED] = true }
+    }
+
+    /** The seasonal card is never a database task. Only its dismissal survives a restart. */
+    val christmasSupportDismissed: Flow<Boolean> = dataStore.data.map {
+        it[KEY_CHRISTMAS_SUPPORT_DISMISSED] == true
+    }.distinctUntilChanged()
+
+    suspend fun dismissChristmasSupport() {
+        dataStore.edit { it[KEY_CHRISTMAS_SUPPORT_DISMISSED] = true }
+    }
+
     /** Subtle haptic cues for drags and task toggles; the system touch-feedback setting still applies. */
     val hapticFeedbackEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_HAPTIC_FEEDBACK_ENABLED] ?: DEFAULT_HAPTIC_FEEDBACK_ENABLED
@@ -956,6 +973,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_TASKS_HIDDEN_COLLECTION_HREFS = stringSetPreferencesKey("tasks_hidden_collection_hrefs")
         private val KEY_PARSER_REPARSE_VERSION = intPreferencesKey("parser_reparse_version")
         private val KEY_PARSED_ZONE_ID = stringPreferencesKey("parsed_zone_id")
+        private val KEY_SPONSORS_OPENED = booleanPreferencesKey("github_sponsors_opened")
+        private val KEY_CHRISTMAS_SUPPORT_DISMISSED = booleanPreferencesKey("christmas_support_2026_dismissed")
         private val KEY_EXACT_ALARM_PROMPT_SHOWN = booleanPreferencesKey("exact_alarm_prompt_shown")
         private val KEY_DEFAULT_EVENT_COLLECTION = stringPreferencesKey("default_event_collection_href")
         private val KEY_DEFAULT_TASK_COLLECTION = stringPreferencesKey("default_task_collection_href")

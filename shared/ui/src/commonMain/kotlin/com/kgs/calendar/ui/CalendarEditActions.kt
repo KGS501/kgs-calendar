@@ -42,6 +42,7 @@ class CalendarEditActions constructor(
     private val scope: CoroutineScope,
     private val repository: CalendarRepository,
     private val taskMutationCoordinator: TaskMutationCoordinator,
+    private val dismissChristmasSupport: suspend () -> Unit,
     private val widgetRefresher: WidgetRefresher,
     private val reminderRescheduler: ReminderRescheduler,
     private val message: MutableStateFlow<String?>,
@@ -170,7 +171,12 @@ class CalendarEditActions constructor(
         }
     }
 
+    private fun dismissSupportCard() {
+        scope.launch { commitLocally(null) { dismissChristmasSupport() } }
+    }
+
     fun setTaskCompleted(resourceHref: String, completed: Boolean) {
+        if (resourceHref == ChristmasSupport.Resource) return dismissSupportCard()
         runTaskStatusMutation {
             taskMutationCoordinator.setStatus(
                 resourceHref,
@@ -180,6 +186,7 @@ class CalendarEditActions constructor(
     }
 
     fun setTaskStatus(task: TaskEntity, status: String) {
+        if (task.isChristmasSupport) return dismissSupportCard()
         runTaskStatusMutation {
             taskMutationCoordinator.setStatus(task.resourceHref, status, task.occurrenceIdOrNull())
         }
@@ -216,6 +223,7 @@ class CalendarEditActions constructor(
     }
 
     fun deleteTask(uid: String) {
+        if (uid == ChristmasSupport.Resource) return dismissSupportCard()
         runEdit(rescheduleReminders = true) {
             repository.deleteTask(uid)
         }

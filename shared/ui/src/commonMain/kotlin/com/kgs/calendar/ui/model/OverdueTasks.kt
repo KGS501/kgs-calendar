@@ -1,6 +1,7 @@
 package com.kgs.calendar.ui.model
 
 import com.kgs.calendar.time.*
+import com.kgs.calendar.ui.isChristmasSupport
 import kotlinx.datetime.*
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.task.isOpen
@@ -16,7 +17,7 @@ fun TaskEntity.isOverdueTask(
     today: LocalDate,
     zoneId: ZoneId,
 ): Boolean {
-    if (!isOpen()) return false
+    if (!isOpen() || isChristmasSupport) return false
     val effectiveAtMillis = effectiveOverdueAtMillis() ?: return false
     val effectiveDate = Instant.ofEpochMilli(effectiveAtMillis).atZone(zoneId).toLocalDate()
     return effectiveDate.isBefore(today)

@@ -186,6 +186,7 @@ fun SettingsOverlay(
         // so closing Problems returns to the same settings page.
         val covered = shell.problemsOpen
         SettingsPage(
+            sponsorLinks = viewModel.sponsorLinks,
             modifier = Modifier.hiddenWhen(covered),
             state = state,
             initialDestination = shell.settingsStartDestination,

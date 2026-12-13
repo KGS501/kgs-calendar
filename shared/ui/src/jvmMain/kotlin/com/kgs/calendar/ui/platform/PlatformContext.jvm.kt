@@ -45,14 +45,19 @@ actual fun PlatformContext.shareText(text: String): Boolean {
 }
 
 actual fun PlatformContext.openUrl(url: String) {
+    browse(url)
+}
+
+actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean = browse(url)
+
+private fun browse(url: String): Boolean =
     runCatching {
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
             Desktop.getDesktop().browse(URI(url))
         } else {
             ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start()
         }
-    }
-}
+    }.isSuccess
 
 /** Windows has no maps app to hand a place to; OpenStreetMap opens in the browser. */
 actual fun PlatformContext.openMapLocation(suggestion: LocationSuggestion) = openUrl(

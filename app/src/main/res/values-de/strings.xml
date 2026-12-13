@@ -795,6 +795,11 @@
     <string name="release_notes">Neuigkeiten</string>
     <string name="release_notes_summary">Versionshinweise auf GitHub</string>
     <string name="about_tagline">Eine Kalender- und Aufgaben-App für Nextcloud, CalDAV, Abos und die Kalender auf deinem Gerät.</string>
+    <string name="christmas_task_title">Open-Source-Projekte unterstützen</string>
+    <string name="christmas_task_note">😶‍🌫️Vielleicht diese App?</string>
+    <string name="support_this_app">Diese App unterstützen</string>
+    <string name="merry_christmas">Frohe Weihnachten</string>
+    <string name="opens_github_sponsors">Öffnet GitHub Sponsors</string>
     <string name="sponsor_project_summary">GitHub Sponsors</string>
     <string name="report_bug_summary">Issues auf GitHub</string>
     <string name="password">Passwort</string>

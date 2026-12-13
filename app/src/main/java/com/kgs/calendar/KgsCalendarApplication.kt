@@ -34,6 +34,7 @@ import com.kgs.calendar.widget.data.forWidget
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.update.widgetsAffectedBy
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -172,6 +173,10 @@ class KgsCalendarApplication : Application() {
     private fun registerWidgetRefreshHooks() {
         appGraph.database.invalidationTracker.addObserver(widgetInvalidationObserver)
         val refresh = appGraph.widgets.scheduler.refresh
+        // This card never touches Room. Expire cached month pages on dismissal as well.
+        scope.launch {
+            appGraph.settingsStore.christmasSupportDismissed.drop(1).collect { refresh.invalidate() }
+        }
         scope.launch {
             var previous: Map<KgsWidgetKind, WidgetRenderSettings>? = null
             appGraph.settingsStore.widgetPreferences.collect { prefs ->

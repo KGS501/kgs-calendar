@@ -1145,6 +1145,7 @@ fun TaskRow(
                 .itemContextMenu(task),
         ) {
             Box(Modifier.fillMaxWidth()) {
+                if (task.isChristmasSupport) WinterDecoration(Modifier.matchParentSize())
                 TaskCardCompletionBurst(burstKey, color = contentColor, modifier = Modifier.matchParentSize())
                 Row(
                     Modifier

@@ -40,5 +40,5 @@ internal class WidgetDependencies(
         KgsWidgetRenderer(this, zoneId = zoneId)
 
     fun monthPageSource(zoneId: ZoneId = ZoneId.systemDefault()): WidgetMonthPageSource =
-        WidgetMonthPageSource(appContext, com.kgs.calendar.widget.data.WidgetReads(queries), zoneId)
+        WidgetMonthPageSource(appContext, com.kgs.calendar.widget.data.WidgetReads(queries, settingsStore, zoneId), zoneId)
 }

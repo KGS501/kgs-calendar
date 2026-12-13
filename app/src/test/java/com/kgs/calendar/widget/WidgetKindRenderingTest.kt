@@ -19,6 +19,9 @@ import com.kgs.calendar.data.eventPayload
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.WidgetWeekSettings
 import com.kgs.calendar.data.settings.WidgetWeekSpan
+import com.kgs.calendar.ui.ChristmasSupport
+import com.kgs.calendar.ui.isChristmasSupport
+import com.kgs.calendar.widget.data.WidgetReads
 import com.kgs.calendar.widget.model.MonthCommand
 import kotlinx.coroutines.flow.first
 import com.kgs.calendar.data.settings.WidgetTaskDisplayMode
@@ -76,13 +79,11 @@ class WidgetKindRenderingTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(TEST_ZONE.id))
         harness = RepositoryHarness()
         dataStoreScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        val settingsStore = SettingsStore(
-            PreferenceDataStoreFactory.create(scope = dataStoreScope) {
-                File(tempFolder.root, "settings.preferences_pb")
-            },
-        )
+        val settingsStore = newSettings("settings")
         widgets = WidgetDependencies(context, settingsStore, harness.components.queries)
         runBlocking {
+            // Keep the baseline row counts independent of the actual day of the test run.
+            settingsStore.dismissChristmasSupport()
             harness.repository.ensureLocalCalendar()
             harness.repository.createEvent(eventPayload("Standup", today, LocalTime.of(9, 0), LocalTime.of(9, 30)))
             harness.repository.createEvent(eventPayload("Offsite", today, start = null, end = null, allDay = true))
@@ -90,6 +91,12 @@ class WidgetKindRenderingTest {
             harness.repository.createTask(taskPayload("Buy milk"))
         }
     }
+
+    private fun newSettings(name: String) = SettingsStore(
+        PreferenceDataStoreFactory.create(scope = dataStoreScope) {
+            File(tempFolder.root, "$name.preferences_pb")
+        },
+    )
 
     @After
     fun tearDown() {
@@ -341,6 +348,25 @@ class WidgetKindRenderingTest {
 
     private fun collectionItems(snapshot: WidgetCollectionSnapshot) = snapshot.rows.map {
         it.toRemoteViews(context, context.packageName, snapshot.palette, snapshot.kind, appWidgetId)
+    }
+
+    @Test
+    fun widgetReadsRespectTheLocalChristmasWindowAndDismissal() = runBlocking {
+        val day = ChristmasSupport.date
+        val from = harness.startOfDay(day)
+        val to = harness.startOfDay(day.plusDays(1))
+        val settings = newSettings("seasonal")
+        fun reads(offset: Long) = WidgetReads(widgets.queries, settings, TEST_ZONE, day.plusDays(offset))
+        assertTrue(reads(-1).range(from, to).second.none { it.isChristmasSupport })
+        assertEquals(1, reads(0).range(from, to).second.count { it.isChristmasSupport })
+        settings.setLanguageMode(com.kgs.calendar.data.settings.AppLanguageMode.German)
+        assertEquals("Open-Source-Projekte unterstützen", reads(0).taskListSnapshot(from).single { it.isChristmasSupport }.title)
+        assertEquals(1, reads(1).taskListSnapshot(to).count { it.isChristmasSupport })
+        assertTrue(reads(1).range(to, to + 1).second.none { it.isChristmasSupport })
+        assertTrue(reads(2).range(from, to).second.none { it.isChristmasSupport })
+        settings.dismissChristmasSupport()
+        assertTrue(reads(0).taskListSnapshot(from).none { it.isChristmasSupport })
+        assertTrue(reads(0).range(from, to).second.none { it.isChristmasSupport })
     }
 
     @Test

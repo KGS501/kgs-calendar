@@ -90,7 +90,8 @@ internal fun WidgetListRow.toRemoteViews(
         context.getString(R.string.tentative).takeIf { eventStatus.equals("TENTATIVE", true) },
     ).distinct().joinToString(" · ")
     val shade = if (completed) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
-    views.bindNativeCard(layout, shade, title, detail, taskResourceHref != null, completed, statusGlyph)
+    val cardTitle = if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title
+    views.bindNativeCard(layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph)
     views.setContentDescription(R.id.widget_native_labels, accessibilityLabel(context, locale))
     views.setOnClickFillInIntent(R.id.widget_native_card, openFillInIntent())
     if (taskResourceHref != null) {

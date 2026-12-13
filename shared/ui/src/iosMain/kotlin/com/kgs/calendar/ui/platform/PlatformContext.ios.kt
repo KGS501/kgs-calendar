@@ -14,6 +14,8 @@ import com.kgs.calendar.platform.toByteArray
 import com.kgs.calendar.ui.LocationAnchor
 import com.kgs.calendar.ui.LocationSuggestion
 import kotlinx.cinterop.useContents
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.jetbrains.skia.Image
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
@@ -59,6 +61,15 @@ private fun open(url: String) {
 }
 
 actual fun PlatformContext.openUrl(url: String) = open(url)
+
+actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean {
+    val target = NSURL.URLWithString(url) ?: return false
+    return suspendCancellableCoroutine { continuation ->
+        UIApplication.sharedApplication.openURL(target, options = emptyMap<Any?, Any>()) { accepted ->
+            continuation.resume(accepted)
+        }
+    }
+}
 
 actual fun PlatformContext.shareText(text: String): Boolean {
     val presenter = topViewController() ?: return false

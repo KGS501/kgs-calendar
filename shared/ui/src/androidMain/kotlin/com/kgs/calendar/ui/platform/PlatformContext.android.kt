@@ -41,6 +41,8 @@ actual val LocalPlatformContext: ProvidableCompositionLocal<PlatformContext> get
 private fun Context.startViewing(url: String): Boolean =
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
+actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean = startViewing(url)
+
 actual fun PlatformContext.openUrl(url: String) {
     startViewing(url)
 }

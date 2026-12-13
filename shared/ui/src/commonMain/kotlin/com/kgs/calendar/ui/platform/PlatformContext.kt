@@ -20,6 +20,9 @@ data class PlatformUri(val value: String)
 
 expect fun PlatformContext.openUrl(url: String)
 
+/** True when the OS accepted the link. This does not inspect the user's browser history. */
+expect suspend fun PlatformContext.tryOpenUrl(url: String): Boolean
+
 /** Hands [text] to the system's share sheet, or copies it where there is none. Returns true when it was copied. */
 expect fun PlatformContext.shareText(text: String): Boolean
 

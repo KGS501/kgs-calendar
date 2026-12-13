@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -180,10 +181,13 @@ class CalendarViewModel(
         calendarFileExporter = calendarFileExporter,
     )
 
+    val sponsorLinks = SponsorLinks(viewModelScope, settingsStore)
+
     val edits = CalendarEditActions(
         scope = viewModelScope,
         repository = repository,
         taskMutationCoordinator = taskMutationCoordinator,
+        dismissChristmasSupport = settingsStore::dismissChristmasSupport,
         widgetRefresher = widgetRefresher,
         reminderRescheduler = reminderRescheduler,
         message = message,
@@ -372,14 +376,23 @@ class CalendarViewModel(
         SharingStarted.Eagerly,
         LoadedCalendarItems(dataRange.value, emptyList()),
     )
+    private val currentDay = MutableStateFlow(LocalDate.now(zoneId))
+    private val supportTask = currentDay.flatMapLatest { day ->
+        if (!ChristmasSupport.visible(day)) flowOf(null)
+        else combine(settingsStore.christmasSupportDismissed, settingsStore.languageMode) { dismissed, language ->
+            ChristmasSupport.task(day, dismissed, zoneId, language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale())
+        }
+    }.distinctUntilChanged()
+
     private val loadedDatedTasks = dataRange.flatMapLatest { range ->
         combine(
             repository.observeDatedTasks(range.startMillis(zoneId), range.endMillis(zoneId)),
             collectionVisibility,
-        ) { tasks, visibility ->
+            supportTask,
+        ) { tasks, visibility, support ->
             LoadedCalendarItems(
                 range = range,
-                items = visibility.visibleTasks(tasks),
+                items = visibility.visibleTasks(tasks).withChristmasSupport(support, range.startMillis(zoneId), range.endMillis(zoneId)),
             )
         }
     }.stateIn(
@@ -396,14 +409,14 @@ class CalendarViewModel(
         visibility.visibleTasks(tasks)
     }
     /** The local day task lists are relative to; recurring tasks appear as their occurrence due on or after it. */
-    private val currentDay = MutableStateFlow(LocalDate.now(zoneId))
     private val currentDayStartMillis = currentDay.map { it.atStartOfDay(zoneId).toInstant().toEpochMilli() }
     private val scheduledOpenTasks = combine(
         repository.observeScheduledOpenTasks(currentDayStartMillis),
         repository.observeMissedTaskOccurrences(currentDayStartMillis),
         collectionVisibility,
-    ) { tasks, missed, visibility ->
-        ScheduledOpenTasks(open = visibility.visibleTasks(tasks), missed = visibility.visibleTasks(missed))
+        supportTask,
+    ) { tasks, missed, visibility, support ->
+        ScheduledOpenTasks(open = visibility.visibleTasks(tasks).withChristmasSupport(support), missed = visibility.visibleTasks(missed))
     }
     private val completedTasks = combine(repository.observeCompletedTasks(), collectionVisibility) { tasks, visibility ->
         visibility.visibleTasks(tasks)
@@ -627,9 +640,15 @@ class CalendarViewModel(
         if (!openTaskUid.isNullOrBlank()) {
             pendingOpenTaskJob?.cancel()
             pendingOpenTaskJob = viewModelScope.launch {
-                val task = uiState
-                    .mapNotNull { state -> state.allTasks.firstOrNull { it.resourceHref == openTaskUid || it.uid == openTaskUid } }
-                    .first()
+                // A stale widget tap after midnight or dismissal cannot resolve to a stored task.
+                val task = if (openTaskUid == ChristmasSupport.Resource) {
+                    uiState.first { it.initialDataLoaded }.scheduledOpenTasks.firstOrNull { it.isChristmasSupport }
+                        ?: return@launch
+                } else {
+                    uiState.mapNotNull { state ->
+                        state.allTasks.firstOrNull { it.resourceHref == openTaskUid || it.uid == openTaskUid }
+                    }.first()
+                }
                 uiEventChannel.send(CalendarUiEvent.OpenTask(task))
             }
         }
@@ -730,7 +749,10 @@ class CalendarViewModel(
             repository.observeEvents(startMillis, endMillis),
             repository.observeDatedTasks(startMillis, endMillis),
             collectionVisibility,
-        ) { events, tasks, visibility -> visibility.visibleEvents(events) to visibility.visibleTasks(tasks) }
+            supportTask,
+        ) { events, tasks, visibility, support ->
+            visibility.visibleEvents(events) to visibility.visibleTasks(tasks).withChristmasSupport(support, startMillis, endMillis)
+        }
     }
 
     fun messageShown() {

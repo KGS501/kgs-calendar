@@ -86,7 +86,8 @@ internal val LocalItemContextMenu = staticCompositionLocalOf<ItemContextMenuStat
 internal fun Modifier.itemContextMenu(event: EventEntity): Modifier = itemContextMenu { DetailSheet.Event(event) }
 
 /** A right click on this card opens [task]'s menu. */
-internal fun Modifier.itemContextMenu(task: TaskEntity): Modifier = itemContextMenu { DetailSheet.Task(task) }
+internal fun Modifier.itemContextMenu(task: TaskEntity): Modifier =
+    if (task.isChristmasSupport) this else itemContextMenu { DetailSheet.Task(task) }
 
 private class CoordinatesHolder {
     var coordinates: LayoutCoordinates? = null

@@ -38,7 +38,7 @@ internal class WidgetSnapshotLoader(
 ) {
     private val context = widgets.appContext
     private val state = widgets.state
-    private val reads = WidgetReads(widgets.queries)
+    private val reads = WidgetReads(widgets.queries, widgets.settingsStore, zoneId)
     val dataSource = KgsWidgetDataSource(context, widgets.settingsStore, reads, state.taskExpansion, zoneId)
     private val monthPageSource = WidgetMonthPageSource(context, reads, zoneId)
     private val generation = state.dataGeneration.current()

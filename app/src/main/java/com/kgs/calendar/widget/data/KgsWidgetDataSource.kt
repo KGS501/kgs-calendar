@@ -56,7 +56,7 @@ internal class KgsWidgetDataSource(
     private val taskExpansion: WidgetTaskExpansionState,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
-    val snapshotDate = LocalDate.now(zoneId)
+    val snapshotDate = queries.today
 
     private fun textContext(settings: WidgetRenderSettings): Context =
         context.withWidgetLocale(settings.locale)
