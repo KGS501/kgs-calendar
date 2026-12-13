@@ -74,13 +74,11 @@ internal fun WidgetListRow.toRemoteViews(
     val views = RemoteViews(packageName, layout)
     // At the minimum launcher width the date and status can otherwise consume the entire row.
     val narrow = widthDp < 160
-    val inset = if (narrow) 2 else if (agenda) 5 else 9
+    val motion = WidgetPriorityMotion.forLayout(layout)
+    // The animated layouts already reserve horizontal space proportional to the card width.
+    val inset = if (narrow || motion != null) 2 else if (agenda) 5 else 9
     val padding = context.dpToPx(if (narrow) 4 else 8)
     views.setViewPadding(R.id.widget_native_content, padding, 0, padding, 0)
-    views.setViewPadding(
-        R.id.widget_native_row, context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 14)),
-        context.dpToPx(2), context.dpToPx(inset), context.dpToPx(2),
-    )
     if (agenda) {
         views.setViewVisibility(R.id.widget_native_date, View.VISIBLE)
         views.setInt(R.id.widget_native_date, "setWidth", context.dpToPx(if (narrow) 30 else 46))
@@ -94,6 +92,13 @@ internal fun WidgetListRow.toRemoteViews(
         meta.takeIf { it.isNotBlank() }, location?.takeIf { it.isNotBlank() },
         context.getString(R.string.tentative).takeIf { eventStatus.equals("TENTATIVE", true) },
     ).distinct().joinToString(" · ")
+    val gap = context.dpToPx(2)
+    val gutters = motion?.listGutters(context, detail.isNotEmpty())
+    views.setViewPadding(
+        R.id.widget_native_row,
+        context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 14)),
+        gutters?.first ?: gap, context.dpToPx(inset), gutters?.second?.coerceAtLeast(gap) ?: gap,
+    )
     val shade = if (completed) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
     val cardTitle = if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title
     views.bindNativeCard(layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph)

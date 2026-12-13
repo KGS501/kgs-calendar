@@ -51,7 +51,7 @@ internal data class WidgetSize(
 }
 
 internal fun WidgetSize.dayGridContentWidthDp(): Float =
-    widthDp.toFloat().coerceAtLeast(120f)
+    widthDp.toFloat().coerceAtLeast(96f)
 
 internal fun shouldHideWidgetTitle(
     widthDp: Number,

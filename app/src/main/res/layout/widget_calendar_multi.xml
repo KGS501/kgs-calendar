@@ -122,6 +122,7 @@
 
                 <ListView
                     android:id="@+id/widget_list"
+                    android:paddingBottom="@dimen/widget_list_fade_height"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:cacheColorHint="@android:color/transparent"
@@ -134,7 +135,7 @@
                     android:listSelector="@android:color/transparent"
                     android:overScrollMode="never"
                     android:paddingStart="20dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="@dimen/widget_list_fade_height"
                     android:scrollbars="none" />
             </FrameLayout>
 
@@ -152,7 +153,7 @@
             <TextView
                 android:id="@+id/widget_multi_agenda_top_fade"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
+                android:layout_height="@dimen/widget_list_fade_height"
                 android:layout_gravity="top"
                 android:background="@drawable/widget_top_fade"
                 android:clickable="false"
@@ -164,7 +165,7 @@
     <TextView
         android:id="@+id/widget_bottom_fade"
         android:layout_width="match_parent"
-        android:layout_height="14dp"
+        android:layout_height="@dimen/widget_list_fade_height"
         android:layout_gravity="bottom"
         android:background="@drawable/widget_bottom_fade"
         android:clickable="false"

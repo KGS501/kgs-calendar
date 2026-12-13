@@ -4,7 +4,8 @@
     android:layout_height="wrap_content"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:gravity="center_vertical"
+    android:gravity="center"
+    android:weightSum="1.018"
     android:orientation="horizontal">
 
     <include layout="@layout/widget_native_date" />

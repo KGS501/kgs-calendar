@@ -462,7 +462,9 @@ fun TaskInbox(
                     modifier = Modifier.padding(start = 22.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 )
             }
-            Column(Modifier.animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))) {
+            // The entries animate their own heights without clipping. animateContentSize here
+            // also clips the first and last priority halos when the section is at rest.
+            Column {
             inboxHierarchy.entries.forEach { entry ->
                 val task = entry.task
                 AnimatedTaskHierarchyEntry(entry) {

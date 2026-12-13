@@ -391,11 +391,19 @@ class WidgetKindRenderingTest {
                     if (scale == 1f && width == 360) {
                         val density = host.resources.displayMetrics.density
                         val meta = view.findViewById<TextView>(R.id.widget_native_meta)
+                        val padding = view.paddingTop + view.paddingBottom
+                        // Keep the compact card budget separate from the space for the animated halo.
+                        val body = view.height - padding
                         assertTrue(
-                            "Row ${view.height}px at density $density, title ${title.height}px, meta ${meta.height}px",
-                            view.height / density <= 46f,
+                            "Body ${body}px at density $density, title ${title.height}px, meta ${meta.height}px",
+                            body / density <= 42f,
                         )
-                        assertTrue(view.paddingTop + view.paddingBottom <= 4f * density + 1f)
+                        val maxPaddingDp = when (priority) {
+                            1 -> 16f
+                            2 -> 12f
+                            else -> 4f
+                        }
+                        assertTrue(padding <= maxPaddingDp * density + 1f)
                     }
                     assertTrue(view.findViewById<View>(R.id.widget_native_status) is android.widget.CheckBox)
                 }

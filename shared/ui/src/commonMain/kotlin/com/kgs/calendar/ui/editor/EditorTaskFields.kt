@@ -314,12 +314,18 @@ fun TaskParentPickerDialog(
                             )
                         }
                     } else {
+                        // Both the scroll fade and animateContentSize clip to the picker bounds.
+                        // Leave the pulse and shake room inside those layers.
+                        val motion = PriorityAnimationsEnabled && hierarchy.entries.any {
+                            it.visible && taskPriorityLayerZ(it.task, animationsEnabled = true) > 0f
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 430.dp)
                                 .fadingScroll(rememberScrollState())
                                 .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
+                                .then(if (motion) Modifier.padding(horizontal = 14.dp, vertical = 6.dp) else Modifier)
                                 .graphicsLayer { clip = false },
                         ) {
                             hierarchy.entries.forEach { entry ->

@@ -41,6 +41,7 @@ import com.kgs.calendar.widget.model.hasDayPriorityMotion
 import com.kgs.calendar.widget.model.widgetRequestCode
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
+import kotlin.math.roundToInt
 
 @RequiresApi(Build.VERSION_CODES.S)
 internal fun WidgetDayGridRow.toRemoteViews(
@@ -130,9 +131,21 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_LEFT, target.leftDp, dip)
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_TOP, top, dip)
         card.setViewLayoutHeight(R.id.widget_native_row, height, dip)
-        card.setViewLayoutHeight(R.id.widget_native_content, height, dip)
-        // The labels and checkmark stay centred as a group in tall appointments.
-        card.setViewPadding(R.id.widget_native_labels, 0, context.dpToPx(4), 0, context.dpToPx(4))
+        val motion = WidgetPriorityMotion.forLayout(layout)
+        val heightPx = context.dpToPx(height).roundToInt()
+        val gutters = motion?.dayGutters(heightPx, context.resources.displayMetrics.density)
+        val above = gutters?.first ?: 0
+        val below = gutters?.second ?: 0
+        val side = if (motion != null) 2 else 0 // pixels for the highest-priority shake
+        card.setViewPadding(R.id.widget_native_row, side, above, side, below)
+        val body = (heightPx - above - below).coerceAtLeast(1)
+        card.setViewLayoutHeight(R.id.widget_native_content, body.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+        // In a half-hour block reclaim the checkbox drawable's transparent 4 dp top inset
+        // and centre the title alongside the circle, without shortening the tap target.
+        val compact = body < context.dpToPx(20)
+        val labelPadding = context.dpToPx(if (compact) 1 else 4)
+        card.setViewLayoutMargin(R.id.widget_native_status, RemoteViews.MARGIN_TOP, if (compact) -4f else 0f, dip)
+        card.setViewPadding(R.id.widget_native_labels, 0, labelPadding, 0, labelPadding)
         card.setViewPadding(R.id.widget_native_content, context.dpToPx(6), 0, context.dpToPx(4), 0)
         card.setViewLayoutWidth(R.id.widget_native_status, 25f, dip)
         card.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -141,9 +154,9 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
         val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
         if (inList) {
-            card.setOnClickFillInIntent(R.id.widget_native_card, item.openFillInIntent(day))
+            card.setOnClickFillInIntent(R.id.widget_native_row, item.openFillInIntent(day))
         } else {
-            card.setOnClickPendingIntent(R.id.widget_native_card, item.openBroadcastPendingIntent(context, appWidgetId, day))
+            card.setOnClickPendingIntent(R.id.widget_native_row, item.openBroadcastPendingIntent(context, appWidgetId, day))
         }
         if (item.isTask && !item.taskResourceHref.isNullOrBlank()) {
             val response = if (inList) RemoteViews.RemoteResponse.fromFillInIntent(item.toggleFillInIntent())

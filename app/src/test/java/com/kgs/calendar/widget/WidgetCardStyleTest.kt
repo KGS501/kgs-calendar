@@ -4,14 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.Transformation
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.ViewFlipper
 import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.R
 import com.kgs.calendar.data.settings.AppColorMode
@@ -20,6 +23,7 @@ import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.WidgetDayTimedLayout
 import com.kgs.calendar.widget.model.WidgetListRow
+import com.kgs.calendar.widget.render.bindAllDay
 import com.kgs.calendar.widget.render.toRemoteViews
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
@@ -92,6 +96,82 @@ class WidgetCardStyleTest {
                     View.MeasureSpec.makeMeasureSpec(context.dpToPx(92), View.MeasureSpec.EXACTLY))
                 view.layout(0, 0, view.measuredWidth, view.measuredHeight)
                 assertAligned(view, 11f, 9.5f)
+            }
+        }
+    }
+
+    @Test
+    fun priorityPeaksFitTheRowAtEveryWidthAndCadence() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            for (priority in 1..8) for (identity in 0L..1L) {
+                val row = task.copy(
+                    stableId = identity, priority = priority, priorityMotionEnabled = true,
+                    title = if (identity == 0L) task.title else "A long task title that wraps ".repeat(3),
+                )
+                // The same adapter may be measured in both orientations without a provider update.
+                val views = row.toRemoteViews(context, context.packageName, palette, kind, 42)
+                val root = views.apply(context, FrameLayout(context)) as ViewGroup
+                for (width in listOf(160, 360, 540, 920)) {
+                    root.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
+                    root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                    assertPeakFits(root, "$kind, P$priority, $identity, ${width}dp")
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = [31, 34], qualifiers = "xhdpi")
+    fun dayPriorityPeaksFitShortTallAndAllDayLanes() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Dark)
+        for (priority in listOf(1, 2, 5)) for (width in listOf(96, 360, 540)) {
+            val item = WidgetDayItem(task.title, task.meta, task.color, false, true, "task", priority = priority)
+            for (duration in listOf(0, 30, 60, 180)) {
+                val views = if (duration == 0) {
+                    android.widget.RemoteViews(context.packageName, R.layout.widget_day_calendar).also {
+                        it.setViewVisibility(R.id.widget_day_all_day_section, View.VISIBLE)
+                        WidgetDayGridRow(day, null, allDayItems = listOf(item))
+                            .bindAllDay(it, context, context.packageName, palette, width.toFloat(), 42)
+                    }
+                } else {
+                    WidgetDayGridRow(day, 9, hourCount = 3,
+                        timedItems = listOf(WidgetDayTimedLayout(item, 540, 540 + duration, 0, 1)))
+                        .toRemoteViews(context, context.packageName, palette, width.toFloat())
+                }
+                val root = views.apply(context, FrameLayout(context)) as ViewGroup
+                root.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(context.dpToPx(240), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                val row = root.findViewById<ViewGroup>(R.id.widget_native_row)
+                assertPeakFits(row, "Day, P$priority, ${duration}min, ${width}dp")
+                assertAligned(row, 11f, 9.5f)
+            }
+        }
+    }
+
+    private fun assertPeakFits(row: ViewGroup, label: String) {
+        for (id in listOf(R.id.widget_native_glow, R.id.widget_native_card)) {
+            val child = requireNotNull(row.findViewById<View>(id)) { label }
+            val flipper = child.parent as ViewFlipper
+            val animation = flipper.inAnimation
+            val origin = Rect(0, 0, child.width, child.height)
+            row.offsetDescendantRectToMyCoords(child, origin)
+            assertTrue(label, child.width > 0 && child.height > 0)
+            for (step in 0..4) {
+                val time = flipper.flipInterval * step / 8L
+                animation.reset()
+                animation.initialize(child.width, child.height, flipper.width, flipper.height)
+                animation.startTime = 0L
+                val frame = Transformation()
+                animation.getTransformation(time, frame)
+                val bounds = RectF(0f, 0f, child.width.toFloat(), child.height.toFloat())
+                frame.matrix.mapRect(bounds)
+                bounds.offset(origin.left.toFloat(), origin.top.toFloat())
+                if (step == 4) assertTrue("$label did not pulse", bounds.height() > child.height)
+                assertTrue("$label ${context.resources.getResourceEntryName(id)} at $time ms: $bounds in ${row.width}x${row.height}",
+                    bounds.left >= -0.5f && bounds.right <= row.width + 0.5f &&
+                        bounds.top >= -0.5f && bounds.bottom <= row.height + 0.5f)
             }
         }
     }
