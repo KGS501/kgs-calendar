@@ -179,52 +179,58 @@ fun DayTimedColumn(
             )
         }
         timedItems.forEach { layout ->
-            when (val item = layout.item) {
-                is TimedCalendarItem.EventItem -> TimedEventBlock(
-                    event = item.event,
-                    placement = layout.placement,
-                    lane = layout.lane,
-                    laneCount = layout.laneCount,
-                    day = day,
-                    hourHeightDp = hourHeightDp,
-                    color = item.event.displayColor(),
-                    dayWidthPx = dayWidthPx,
-                    onMove = { targetDate, start, end ->
-                        onEventMoved(item.event.resourceHref, item.event.occurrenceStartForEdit(), targetDate, start, end)
-                    },
-                    onMoveAllDay = { targetDate ->
-                        onEventMovedAllDay(item.event.resourceHref, item.event.occurrenceStartForEdit(), targetDate)
-                    },
-                    onClick = { onDetail(DetailSheet.Event(item.event)) },
-                )
-                is TimedCalendarItem.TaskItem -> TimedTaskBlock(
-                    task = item.task,
-                    placement = layout.placement,
-                    lane = layout.lane,
-                    laneCount = layout.laneCount,
-                    day = day,
-                    hourHeightDp = hourHeightDp,
-                    color = item.task.displayColor(taskColorMode),
-                    dayWidthPx = dayWidthPx,
-                    onTaskStatusChanged = onTaskStatusChanged,
-                    onMove = { targetDate, start, end ->
-                        onTaskMoved(
-                            item.task.resourceHref,
-                            item.task.startAtMillis ?: item.task.dueAtMillis ?: nowMillis(),
-                            targetDate,
-                            start,
-                            end,
-                        )
-                    },
-                    onMoveAllDay = { targetDate ->
-                        onTaskMovedAllDay(
-                            item.task.resourceHref,
-                            item.task.startAtMillis ?: item.task.dueAtMillis ?: nowMillis(),
-                            targetDate,
-                        )
-                    },
-                    onClick = { onDetail(DetailSheet.Task(item.task)) },
-                )
+            val identity = when (val item = layout.item) {
+                is TimedCalendarItem.EventItem -> item.event.resourceHref to item.event.startsAtMillis
+                is TimedCalendarItem.TaskItem -> item.task.resourceHref to (item.task.startAtMillis ?: item.task.dueAtMillis)
+            }
+            androidx.compose.runtime.key(identity) {
+                when (val item = layout.item) {
+                    is TimedCalendarItem.EventItem -> TimedEventBlock(
+                        event = item.event,
+                        placement = layout.placement,
+                        lane = layout.lane,
+                        laneCount = layout.laneCount,
+                        day = day,
+                        hourHeightDp = hourHeightDp,
+                        color = item.event.displayColor(),
+                        dayWidthPx = dayWidthPx,
+                        onMove = { targetDate, start, end ->
+                            onEventMoved(item.event.resourceHref, item.event.occurrenceStartForEdit(), targetDate, start, end)
+                        },
+                        onMoveAllDay = { targetDate ->
+                            onEventMovedAllDay(item.event.resourceHref, item.event.occurrenceStartForEdit(), targetDate)
+                        },
+                        onClick = { onDetail(DetailSheet.Event(item.event)) },
+                    )
+                    is TimedCalendarItem.TaskItem -> TimedTaskBlock(
+                        task = item.task,
+                        placement = layout.placement,
+                        lane = layout.lane,
+                        laneCount = layout.laneCount,
+                        day = day,
+                        hourHeightDp = hourHeightDp,
+                        color = item.task.displayColor(taskColorMode),
+                        dayWidthPx = dayWidthPx,
+                        onTaskStatusChanged = onTaskStatusChanged,
+                        onMove = { targetDate, start, end ->
+                            onTaskMoved(
+                                item.task.resourceHref,
+                                item.task.startAtMillis ?: item.task.dueAtMillis ?: nowMillis(),
+                                targetDate,
+                                start,
+                                end,
+                            )
+                        },
+                        onMoveAllDay = { targetDate ->
+                            onTaskMovedAllDay(
+                                item.task.resourceHref,
+                                item.task.startAtMillis ?: item.task.dueAtMillis ?: nowMillis(),
+                                targetDate,
+                            )
+                        },
+                        onClick = { onDetail(DetailSheet.Task(item.task)) },
+                    )
+                }
             }
         }
         draftEvent?.takeIf { !it.allDay }?.let { draft ->
@@ -551,11 +557,10 @@ private fun TimedEventBlock(
             .fillMaxWidth()
             .height(placement.heightDp.dp),
     ) {
-        if (lane > 0) Spacer(Modifier.weight(lane.toFloat()))
         val shape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
-                .weight(1f)
+                .animatedLane(lane, laneCount)
                 .fillMaxHeight()
                 // Option B: morph this card out of / into its month-cell pill (matched by uid).
                 .morphBounds(
@@ -570,8 +575,8 @@ private fun TimedEventBlock(
                 .background(background, shape)
                 .onGloballyPositioned { cardCoordinates = it }
                 .testTag("timeline-timed-event-${event.resourceHref}")
-                .then(if (movable) dragModifier else Modifier)
-                .itemContextMenu(event),
+                .itemContextMenu(event)
+                .then(if (movable) dragModifier else Modifier),
         ) {
             Box(
                 Modifier
@@ -683,7 +688,6 @@ private fun TimedEventBlock(
                 modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp),
             )
         }
-        if (laneCount - lane - 1 > 0) Spacer(Modifier.weight((laneCount - lane - 1).toFloat()))
     }
 }
 
@@ -875,11 +879,10 @@ private fun TimedTaskBlock(
             .height(placement.heightDp.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        if (lane > 0) Spacer(Modifier.weight(lane.toFloat()))
         val shape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
-                .weight(1f)
+                .animatedLane(lane, laneCount)
                 .fillMaxHeight()
                 // Option B: morph this task card out of / into its month-cell pill (matched by uid).
                 .morphBounds(
@@ -895,8 +898,8 @@ private fun TimedTaskBlock(
                 .background(background, shape)
                 .onGloballyPositioned { cardCoordinates = it }
                 .testTag("timeline-timed-task-${task.resourceHref}")
-                .then(if (movable) dragModifier else Modifier)
-                .itemContextMenu(task),
+                .itemContextMenu(task)
+                .then(if (movable) dragModifier else Modifier),
         ) {
             TaskCardCompletionBurst(burstKey, color = textColor, modifier = Modifier.matchParentSize())
             Box(
@@ -920,6 +923,8 @@ private fun TimedTaskBlock(
                     modifier = Modifier.offset(y = checkboxTopOffset),
                 )
                 Spacer(Modifier.width(3.dp))
+                val secondLine = placement.heightDp >= 35f
+                if (!secondLine) PriorityLabel(task, textColor, Modifier.padding(top = compactVerticalPadding))
                 if (showTitle) {
                     Column(
                         modifier = Modifier
@@ -938,8 +943,9 @@ private fun TimedTaskBlock(
                             textScale = compactTitleScale,
                             textDecoration = textDecoration,
                         )
-                        if (showLocation) {
-                            FadingTimedText(
+                        if (secondLine) Row(verticalAlignment = Alignment.CenterVertically) {
+                            PriorityLabel(task, textColor)
+                            if (showLocation) FadingTimedText(
                                 text = displayLocation,
                                 color = textColor.copy(alpha = 0.86f),
                                 fontSize = 11.sp,
@@ -956,7 +962,6 @@ private fun TimedTaskBlock(
                 modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp),
             )
         }
-        if (laneCount - lane - 1 > 0) Spacer(Modifier.weight((laneCount - lane - 1).toFloat()))
     }
 }
 
@@ -969,34 +974,53 @@ fun Modifier.taskPriorityMotion(
     if (!PriorityAnimationsEnabled) return this
     val intensity = taskPriorityIntensity(priority)
     if (intensity <= 0f) return this
-    val transition = rememberInfiniteTransition(label = "taskPriorityMotion")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = (1050 - (intensity * 420f)).roundToInt().coerceAtLeast(520),
-                easing = MotionStandard,
+    val duration = (1050 - (intensity * 420f)).roundToInt().coerceAtLeast(520)
+    val pulseState: androidx.compose.runtime.State<Float>
+    val shakePhase: androidx.compose.runtime.State<Float>?
+    val clock = LocalPriorityClock.current
+    if (clock != null) {
+        if (!androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) return this
+        DisposableEffect(clock) {
+            clock.subscribe()
+            onDispose { clock.unsubscribe() }
+        }
+        pulseState = remember(clock, duration) {
+            androidx.compose.runtime.derivedStateOf {
+                val phase = (clock.millis.longValue % (duration * 2)) / duration.toFloat()
+                MotionStandard.transform(if (phase > 1f) 2f - phase else phase)
+            }
+        }
+        shakePhase = if (priority == 1) remember(clock) {
+            androidx.compose.runtime.derivedStateOf { (clock.millis.longValue % 260) / 260f }
+        } else null
+    } else {
+        val transition = rememberInfiniteTransition(label = "taskPriorityMotion")
+        pulseState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = duration, easing = MotionStandard),
+                repeatMode = RepeatMode.Reverse,
             ),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "taskPriorityPulseValue",
-    )
-    val shakePhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(260, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "taskPriorityShakePhase",
-    )
-    val highestPriorityShake = if (priority == 1) cos(shakePhase * PI * 6.0).toFloat() * 1.6f else 0f
-    val bounce = ((pulse - 0.5f) * -2f * intensity)
-    val scale = 1f + intensity * 0.018f * pulse
+            label = "taskPriorityPulseValue",
+        )
+        shakePhase = if (priority == 1) transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(260, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "taskPriorityShakePhase",
+        ) else null
+    }
+    val pulse by pulseState
     return this
         .graphicsLayer {
-            translationX = highestPriorityShake
+            // Pulse and shake only change the layer, never recompose the card.
+            val bounce = ((pulse - 0.5f) * -2f * intensity)
+            val scale = 1f + intensity * 0.018f * pulse
+            translationX = if (shakePhase != null) cos(shakePhase.value * PI * 6.0).toFloat() * 1.6f else 0f
             translationY = bounce
             scaleX = if (expandHorizontally) scale else 1f
             scaleY = scale
@@ -1011,4 +1035,18 @@ fun Modifier.taskPriorityMotion(
                 cornerRadius = CornerRadius(8.dp.toPx() + spread / 3f, 8.dp.toPx() + spread / 3f),
             )
         }
+}
+
+/** Keep each occurrence alive across visibility changes and reflow it into its new lane. */
+@Composable
+private fun Modifier.animatedLane(lane: Int, count: Int): Modifier {
+    val left = animateFloatAsState(lane.toFloat() / count, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
+    val right = animateFloatAsState((lane + 1f) / count, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
+    return layout { measurable, constraints ->
+        val width = constraints.maxWidth
+        val x = (width * left.value).roundToInt()
+        val w = ((width * right.value).roundToInt() - x).coerceAtLeast(1)
+        val card = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+        layout(width, card.height) { card.placeRelative(x, 0) }
+    }
 }

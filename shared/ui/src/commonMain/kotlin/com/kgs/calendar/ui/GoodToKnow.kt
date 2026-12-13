@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ internal fun GoodToKnowSettings() {
     Tip(Res.string.tip_move_title, Res.string.tip_move_body) { MoveIllustration() }
     Tip(Res.string.tip_status_title, Res.string.tip_status_body) { StatusIllustration() }
     Tip(Res.string.tip_day_title, Res.string.tip_day_body) { DayToggleIllustration() }
+    if (desktop) Tip(Res.string.tip_select_title, Res.string.tip_select_body) { SelectionIllustration() }
     if (desktop) Tip(Res.string.tip_sheet_title, Res.string.tip_sheet_body) { SheetIllustration() }
     if (desktop) Tip(Res.string.tip_seam_title, Res.string.tip_seam_body) { SeamIllustration() }
     if (desktop) Tip(Res.string.tip_keys_title, Res.string.tip_keys_body) { KeysIllustration() }
@@ -351,6 +353,24 @@ private fun DayToggleIllustration() {
 
 /** A sheet's handle moves it up and down, and sideways where the screen is wide. */
 @Composable
+private fun SelectionIllustration() {
+    val t = loopProgress(3200)
+    val ink = WarmInk
+    Canvas(Modifier.fillMaxSize()) {
+        val width = size.width * 0.62f
+        val h = size.height * 0.29f
+        val left = (size.width - width) / 2
+        repeat(2) { index ->
+            val y = size.height * (0.15f + index * 0.39f)
+            card(left, y, width, h, if (index == 0) TipCardColor else TipCardColorAlt)
+            val alpha = phase(t, 0.15f + index * 0.4f, 0.2f + index * 0.4f) - phase(t, 0.88f, 1f)
+            drawRoundRect(ink.copy(alpha = alpha), Offset(left, y), Size(width, h), CornerRadius(7.dp.toPx()), Stroke(3.dp.toPx()))
+        }
+        pointer(Offset(size.width * 0.71f, size.height * (0.29f + 0.39f * phase(t, 0.25f, 0.52f))), 1f, 0.5f, ink)
+    }
+}
+
+@Composable
 private fun SheetIllustration() {
     val t = loopProgress(4200)
     val ink = WarmInk
@@ -376,10 +396,10 @@ private fun SheetIllustration() {
         drawRoundRect(
             Color.Black.copy(alpha = 0.10f),
             topLeft = Offset(left - 2.dp.toPx(), top - 3.dp.toPx()),
-            size = Size(sheetWidth + 4.dp.toPx(), size.height),
+            size = Size(sheetWidth + 4.dp.toPx(), size.height * 0.53f + 6.dp.toPx()),
             cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
         )
-        drawRoundRect(surface, topLeft = Offset(left, top), size = Size(sheetWidth, size.height), cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()))
+        drawRoundRect(surface, topLeft = Offset(left, top), size = Size(sheetWidth, size.height * 0.53f), cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()))
         val handle = Offset(left + sheetWidth / 2f, top + 9.dp.toPx())
         drawLine(grid, handle - Offset(16.dp.toPx(), 0f), handle + Offset(16.dp.toPx(), 0f), 4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         for (r in 0 until 3) {

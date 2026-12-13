@@ -50,7 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
@@ -1291,6 +1291,12 @@ fun SettingsPage(
                         },
                         onSelected = onTaskColorModeSelected,
                     )
+                    val controls = LocalViewControls.current
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.priority_labels),
+                        checked = LocalViewOptions.current.priorityLabels,
+                        onCheckedChange = { controls?.settings?.setPriorityLabels(it) },
+                    )
                     SettingsSwitchRow(
                         title = stringResource(Res.string.priority_animations),
                         subtitle = explanation(Res.string.priority_animations_help),
@@ -1307,6 +1313,19 @@ fun SettingsPage(
             }
             SettingsDestination.General -> {
                 SettingsGroup {
+                    val controls = LocalViewControls.current
+                    SettingsRow(
+                        title = stringResource(Res.string.focus_mode),
+                        subtitle = stringResource(Res.string.focus_choose),
+                        onClick = { controls?.configure(false) },
+                    )
+                    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current != com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.hide_create),
+                            checked = LocalViewOptions.current.hideCreateOutsideAgenda,
+                            onCheckedChange = { controls?.settings?.setHideCreate(it) },
+                        )
+                    }
                     SettingsDropdownRow(
                         title = stringResource(Res.string.app_language),
                         options = listOf(AppLanguageMode.System, AppLanguageMode.English, AppLanguageMode.German),
@@ -1519,7 +1538,7 @@ fun SettingsPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { scrollHost.viewport = it.boundsInWindow() }
-                    .verticalScroll(scrollState)
+                    .fadingScroll(scrollState)
                     .padding(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
@@ -1989,7 +2008,7 @@ fun ProblemsPage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .fadingScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -2417,7 +2436,7 @@ fun CollectionSettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(scrollState),
+                .fadingScroll(scrollState),
         ) {
           Column(
             modifier = Modifier

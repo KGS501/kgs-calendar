@@ -175,7 +175,7 @@ fun CalendarAppScaffold(
                             onDraftInteraction = shell::onDraftInteraction,
                             onDraftTap = shell::requestCreationExpand,
                             // In the tabletop and book postures the editor is a panel beside the calendar, not a low sheet over it.
-                            timelineBottomInset = if (shell.editorWireframeMode && foldPosture == FoldPosture.Normal) {
+                            timelineBottomInset = if (!desktop && shell.editorWireframeMode && foldPosture == FoldPosture.Normal) {
                                 EditorTinyVisibleHeight
                             } else {
                                 0.dp
@@ -225,7 +225,8 @@ fun CalendarAppScaffold(
             }
             // The desktop creates from its toolbar instead of a floating button.
             AnimatedVisibility(
-                visible = shell.creationSheet == null && !desktop,
+                visible = shell.creationSheet == null && !desktop &&
+                    (!LocalViewOptions.current.hideCreateOutsideAgenda || state.selectedView == CalendarViewMode.Agenda),
                 enter = fadeIn(animationSpec = tween(MotionShort, easing = MotionStandard)) +
                     scaleIn(initialScale = 0.92f, animationSpec = tween(MotionMedium, easing = MotionEmphasized)),
                 exit = fadeOut(animationSpec = tween(MotionShort, easing = MotionStandardAccelerate)) +

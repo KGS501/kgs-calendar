@@ -19,6 +19,7 @@ import com.kgs.calendar.domain.model.CalendarViewMode
 val DefaultDesktopShortcuts: Map<ShortcutAction, KeyBinding> = mapOf(
     ShortcutAction.NewEvent to KeyBinding(Key.N.keyCode, ctrl = true),
     ShortcutAction.NewTask to KeyBinding(Key.N.keyCode, ctrl = true, shift = true),
+    ShortcutAction.Focus to KeyBinding(Key.F.keyCode, ctrl = true, shift = true),
     ShortcutAction.Search to KeyBinding(Key.F.keyCode, ctrl = true),
     ShortcutAction.Today to KeyBinding(Key.T.keyCode),
     ShortcutAction.Previous to KeyBinding(Key.PageUp.keyCode),
@@ -108,6 +109,7 @@ class DesktopShortcuts(val bindings: ShortcutBindings) {
     private fun actionOf(action: ShortcutAction, actions: CalendarShortcuts): () -> Unit = when (action) {
         ShortcutAction.NewEvent -> actions.newEvent
         ShortcutAction.NewTask -> actions.newTask
+        ShortcutAction.Focus -> actions.focus
         ShortcutAction.Search -> actions.search
         ShortcutAction.Today -> actions.today
         ShortcutAction.Previous -> { { actions.step(-1) } }

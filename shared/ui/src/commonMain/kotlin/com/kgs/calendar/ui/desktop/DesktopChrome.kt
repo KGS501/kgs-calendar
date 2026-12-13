@@ -160,7 +160,7 @@ internal fun DesktopToolbar(
         val wide = maxWidth >= 1000.dp
         val segmentWidth = if (maxWidth >= 1150.dp) 66.dp else 60.dp
         // Beside a pinned task pane or in a small window the views become a drop-down.
-        val compact = maxWidth < 760.dp
+        val compact = maxWidth < 810.dp
         DesktopToolbarLayout(
             modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
             navigation = {
@@ -189,6 +189,7 @@ internal fun DesktopToolbar(
             },
             actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.kgs.calendar.ui.FocusButton()
                     val weekLabel = stringResource(if (state.weekViewEnabled) Res.string.week else Res.string.desktop_days, state.multiDayCount)
                     if (compact) {
                         CompactViewSwitcher(selected = state.desktopView(yearViewOpen), weekLabel = weekLabel, onSelected = onViewSelected)

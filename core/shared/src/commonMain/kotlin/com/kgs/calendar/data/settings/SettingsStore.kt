@@ -31,7 +31,46 @@ import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
+data class ViewOptions(
+    val focusCalendars: Set<String> = emptySet(),
+    val focused: Boolean = false,
+    val priorityLabels: Boolean = false,
+    val hideCreateOutsideAgenda: Boolean = false,
+    val sidebarOrder: List<String> = emptyList(),
+)
+
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
+
+    private val focus = stringSetPreferencesKey("focus_calendars")
+    private val focusing = booleanPreferencesKey("focus_active")
+    private val labels = booleanPreferencesKey("task_priority_labels")
+    private val hideCreate = booleanPreferencesKey("hide_create_outside_agenda")
+    private val sidebar = stringPreferencesKey("sidebar_order")
+
+    val viewOptions = dataStore.data.map { prefs ->
+        ViewOptions(
+            focusCalendars = prefs[focus].orEmpty(),
+            focused = prefs[focusing] == true && !prefs[focus].isNullOrEmpty(),
+            priorityLabels = prefs[labels] == true,
+            hideCreateOutsideAgenda = prefs[hideCreate] == true,
+            sidebarOrder = prefs[sidebar]?.lines().orEmpty(),
+        )
+    }.distinctUntilChanged()
+
+    suspend fun configureFocus(hrefs: Set<String>, activate: Boolean) {
+        dataStore.edit {
+            it[focus] = hrefs
+            it[focusing] = activate && hrefs.isNotEmpty()
+        }
+    }
+
+    suspend fun toggleFocus() {
+        dataStore.edit { it[focusing] = it[focusing] != true && !it[focus].isNullOrEmpty() }
+    }
+
+    suspend fun setPriorityLabels(enabled: Boolean) { dataStore.edit { it[labels] = enabled } }
+    suspend fun setHideCreate(enabled: Boolean) { dataStore.edit { it[hideCreate] = enabled } }
+    suspend fun setSidebarOrder(keys: List<String>) { dataStore.edit { it[sidebar] = keys.joinToString("\n") } }
 
     /** One committed preference version for the entire widget pass, including its observers. */
     val widgetPreferences: Flow<WidgetPreferences> = dataStore.data.map { prefs ->

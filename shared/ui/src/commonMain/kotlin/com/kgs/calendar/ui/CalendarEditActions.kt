@@ -222,6 +222,31 @@ class CalendarEditActions constructor(
         }
     }
 
+    /** One sync and reminder pass for the batch. Keep failed items selected for retry. */
+    internal fun applySelection(items: List<DetailSheet>, copyTo: String?, finished: (Set<String>) -> Unit) {
+        var failure: Exception? = null
+        runEdit(rescheduleReminders = true, afterLocalSave = {
+            failure?.let { message.value = it.message ?: "Could not save changes." }
+        }) {
+            val saved = mutableSetOf<String>()
+            for (item in items) {
+                val href = item.selectionKey
+                try {
+                    when (item) {
+                        is DetailSheet.Task -> if (copyTo == null) repository.deleteTask(href) else repository.copyTaskTo(href, copyTo)
+                        is DetailSheet.Event -> if (copyTo == null) repository.deleteEvent(href) else repository.copyEventTo(href, copyTo)
+                    }
+                    saved += href
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failure = error
+                }
+            }
+            finished(saved)
+        }
+    }
+
     fun deleteTask(uid: String) {
         if (uid == ChristmasSupport.Resource) return dismissSupportCard()
         runEdit(rescheduleReminders = true) {
@@ -262,12 +287,17 @@ class CalendarEditActions constructor(
         }
     }
 
-    private fun runEdit(rescheduleReminders: Boolean = false, block: suspend () -> Unit) {
+    private fun runEdit(
+        rescheduleReminders: Boolean = false,
+        afterLocalSave: () -> Unit = {},
+        block: suspend () -> Unit,
+    ) {
         val tracked = takeTrackedSave()
         scope.launch {
             val startedAt = nowMillis()
             val failure = commitLocally(tracked, block)
             if (failure == null) {
+                afterLocalSave()
                 // Saved on this device either way. Offline or in conflict, the change waits on its
                 // item, which shows it among the problems; a notice would only repeat that.
                 try {

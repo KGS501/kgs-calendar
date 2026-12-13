@@ -43,7 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Event
@@ -579,6 +579,7 @@ fun AllDayViewportOverlay(
                         }
                         .width(with(density) { (visibleRight - visibleLeft).toDp() })
                         .height(24.dp)
+                        .reportDraftBounds()
                         .zIndex(20f)
                         .padding(horizontal = 2.dp)
                         .clip(RoundedCornerShape(8.dp))
@@ -1084,6 +1085,7 @@ private fun AllDayViewportChip(
                         iconSize = 15.dp,
                     )
                     Spacer(Modifier.width(4.dp))
+                    PriorityLabel(item.task, textColor)
                 }
                 Text(
                     item.title,
@@ -1221,7 +1223,7 @@ private fun DayTasksSheet(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(sheetScrollState)
+            .fadingScroll(sheetScrollState)
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1398,7 +1400,7 @@ fun OverdueTasksBand(
                             .fillMaxSize()
                             .alpha(if (expanded) 1f else 0f)
                             .padding(bottom = OverduePanelFooterHeight)
-                            .verticalScroll(scrollState)
+                            .fadingScroll(scrollState)
                             .padding(
                                 horizontal = OverduePanelContentPadding,
                                 vertical = OverduePanelContentPadding,
@@ -1646,6 +1648,7 @@ private fun OverdueTaskChip(
                 iconSize = 15.dp,
             )
             Spacer(Modifier.width(4.dp))
+            PriorityLabel(task, textColor)
             FadingTimedText(
                 text = task.title,
                 color = textColor,
@@ -1839,6 +1842,7 @@ private fun AllDayTaskChip(
                 }
             }
             Spacer(Modifier.width(4.dp))
+            if (task != null) PriorityLabel(task, checkTint)
             Text(
                 text = title,
                 color = if (color.isDark()) Color.White else Color(0xFF1C1A18),

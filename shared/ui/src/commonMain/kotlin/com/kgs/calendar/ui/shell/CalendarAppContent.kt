@@ -4,6 +4,7 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,14 +57,22 @@ fun CalendarAppContent(
 ) {
     // Cards anywhere below open their right-click menu here (see itemContextMenu). Only the desktop has
     // one: on a touch screen it would only add a position callback and a pointer handler to every card.
+    val options by viewModel.viewOptions.collectAsState()
+    val controls = remember(viewModel) { ViewControls(viewModel.settings) }
     val itemMenu = remember { ItemContextMenuState() }
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
+    val scope = rememberCoroutineScope()
+    val priorityClock = remember(desktop) { if (desktop) DesktopPriorityClock(scope) else null }
     val readOnlyHrefs = remember(state.collections) { state.collections.readOnlyHrefs() }
     CompositionLocalProvider(
+        LocalPriorityClock provides priorityClock,
+        LocalViewOptions provides options,
+        LocalViewControls provides controls,
         LocalItemContextMenu provides itemMenu.takeIf { desktop },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
     ) {
         CalendarAppBody(viewModel, state, today, itemMenu)
+        FocusPicker(state, controls, options)
     }
 }
 
@@ -88,6 +97,7 @@ private fun CalendarAppBody(
     val searchScope = rememberCoroutineScope()
     var foregroundRecenterRequest by rememberSaveable { mutableStateOf(0) }
     val deleteFadeResourceHrefs = remember { mutableStateMapOf<String, Unit>() }
+    val fadingState = rememberVisibilityExit(state)
     val pendingDeleteHrefs = remember(state.pendingMutationItems) {
         state.pendingMutationItems
             .filter { it.action == MutationAction.Delete }
@@ -105,49 +115,49 @@ private fun CalendarAppBody(
     }
     val retainedDeleteHrefs = deleteFadeResourceHrefs.keys.toSet() + pendingDeleteHrefs
     val smoothEvents = rememberSmoothRemoval(
-        state.events,
+        fadingState.state.events,
         EventEntity::smoothRemovalKey,
         EventEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothSearchEvents = rememberSmoothRemoval(
-        state.searchResults,
+        fadingState.state.searchResults,
         { "${it.resourceHref}:${it.occurrenceStartForEdit()}" },
         EventEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothDatedTasks = rememberSmoothRemoval(
-        state.datedTasks,
+        fadingState.state.datedTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothInboxTasks = rememberSmoothRemoval(
-        state.inboxTasks,
+        fadingState.state.inboxTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothScheduledOpenTasks = rememberSmoothRemoval(
-        state.scheduledOpenTasks,
+        fadingState.state.scheduledOpenTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothMissedTaskOccurrences = rememberSmoothRemoval(
-        state.missedTaskOccurrences,
+        fadingState.state.missedTaskOccurrences,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothCompletedTasks = rememberSmoothRemoval(
-        state.completedTasks,
+        fadingState.state.completedTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothSearchTasks = rememberSmoothRemoval(
-        state.searchTaskResults,
+        fadingState.state.searchTaskResults,
         { "${it.resourceHref}:${it.occurrenceStartForEdit()}" },
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
@@ -162,7 +172,7 @@ private fun CalendarAppBody(
         missedTaskOccurrences = smoothMissedTaskOccurrences.items,
         completedTasks = smoothCompletedTasks.items,
     )
-    val exitingResourceHrefs = smoothEvents.exitingResourceHrefs +
+    val exitingResourceHrefs = fadingState.hidden + smoothEvents.exitingResourceHrefs +
         smoothSearchEvents.exitingResourceHrefs +
         smoothDatedTasks.exitingResourceHrefs +
         smoothInboxTasks.exitingResourceHrefs +
@@ -291,11 +301,14 @@ private fun CalendarAppBody(
         viewModel.selectDate(date)
         shell.requestDate(date)
     }
+    val controls = LocalViewControls.current
+    val options = LocalViewOptions.current
     ProvideCalendarShortcuts(
         shortcuts = CalendarShortcuts(
             newEvent = { openEventCreation(state.defaultFabCreationDate()) },
             newTask = { openTaskCreation(state.defaultFabCreationDate(), scheduledForDay = true) },
             search = shell::openSearch,
+            focus = { controls?.toggle(options) },
             tasks = { if (paneLayout.tasksPanePinned) paneLayout.pinTasksPane(false) else shell.openTaskDrawer() },
             menu = shell::openMenuDrawer,
             settings = { shell.openSettings(SettingsDestination.Main) },
@@ -331,7 +344,7 @@ private fun CalendarAppBody(
             refresh = viewModel.sources::syncNow,
         ),
         // Only while nothing covers the calendar; a view switch (which back can undo) keeps them on.
-        enabled = !shell.anyOverlayOpen,
+        enabled = !shell.anyOverlayOpen && controls?.activateOnSave == null,
     )
 
     CompositionLocalProvider(
@@ -374,6 +387,9 @@ private fun CalendarAppBody(
         shell = shell,
         today = today,
     )
+    if (LocalItemContextMenu.current != null && shell.creationSheet == null && shell.detailSheet == null) {
+        SelectionBar(itemMenu.selection, state, viewModel.edits)
+    }
     ItemContextMenuHost(menu = itemMenu, viewModel = viewModel, state = state, shell = shell, today = today)
     SettingsOverlay(viewModel = viewModel, state = state, shell = shell, problemCount = problemItems.size)
     WelcomeOverlay(
@@ -393,12 +409,5 @@ private fun CalendarAppBody(
         showHiddenSaveNotice = { href, kind -> showHiddenSaveNotice(href, kind) },
     )
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
-    var startupDone by remember { mutableStateOf(false) }
-    if (desktop) {
-        IdleWarmUp(
-            active = startupDone,
-            views = com.kgs.calendar.ui.desktop.desktopWarmUpViews(viewModel, state, today),
-        )
-    }
-    StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop, onGone = { startupDone = true })
+    StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop)
 }

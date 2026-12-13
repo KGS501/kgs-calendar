@@ -77,6 +77,8 @@ internal data class ItemContextMenuRequest(val item: DetailSheet, val windowPosi
 
 @Stable
 internal class ItemContextMenuState {
+    val selection = CalendarSelection()
+    val anchors = PopupAnchors()
     var request by mutableStateOf<ItemContextMenuRequest?>(null)
 }
 
@@ -93,20 +95,19 @@ private class CoordinatesHolder {
     var coordinates: LayoutCoordinates? = null
 }
 
-// `Modifier.composed`, not a bare `composed`: inside this extension a bare one would already chain
-// onto `this`, and the `.then(this)` below would then add the card's modifiers a second time (two
-// drag detectors on every timeline card, fighting over each drag).
-private fun Modifier.itemContextMenu(item: () -> DetailSheet): Modifier = Modifier.composed {
+// Keep hit testing and the selection ring inside the card’s layout modifiers.
+private fun Modifier.itemContextMenu(item: () -> DetailSheet): Modifier = this.composed {
     val menu = LocalItemContextMenu.current ?: return@composed Modifier
     val currentItem by rememberUpdatedState(item)
     val holder = remember { CoordinatesHolder() }
     Modifier
         .onGloballyPositioned { holder.coordinates = it }
+        .selectionInput(menu.selection, menu.anchors, holder = { holder.coordinates }) { currentItem() }
         .onSecondaryClick { position ->
             val coordinates = holder.coordinates?.takeIf { it.isAttached } ?: return@onSecondaryClick
             menu.request = ItemContextMenuRequest(currentItem(), coordinates.localToWindow(position))
         }
-}.then(this)
+}
 
 /** The open item menu, and the copy and delete dialogs it leads to. */
 @Composable
@@ -280,14 +281,14 @@ private fun MenuIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tint
 }
 
 /** What the item's menu can do, as its details' "⋮" menu decides it. */
-private class ItemMenuActions(
+internal class ItemMenuActions(
     val copyTargets: List<com.kgs.calendar.data.local.entity.CollectionEntity>,
     val hiddenCollectionHrefs: Set<String>,
     val canDelete: Boolean,
     val trashRetentionDays: Int?,
 )
 
-private fun DetailSheet.menuActions(state: CalendarUiState): ItemMenuActions {
+internal fun DetailSheet.menuActions(state: CalendarUiState): ItemMenuActions {
     val href = when (this) {
         is DetailSheet.Event -> event.collectionHref
         is DetailSheet.Task -> task.collectionHref
@@ -296,7 +297,7 @@ private fun DetailSheet.menuActions(state: CalendarUiState): ItemMenuActions {
     val events = this is DetailSheet.Event
     return ItemMenuActions(
         copyTargets = state.collections.filter {
-            (if (events) it.supportsEvents else it.supportsTasks) && it.href != href && !it.isReadOnlyCollection()
+            it.isEnabled && (if (events) it.supportsEvents else it.supportsTasks) && it.href != href && !it.isReadOnlyCollection()
         },
         hiddenCollectionHrefs = if (events) state.collectionVisibility.hrefsHidingEvents else state.collectionVisibility.hrefsHidingTasks,
         canDelete = source?.isReadOnlyCollection() != true,

@@ -817,7 +817,7 @@ private fun CalendarToolbar(
                 .clickable(interactionSource = quietInteraction, indication = null, onClick = {})
                 .padding(start = 4.dp, top = statusTop, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
                 Icon(
@@ -829,6 +829,7 @@ private fun CalendarToolbar(
             }
             Row(
                 modifier = Modifier
+                    .weight(1f)
                     .testTag("calendar-toolbar-month")
                     .offset(x = monthOffset.x, y = monthOffset.y)
                     .clip(RoundedCornerShape(22.dp))
@@ -863,6 +864,8 @@ private fun CalendarToolbar(
                         color = WarmInk,
                         fontSize = 26.sp,
                         lineHeight = 30.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 AnimatedVisibility(
@@ -886,7 +889,6 @@ private fun CalendarToolbar(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
             IconButton(onClick = onSearch, modifier = Modifier.size(40.dp)) {
                 Icon(
                     Icons.Default.Search,
@@ -895,6 +897,7 @@ private fun CalendarToolbar(
                     modifier = Modifier.size(24.dp),
                 )
             }
+            FocusButton()
             IconButton(onClick = onToday, modifier = Modifier.size(40.dp)) {
                 TodayDateIcon(day = LocalCalendarTimeSnapshot.current.today.dayOfMonth, modifier = Modifier.size(24.dp))
             }

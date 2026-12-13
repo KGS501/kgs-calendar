@@ -2,6 +2,7 @@
 
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1019,7 +1020,7 @@ fun SearchResultsList(
     )
     LazyColumn(
         state = listState,
-        modifier = Modifier
+        modifier = Modifier.scrollEdges(listState)
             .testTag("search-results-list")
             .fillMaxSize(),
         contentPadding = PaddingValues(

@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
@@ -318,7 +318,7 @@ fun TaskParentPickerDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 430.dp)
-                                .verticalScroll(rememberScrollState())
+                                .fadingScroll(rememberScrollState())
                                 .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
                                 .graphicsLayer { clip = false },
                         ) {

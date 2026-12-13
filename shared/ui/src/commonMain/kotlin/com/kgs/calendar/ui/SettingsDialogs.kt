@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Check
@@ -118,7 +118,7 @@ fun CollectionSelectionDialog(
             DialogChoiceGroup(
                 modifier = Modifier
                     .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .fadingScroll(rememberScrollState()),
             ) {
                 DialogChoiceRow(label = appString(Res.string.automatic), selected = selectedHref == null, onClick = { onSelected(null) })
                 collections.forEach { collection ->
@@ -796,7 +796,7 @@ private fun rememberReorderAutoScrollState(rowHeight: Dp): ReorderAutoScrollStat
  * in front of the others, grows slightly and casts a shadow that fades in and out.
  */
 @Composable
-private fun Modifier.reorderLift(isDragging: Boolean, translation: () -> Float): Modifier {
+internal fun Modifier.reorderLift(isDragging: Boolean, translation: () -> Float): Modifier {
     val elevation by animateDpAsState(
         targetValue = if (isDragging) 12.dp else 0.dp,
         animationSpec = tween(MotionMedium, easing = MotionStandard),

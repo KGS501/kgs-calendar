@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -58,6 +58,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -113,6 +116,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 
@@ -130,40 +135,50 @@ fun CalendarDrawer(
 ) {
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    SharedDrawerSheet(visible = visible, onDismiss = onDismiss) {
+    var editing by remember(visible) { mutableStateOf(false) }
+    SharedDrawerSheet(visible = visible, onDismiss = onDismiss, expanded = editing) {
             // Settings (and problems, when there are any) stay pinned below the scrolling list.
             Column(Modifier.fillMaxSize().padding(bottom = navBottom + 8.dp)) {
                 val listScroll = rememberScrollState()
+                val host = remember(listScroll) { ReorderScrollHost(listScroll) }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(listScroll)
+                        .onGloballyPositioned { host.viewport = it.boundsInWindow() }
+                        .fadingScroll(listScroll)
                         .padding(top = statusTop + 22.dp, bottom = 12.dp),
                 ) {
-                    SharedDrawerHeader("KGS Calendar")
-                    DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
-                    DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
-                    DrawerViewItem(
-                        stringResource(CalendarViewMode.ThreeDay.labelRes(state.weekViewEnabled)),
-                        Icons.Default.ViewWeek,
-                        CalendarViewMode.ThreeDay,
-                        state.selectedView,
-                        onViewSelected,
-                    )
-                    DrawerViewItem(stringResource(Res.string.month), Icons.Default.CalendarMonth, CalendarViewMode.Month, state.selectedView, onViewSelected)
-                    DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onSync)
-                    HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
-                    CalendarSourceList(
-                        state = state,
-                        onCollectionVisibleInViews = onCollectionVisibleInViews,
-                        onCollectionSettings = onCollectionSettings,
-                        onGroupSettings = onGroupSettings,
-                    )
+                    if (!editing) {
+                        SharedDrawerHeader("KGS Calendar")
+                        DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
+                        DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
+                        DrawerViewItem(
+                            stringResource(CalendarViewMode.ThreeDay.labelRes(state.weekViewEnabled)),
+                            Icons.Default.ViewWeek,
+                            CalendarViewMode.ThreeDay,
+                            state.selectedView,
+                            onViewSelected,
+                        )
+                        DrawerViewItem(stringResource(Res.string.month), Icons.Default.CalendarMonth, CalendarViewMode.Month, state.selectedView, onViewSelected)
+                        DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onSync)
+                        HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
+                    }
+                    CompositionLocalProvider(LocalReorderScrollHost provides host) {
+                        CalendarSourceList(
+                            editing = editing,
+                            onStartEditing = { editing = true },
+                            state = state,
+                            onCollectionVisibleInViews = onCollectionVisibleInViews,
+                            onCollectionSettings = onCollectionSettings,
+                            onGroupSettings = onGroupSettings,
+                        )
+                    }
                 }
                 // The line only shows while calendars scroll underneath the pinned rows.
                 HorizontalDivider(color = WarmLine.copy(alpha = if (listScroll.canScrollForward) 1f else 0f))
                 Spacer(Modifier.height(6.dp))
-                DrawerActionRow(stringResource(Res.string.app_settings), Icons.Default.Settings, onAppSettings)
+                if (editing) DrawerActionRow(stringResource(Res.string.done), Icons.Default.Check, { editing = false })
+                else DrawerActionRow(stringResource(Res.string.app_settings), Icons.Default.Settings, onAppSettings)
             }
     }
 }
@@ -171,15 +186,25 @@ fun CalendarDrawer(
 /** The calendars by source, each with its visibility switch and settings, as in the drawer. */
 @Composable
 internal fun CalendarSourceList(
+    editing: Boolean,
+    onStartEditing: () -> Unit,
     state: CalendarUiState,
     onCollectionVisibleInViews: (String, Boolean) -> Unit,
     onCollectionSettings: (CollectionEntity) -> Unit,
     onGroupSettings: (String) -> Unit,
 ) {
     val accounts = state.accounts.ifEmpty { state.account?.let(::listOf).orEmpty() }
-    val visibleGroups = state.calendarGroups
-        .map { group -> group to group.collections.filter { it.isEnabled } }
-        .filter { (_, collections) -> collections.isNotEmpty() }
+    val order = LocalViewOptions.current.sidebarOrder
+    val visibleGroups = remember(state.calendarGroups, order) { orderedSidebar(state.calendarGroups, order) }
+    if (editing) {
+        SidebarEditor(visibleGroups)
+        return
+    }
+    val focus = state.collectionVisibility.focus
+    val controls = LocalViewControls.current
+    if (focus != null) {
+        DrawerActionRow(stringResource(Res.string.focus_mode), Icons.Default.Edit, { controls?.configure(false) })
+    }
     visibleGroups.forEachIndexed { index, (group, collections) ->
         if (index > 0) {
             Spacer(Modifier.height(10.dp))
@@ -192,11 +217,23 @@ internal fun CalendarSourceList(
             feedStatus = { collection ->
                 readOnlyFeedStatus(accounts.firstOrNull { it.id == collection.accountId }, collection)
             },
-            hiddenCollectionHrefs = state.hiddenCollectionHrefs,
+            hiddenCollectionHrefs = state.hiddenCollectionHrefs + collections.filter {
+                state.collectionVisibility.focus?.contains(it.href) == false
+            }.map { it.href },
             onGroupSettings = { onGroupSettings(group.key) },
-            onCollectionVisibleInViews = onCollectionVisibleInViews,
+            onCollectionVisibleInViews = { href, visible ->
+                if (focus == null || href in state.hiddenCollectionHrefs) {
+                    onCollectionVisibleInViews(href, visible)
+                }
+                if (focus != null) {
+                    controls?.settings?.configureFocus(if (visible) focus + href else focus - href, true)
+                }
+            },
             onCollectionSettings = onCollectionSettings,
         )
+    }
+    if (visibleGroups.isNotEmpty()) {
+        DrawerActionRow(stringResource(Res.string.sidebar_edit), Icons.Default.Edit, onStartEditing)
     }
 }
 
@@ -234,16 +271,7 @@ private fun DrawerSourceSection(
             )
         }
     }
-    val sortedCollections = collections.sortedWith(
-        compareBy<CollectionEntity> {
-            when {
-                it.supportsEvents && it.supportsTasks -> 0
-                it.supportsEvents -> 1
-                else -> 2
-            }
-        }.thenBy { it.displayName.lowercase() },
-    )
-    sortedCollections.forEach { collection ->
+    collections.forEach { collection ->
         DrawerCollectionRow(
             collection = collection,
             feedStatus = feedStatus(collection),

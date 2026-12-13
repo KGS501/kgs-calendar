@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.ui.res.pluralStringResource
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
@@ -163,8 +164,10 @@ fun RecentlyDeletedPage(
                     )
                     val taskHierarchy = rememberTaskHierarchyPresentation(emptyList(), expandedByDefault = false)
                     val proMode = LocalProMode.current
+                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier
+                        state = listState,
+                        modifier = Modifier.scrollEdges(listState)
                             .fillMaxSize()
                             .testTag("recently_deleted_list"),
                         contentPadding = PaddingValues(start = listSidePadding, top = 8.dp, end = listSidePadding, bottom = navBottom + 20.dp),

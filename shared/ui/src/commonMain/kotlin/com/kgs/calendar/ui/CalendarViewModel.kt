@@ -283,7 +283,11 @@ class CalendarViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, initialSelectedDate)
     private val agendaDataRange = MutableStateFlow(AgendaWindowPolicy.around(initialSelectedDate))
-    private val collectionVisibility = settingsStore.collectionVisibility
+    val viewOptions = settingsStore.viewOptions
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.kgs.calendar.data.settings.ViewOptions())
+    private val collectionVisibility = combine(settingsStore.collectionVisibility, viewOptions) { visibility, options ->
+        visibility.copy(focus = options.focusCalendars.takeIf { options.focused })
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, CollectionVisibility())
     private val multiDayCounts = combine(
         settingsStore.portraitMultiDayCount,

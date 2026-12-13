@@ -3,6 +3,11 @@ package com.kgs.calendar.ui.desktop
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
+import com.kgs.calendar.ui.LocalReorderScrollHost
+import com.kgs.calendar.ui.ReorderScrollHost
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.BoxWithConstraints
 import kotlinx.coroutines.flow.Flow
 import com.kgs.calendar.ui.MotionStandard
@@ -42,7 +47,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -151,22 +156,30 @@ internal fun DesktopSidebar(
         Spacer(Modifier.height(22.dp))
         SidebarHeading(stringResource(Res.string.desktop_calendars))
         val scroll = rememberScrollState()
+        val host = remember(scroll) { ReorderScrollHost(scroll) }
+        var editing by remember { mutableStateOf(false) }
         HorizontalDivider(color = WarmLine.copy(alpha = if (scroll.canScrollBackward) 1f else 0f))
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(scroll)
+                .onGloballyPositioned { host.viewport = it.boundsInWindow() }
+                .fadingScroll(scroll)
                 .padding(bottom = 12.dp),
         ) {
-            CalendarSourceList(
-                state = state,
-                onCollectionVisibleInViews = onCollectionVisibleInViews,
-                onCollectionSettings = onCollectionSettings,
-                onGroupSettings = onGroupSettings,
-            )
+            androidx.compose.runtime.CompositionLocalProvider(LocalReorderScrollHost provides host) {
+                CalendarSourceList(
+                    editing = editing,
+                    onStartEditing = { editing = true },
+                    state = state,
+                    onCollectionVisibleInViews = onCollectionVisibleInViews,
+                    onCollectionSettings = onCollectionSettings,
+                    onGroupSettings = onGroupSettings,
+                )
+            }
         }
         HorizontalDivider(color = WarmLine.copy(alpha = if (scroll.canScrollForward) 1f else 0f))
-        SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
+        if (editing) SidebarAction(stringResource(Res.string.done), Icons.Default.Check) { editing = false }
+        else SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
         Spacer(Modifier.height(10.dp))
     }
 }

@@ -160,6 +160,7 @@ private fun ShortcutAction.label(): String = stringResource(
     when (this) {
         ShortcutAction.NewEvent -> Res.string.shortcut_new_event
         ShortcutAction.NewTask -> Res.string.shortcut_new_task
+        ShortcutAction.Focus -> Res.string.focus_mode
         ShortcutAction.Search -> Res.string.shortcut_search
         ShortcutAction.Today -> Res.string.shortcut_today
         ShortcutAction.Previous -> Res.string.shortcut_previous

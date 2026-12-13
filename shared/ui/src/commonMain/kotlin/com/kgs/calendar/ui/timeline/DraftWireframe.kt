@@ -209,6 +209,7 @@ fun DraftEventWireframe(
             }
             .fillMaxWidth()
             .height(touchHeightDp.dp)
+            .reportDraftBounds()
             .padding(horizontal = 2.dp),
     ) {
         Box(

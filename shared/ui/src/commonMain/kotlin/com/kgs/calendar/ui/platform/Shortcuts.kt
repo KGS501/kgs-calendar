@@ -8,6 +8,7 @@ internal class CalendarShortcuts(
     val newEvent: () -> Unit,
     val newTask: () -> Unit,
     val search: () -> Unit,
+    val focus: () -> Unit,
     val tasks: () -> Unit,
     val menu: () -> Unit,
     val settings: () -> Unit,

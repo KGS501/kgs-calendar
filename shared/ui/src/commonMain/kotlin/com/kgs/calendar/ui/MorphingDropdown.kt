@@ -35,7 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -275,7 +275,7 @@ private fun MorphMenuPopupContent(
                                         .skipToLookaheadSize()
                                         // As wide as the longest row, not as the window.
                                         .width(IntrinsicSize.Max)
-                                        .verticalScroll(rememberScrollState())
+                                        .fadingScroll(rememberScrollState())
                                         .padding(vertical = 8.dp),
                                     content = menu,
                                 )

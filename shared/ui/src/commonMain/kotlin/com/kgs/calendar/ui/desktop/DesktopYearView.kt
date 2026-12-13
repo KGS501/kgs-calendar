@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.scrollEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -284,7 +285,7 @@ internal fun DesktopYearView(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier
+                modifier = Modifier.scrollEdges(listState)
                     .weight(1f)
                     .fillMaxWidth()
                     // Ctrl and the mouse wheel make the rows taller or lower, like zooming.
@@ -507,6 +508,10 @@ private fun YearMonthRow(
                     inset = 2.dp,
                 )
                 MonthRowPillChip(
+                    openColumn = { offset ->
+                        val index = ((geometry.x.value + offset.value) / cellWidth.value).toInt() - leading
+                        onOpenDay(days[index.coerceIn(days.indices)])
+                    },
                     segment = segment,
                     leftSolidStart = geometry.leftSolidStart,
                     rightSolidEnd = geometry.rightSolidEnd,

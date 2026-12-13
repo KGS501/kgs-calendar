@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.Button
@@ -75,7 +75,7 @@ internal fun ChristmasSupportDetail(
     val context = LocalPlatformContext.current
     val hasOpened by sponsorLinks.opened.collectAsState(initial = false)
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).sheetContentPart("christmas").padding(16.dp),
+        Modifier.fillMaxWidth().fadingScroll(rememberScrollState()).sheetContentPart("christmas").padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

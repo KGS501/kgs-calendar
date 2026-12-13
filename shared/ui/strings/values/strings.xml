@@ -65,8 +65,8 @@
     <string name="tip_status_body">Tap a task\'s circle to complete it. Press and hold the circle to mark it as in progress, cancelled or open instead.</string>
     <string name="tip_day_title">One day or several</string>
     <string name="tip_day_body">Tap a date at the top of the multi-day view to show only that day. Tap it again to see all days.</string>
-    <string name="tip_sheet_title">Move sheets aside</string>
-    <string name="tip_sheet_body">Drag the handle at the top of a sheet up or down to show more or less of it, or sideways to see more of the calendar. Sheets open where you last put them.</string>
+    <string name="tip_sheet_title">Floating editors</string>
+    <string name="tip_sheet_body">Drag the top handle to move the window. While you schedule an item, the editor makes room for its outline as you move between days.</string>
     <string name="tip_seam_title">Resize the columns</string>
     <string name="tip_seam_body">Drag the small pill between two columns to give either side more room. The sizes are kept for next time.</string>
     <string name="tip_keys_title">Keyboard shortcuts</string>
@@ -75,4 +75,13 @@
     <string name="desktop_next">Next</string>
     <string name="desktop_days">%1$d days</string>
     <string name="windows_colors">Windows colors</string>
+    <string name="focus_mode">Focus mode</string>
+    <string name="focus_choose">Choose calendars for focus mode</string>
+    <string name="hide_create">Show the plus button only in Agenda</string>
+    <string name="priority_labels">Show priority labels on tasks</string>
+    <string name="tip_select_title">Select several items</string>
+    <string name="tip_select_body">Hold Ctrl and click events or tasks to select them. Click again with Ctrl to deselect. Use the bar at the bottom to copy or delete your selection. Recurring items are selected as entire series.</string>
+    <string name="bulk_delete_confirm">Delete all selected items? For recurring items this deletes the entire series.</string>
+    <string name="selection_count">%1$d selected</string>
+    <string name="sidebar_edit">Reorder sidebar</string>
 </resources>

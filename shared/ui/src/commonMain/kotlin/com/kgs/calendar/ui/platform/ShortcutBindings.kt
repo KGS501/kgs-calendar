@@ -15,6 +15,7 @@ enum class ShortcutAction {
     NewEvent,
     NewTask,
     Search,
+    Focus,
     Today,
     Previous,
     Next,

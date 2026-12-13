@@ -135,6 +135,15 @@ fun KgsModalBottomSheet(
     bookPane: BookPane = BookPane.Right,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
+        DesktopCalendarPopup(
+            modifier, containerColor, onDismissRequest, onBackRequest, dismissOnOutsideTap,
+            editor = anchorMode == SheetAnchorMode.Editor,
+            preferredHeight = initialContentHeight,
+            content = content,
+        )
+        return
+    }
     val foldPosture = if (followFoldPosture) LocalFoldPosture.current else FoldPosture.Normal
     // In the tabletop posture the detail and editor sheets become a panel covering the top half, above
     // the hinge, so the calendar below stays visible and usable and the keyboard opens below the panel.

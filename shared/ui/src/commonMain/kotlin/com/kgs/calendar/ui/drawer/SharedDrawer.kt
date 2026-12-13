@@ -52,6 +52,7 @@ import kotlin.random.Random
 fun SharedDrawerSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    expanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val drawerProgress by animateFloatAsState(
@@ -60,7 +61,9 @@ fun SharedDrawerSheet(
         label = "drawerProgress",
     )
     val quietInteraction = remember { MutableInteractionSource() }
-    val drawerWidth = 292.dp
+    val drawerWidth by androidx.compose.animation.core.animateDpAsState(
+        if (expanded) 460.dp else 292.dp, label = "sidebarWidth",
+    )
     val drawerWidthPx = with(LocalDensity.current) { drawerWidth.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     val effectiveProgress = (drawerProgress + dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)

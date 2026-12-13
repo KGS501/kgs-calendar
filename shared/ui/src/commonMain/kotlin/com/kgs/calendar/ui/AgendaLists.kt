@@ -45,7 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -407,7 +407,10 @@ fun TaskInbox(
             .withoutHiddenClosedSubtasks(state.showCompletedTasksInCalendar)
     }
     val activeSections = remember(activeRootTasks) { activeRootTasks.partitionByRootSchedule() }
-    val openInboxTasks = activeSections.first
+    val openInboxTasks = remember(activeSections.first, plannedSort) {
+        if (plannedSort == PlannedTaskSort.Date) activeSections.first
+        else activeSections.first.sortedWith(plannedSort.comparator())
+    }
     val scheduledTasks = remember(activeSections.second, plannedSort) {
         activeSections.second.sortedWith(plannedSort.comparator())
     }
@@ -435,7 +438,7 @@ fun TaskInbox(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .fadingScroll(rememberScrollState())
                 .padding(top = 14.dp, bottom = navBottom + 18.dp)
                 .graphicsLayer { clip = false },
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -663,7 +666,7 @@ fun CompletedTasksView(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .fadingScroll(rememberScrollState())
                         .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
                         .padding(top = 6.dp, bottom = navBottom + 18.dp),
                 ) {
@@ -1166,6 +1169,7 @@ fun TaskRow(
                         enabled = statusToggleEnabled,
                     )
                     Spacer(Modifier.width(checkboxTextSpacing))
+                    if (subtitleText.isBlank()) PriorityLabel(task, contentColor)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1198,13 +1202,16 @@ fun TaskRow(
                                 },
                                 label = "taskRowMorphSubtitle",
                             ) { text ->
-                                FadingTimedText(
-                                    text = text,
-                                    color = contentColor.copy(alpha = 0.74f),
-                                    fontSize = subtitleFontSize,
-                                    lineHeight = subtitleLineHeight,
-                                    textDecoration = textDecoration,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (text.isNotBlank()) PriorityLabel(task, contentColor)
+                                    FadingTimedText(
+                                        text = text,
+                                        color = contentColor.copy(alpha = 0.74f),
+                                        fontSize = subtitleFontSize,
+                                        lineHeight = subtitleLineHeight,
+                                        textDecoration = textDecoration,
+                                    )
+                                }
                             }
                         } else {
                             Text(
@@ -1225,13 +1232,16 @@ fun TaskRow(
                                 },
                                 label = "taskRowMorphSubtitle",
                             ) { text ->
-                                Text(
-                                    text,
-                                    color = contentColor.copy(alpha = 0.74f),
-                                    fontSize = subtitleFontSize,
-                                    lineHeight = subtitleLineHeight,
-                                    textDecoration = textDecoration,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (text.isNotBlank()) PriorityLabel(task, contentColor)
+                                    Text(
+                                        text,
+                                        color = contentColor.copy(alpha = 0.74f),
+                                        fontSize = subtitleFontSize,
+                                        lineHeight = subtitleLineHeight,
+                                        textDecoration = textDecoration,
+                                    )
+                                }
                             }
                         }
                     }

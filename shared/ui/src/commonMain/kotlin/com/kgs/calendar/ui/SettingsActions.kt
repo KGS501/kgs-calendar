@@ -44,6 +44,14 @@ class SettingsActions constructor(
 ) {
     private val manualRefresh = widgetRefresher.takeUnless { it.observesSettings }
 
+    fun configureFocus(hrefs: Set<String>, activate: Boolean) {
+        scope.launch { settingsStore.configureFocus(hrefs, activate) }
+    }
+    fun toggleFocus() { scope.launch { settingsStore.toggleFocus() } }
+    fun setPriorityLabels(enabled: Boolean) { scope.launch { settingsStore.setPriorityLabels(enabled) } }
+    fun setHideCreate(enabled: Boolean) { scope.launch { settingsStore.setHideCreate(enabled) } }
+    fun setSidebarOrder(keys: List<String>) { scope.launch { settingsStore.setSidebarOrder(keys) } }
+
     fun setThemeMode(mode: AppThemeMode) {
         scope.launch {
             settingsStore.setThemeMode(mode)

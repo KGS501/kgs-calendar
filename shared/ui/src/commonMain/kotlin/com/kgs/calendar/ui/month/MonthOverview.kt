@@ -2,6 +2,7 @@
 
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -610,7 +611,7 @@ private fun MonthStrip(
                 top = 2.dp,
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 2.dp,
             ),
-            modifier = modifier
+            modifier = modifier.scrollEdges(listState)
                 .testTag("month-overview-strip")
                 .padding(start = 6.dp, end = 86.dp),
         ) {

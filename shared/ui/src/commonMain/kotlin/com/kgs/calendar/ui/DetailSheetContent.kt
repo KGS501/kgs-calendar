@@ -50,7 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.ButtonDefaults
@@ -556,7 +556,7 @@ fun DetailSheetContent(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(sheetScrollState)
+            .fadingScroll(sheetScrollState)
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1319,7 +1319,7 @@ internal fun CopyTargetDialog(
             DialogChoiceGroup(
                 modifier = Modifier
                     .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .fadingScroll(rememberScrollState()),
             ) {
                 copyTargets.forEach { collection ->
                     val hidden = collection.href in hiddenCollectionHrefs

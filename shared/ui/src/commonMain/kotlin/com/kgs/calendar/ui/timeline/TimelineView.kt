@@ -359,7 +359,12 @@ fun TimelineView(
     // 0 = full multi-day, 1 = full 1-day. Derived from the animating count so the overlay and the
     // underlying pager are always perfectly in step.
     val morphSpan = (multiDayCount - 1).coerceAtLeast(1).toFloat()
-    val morphProgress = ((multiDayCount - animatedDayCount) / morphSpan).coerceIn(0f, 1f)
+    val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
+    // Keep live column geometry when a draft or an open overdue panel needs it.
+    // Otherwise the desktop can draw the two endpoint layouts on independent layers.
+    val useLayers = desktop && morphContext != null && draftEvent == null && !overdueTasksExpanded
+    val dayProgress = { ((multiDayCount - animatedDayCount) / morphSpan).coerceIn(0f, 1f) }
+    val morphProgress = if (useLayers) (if (isDayMode) 1f else 0f) else dayProgress()
     // Day indexing (which dates are visible, all-day stacking) uses the integer target so the
     // content is correct for where we're heading; only the WIDTH interpolates.
     // Track the in-between count as the width animates (round up) so the visible-day window and
@@ -368,16 +373,19 @@ fun TimelineView(
     // starts.
     // The days' area as wide as the pager: whole-pixel days rarely add up to the measured width,
     // and the spare pixels (fewer than one per day) stay empty instead of showing the next day.
+    // A header tap is drawn by the overlay. Measure the invisible pager at its
+    // destination just once, instead of remeasuring every page on every frame.
+    val pagerColumns = if (desktop && morphContext != null) targetDayCount.toFloat() else animatedDayCount
     val dayViewportWidthPx = if (rawDayViewportWidthPx <= 0) {
         0
     } else {
         val spacing = daySpacingPx.roundToInt()
-        val page = floor(rawDayViewportWidthPx / animatedDayCount - spacing).toInt().coerceAtLeast(with(density) { 32.dp.roundToPx() })
-        ceil(animatedDayCount * (page + spacing)).toInt().coerceAtMost(rawDayViewportWidthPx)
+        val page = floor(rawDayViewportWidthPx / pagerColumns - spacing).toInt().coerceAtLeast(with(density) { 32.dp.roundToPx() })
+        ceil(pagerColumns * (page + spacing)).toInt().coerceAtMost(rawDayViewportWidthPx)
     }
     val dayGeometryViewportWidthPx = (dayViewportWidthPx - dayEndGutterPx).coerceAtLeast(0f)
-    val clampedDayCount = ceil(animatedDayCount).roundToInt().coerceIn(1, MAX_MULTI_DAY_COUNT)
-    val dayWidthPx = ((dayGeometryViewportWidthPx - ((animatedDayCount - 1f) * daySpacingPx)) / animatedDayCount)
+    val clampedDayCount = ceil(pagerColumns).roundToInt().coerceIn(1, MAX_MULTI_DAY_COUNT)
+    val dayWidthPx = ((dayGeometryViewportWidthPx - ((pagerColumns - 1f) * daySpacingPx)) / pagerColumns)
         .coerceAtLeast(with(density) { 32.dp.toPx() })
     val dayWidthDp = with(density) { dayWidthPx.toDp() }
     // Whole pixels, rounded down like the pager's pages, so the days fill the pager exactly.
@@ -655,9 +663,12 @@ fun TimelineView(
         }
     }
 
-    LaunchedEffect(morphContext, animatedDayCount, targetDayCount, selectedPage, state.selectedDate) {
+    val reachedDayCount by remember(targetDayCount) {
+        androidx.compose.runtime.derivedStateOf { abs(animatedDayCount - targetDayCount) < 0.001f }
+    }
+    LaunchedEffect(morphContext, reachedDayCount, targetDayCount, selectedPage, state.selectedDate) {
         val ctx = morphContext
-        if (ctx != null && timelineMode == ctx.targetMode && abs(animatedDayCount - targetDayCount) < 0.001f) {
+        if (ctx != null && timelineMode == ctx.targetMode && reachedDayCount) {
             // Keep the overlay visible through one settled pager frame. Clearing it immediately
             // from animateFloatAsState's completion callback reveals stale pager geometry for a
             // single frame when the tapped day was not the leftmost 3-day column.
@@ -1161,10 +1172,10 @@ fun TimelineView(
                 // On first entry the callback still reports zero (and month morphs resize this
                 // viewport). Measuring tiny placeholder pages first lets Pager preserve an
                 // obsolete scroll offset when the real one-day width arrives.
-                pageSize = remember(animatedDayCount) {
+                pageSize = remember(pagerColumns) {
                     object : PageSize {
                         override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int =
-                            floor(availableSpace / animatedDayCount - pageSpacing).toInt()
+                            floor(availableSpace / pagerColumns - pageSpacing).toInt()
                                 .coerceAtLeast(32.dp.roundToPx())
                     }
                 },
@@ -1172,7 +1183,7 @@ fun TimelineView(
                 flingBehavior = pagerFlingBehavior,
                 // Keep both neighbours composed so they're ready to slide in when the 1-day
                 // view widens out to 3-day, instead of popping in once they reach the viewport.
-                beyondViewportPageCount = multiDayCount.coerceAtLeast(2),
+                beyondViewportPageCount = if (desktop) 1 else multiDayCount.coerceAtLeast(2),
                 // Hidden (but kept composed, so scroll/zoom state survive) while a header-tap
                 // morph plays — the affine overlay below renders that transition instead.
                 modifier = Modifier
@@ -1181,9 +1192,9 @@ fun TimelineView(
                     // as its days, so no sliver of the next day shows; the few spare pixels stay empty.
                     .layout { measurable, constraints ->
                         val spacing = DayColumnSpacing.roundToPx()
-                        val page = floor(constraints.maxWidth / animatedDayCount - spacing).toInt()
+                        val page = floor(constraints.maxWidth / pagerColumns - spacing).toInt()
                             .coerceAtLeast(32.dp.roundToPx())
-                        val width = ceil(animatedDayCount * (page + spacing)).toInt().coerceAtMost(constraints.maxWidth)
+                        val width = ceil(pagerColumns * (page + spacing)).toInt().coerceAtMost(constraints.maxWidth)
                         val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                         layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
                     }
@@ -1238,101 +1249,114 @@ fun TimelineView(
             morphContext?.let { ctx ->
                 val columnWidthMulti = ((dayGeometryViewportWidthPx - (multiDayCount - 1f) * daySpacingPx) / multiDayCount).coerceAtLeast(1f)
                 val step = columnWidthMulti + daySpacingPx
-                val zoom = 1f + (dayGeometryViewportWidthPx / columnWidthMulti - 1f) * morphProgress
-                val e = ctx.expandSlot
-                // Clip only the affine day-column layer. The all-day overlay owns continuation
-                // fades that intentionally extend into the left gutter during this morph.
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clipToBounds(),
-                ) {
-                    ctx.days.forEachIndexed { slot, day ->
-                    val leftPx = (slot - e) * step * zoom + e * step * (1f - morphProgress)
-                    val columnWidthPx = columnWidthMulti * zoom
-                    val containsTimedDraft = draftEvent?.let { !it.allDay && it.date == day } == true
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(leftPx.roundToInt(), 0) }
-                            .width(with(density) { columnWidthPx.toDp() })
-                            .fillMaxHeight()
-                            .zIndex(
-                                when {
-                                    containsTimedDraft -> 2f
-                                    slot == e -> 1f
-                                    else -> 0f
-                                },
-                            ),
-                    ) {
-                        DayPagerColumn(
-                            day = day,
-                            visibleStartDate = day,
-                            visibleEndDate = day,
-                            allDayHeight = animatedAllDayHeight,
-                            hourHeightDp = hourHeightDp,
-                            dayWidthPx = columnWidthPx,
+                repeat(if (useLayers) 2 else 1) { layer ->
+                    val layoutProgress = if (useLayers) layer.toFloat() else morphProgress
+                    val layerModifier = if (useLayers) Modifier.dayTransitionLayer(
+                        singleDay = layer == 1,
+                        slot = ctx.expandSlot,
+                        count = multiDayCount,
+                        progress = dayProgress,
+                    ) else Modifier
+                    Box(Modifier.matchParentSize().then(layerModifier)) {
+                        val zoom = 1f + (dayGeometryViewportWidthPx / columnWidthMulti - 1f) * layoutProgress
+                        val e = ctx.expandSlot
+                        // Clip only the affine day-column layer. The all-day overlay owns continuation
+                        // fades that intentionally extend into the left gutter during this morph.
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clipToBounds(),
+                        ) {
+                            ctx.days.forEachIndexed { slot, day ->
+                                val leftPx = (slot - e) * step * zoom + e * step * (1f - layoutProgress)
+                                val columnWidthPx = columnWidthMulti * zoom
+                                if (!desktop || (leftPx < dayViewportWidthPx && leftPx + columnWidthPx > 0f)) androidx.compose.runtime.key(day) {
+                                    val containsTimedDraft = draftEvent?.let { !it.allDay && it.date == day } == true
+                                    Box(
+                                        modifier = Modifier
+                                            .offset { IntOffset(leftPx.roundToInt(), 0) }
+                                            .width(with(density) { columnWidthPx.toDp() })
+                                            .fillMaxHeight()
+                                            .zIndex(
+                                                when {
+                                                    containsTimedDraft -> 2f
+                                                    slot == e -> 1f
+                                                    else -> 0f
+                                                },
+                                            ),
+                                    ) {
+                                        DayPagerColumn(
+                                            day = day,
+                                            visibleStartDate = day,
+                                            visibleEndDate = day,
+                                            allDayHeight = animatedAllDayHeight,
+                                            hourHeightDp = hourHeightDp,
+                                            dayWidthPx = columnWidthPx,
+                                            taskColorMode = state.taskColorMode,
+                                            events = eventsByDay[day].orEmpty(),
+                                            tasks = tasksByDay[day].orEmpty(),
+                                            draftEvent = draftEvent.forDay(day),
+                                            onDraftEventChanged = onDraftEventChanged,
+                                            timeScroll = timeScroll,
+                                            bottomObscuredHeight = timelineBottomInset,
+                                            bodyScrollableState = bodyScrollableState,
+                                            onDateSelected = onDateSelected,
+                                            onDayHeaderClick = onHeaderTap,
+                                            onSlotSelected = onSlotSelected,
+                                            onDraftInteraction = onDraftInteraction,
+                                            onDraftTap = onDraftTap,
+                                            onTaskStatusChanged = onTaskStatusChanged,
+                                            onEventMoved = onEventMoved,
+                                            onTaskMoved = onTaskMoved,
+                                            onEventMovedAllDay = onEventMovedAllDay,
+                                            onTaskMovedAllDay = onTaskMovedAllDay,
+                                            onDetail = onDetail,
+                                            onGridViewportHeight = {},
+                                            dayHeaderHeight = animatedDayHeaderHeight,
+                                            weekLabelHeight = animatedWeekLabelHeight,
+                                            dayHeaderMode = headerPresentation.mode,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        // The all-day band morphs WITH the columns: drive the same overlay off the affine
+                        // geometry — anchor at the first column's animated left edge, with the animated
+                        // gap between adjacent days as the step. Card bounds remain viewport-clamped,
+                        // while continuation fades may render into the gutter.
+                        AllDayViewportOverlay(
+                            events = state.events,
+                            tasks = calendarTasks,
                             taskColorMode = state.taskColorMode,
-                            events = eventsByDay[day].orEmpty(),
-                            tasks = tasksByDay[day].orEmpty(),
-                            draftEvent = draftEvent.forDay(day),
-                            onDraftEventChanged = onDraftEventChanged,
-                            timeScroll = timeScroll,
-                            bottomObscuredHeight = timelineBottomInset,
-                            bodyScrollableState = bodyScrollableState,
-                            onDateSelected = onDateSelected,
-                            onDayHeaderClick = onHeaderTap,
-                            onSlotSelected = onSlotSelected,
-                            onDraftInteraction = onDraftInteraction,
+                            anchorPage = ctx.days.first().toDayPage(),
+                            anchorOffsetPx = -e * step * zoom + e * step * (1f - layoutProgress),
+                            dayWidthPx = columnWidthMulti * zoom,
+                            dayStepPx = step * zoom,
+                            viewportWidthPx = dayViewportWidthPx.toFloat(),
+                            layoutViewportWidthPx = dayGeometryViewportWidthPx,
+                            topOffset = animatedDayHeaderHeight,
+                            height = animatedAllDayHeight,
+                            timedGridTopPadding = 0.dp,
+                            hourHeightDp = hourHeightDp,
+                            timeScrollPx = timeScroll.value,
+                            defaultEventDurationMinutes = state.defaultEventDurationMinutes,
+                            draftEvent = draftEvent,
                             onDraftTap = onDraftTap,
-                            onTaskStatusChanged = onTaskStatusChanged,
+                            onAllDaySlotSelected = onAllDaySlotSelected,
                             onEventMoved = onEventMoved,
                             onTaskMoved = onTaskMoved,
                             onEventMovedAllDay = onEventMovedAllDay,
                             onTaskMovedAllDay = onTaskMovedAllDay,
+                            maxVisibleItems = state.maxVisibleAllDayItems,
+                            expanded = allDayExpanded,
+                            onExpandedChange = { allDayExpanded = it },
+                            onTaskStatusChanged = onTaskStatusChanged,
                             onDetail = onDetail,
-                            onGridViewportHeight = {},
-                            dayHeaderHeight = animatedDayHeaderHeight,
-                            weekLabelHeight = animatedWeekLabelHeight,
-                            dayHeaderMode = headerPresentation.mode,
+                            reservation = visibleReservation,
+                            allowVerticalOverflow = allowAllDayVerticalOverflow,
                         )
                     }
                 }
-                }
-                // The all-day band morphs WITH the columns: drive the same overlay off the affine
-                // geometry — anchor at the first column's animated left edge, with the animated
-                // gap between adjacent days as the step. Card bounds remain viewport-clamped,
-                // while continuation fades may render into the gutter.
-                AllDayViewportOverlay(
-                    events = state.events,
-                    tasks = calendarTasks,
-                    taskColorMode = state.taskColorMode,
-                    anchorPage = ctx.days.first().toDayPage(),
-                    anchorOffsetPx = -e * step * zoom + e * step * (1f - morphProgress),
-                    dayWidthPx = columnWidthMulti * zoom,
-                    dayStepPx = step * zoom,
-                    viewportWidthPx = dayViewportWidthPx.toFloat(),
-                    layoutViewportWidthPx = dayGeometryViewportWidthPx,
-                    topOffset = animatedDayHeaderHeight,
-                    height = animatedAllDayHeight,
-                    timedGridTopPadding = 0.dp,
-                    hourHeightDp = hourHeightDp,
-                    timeScrollPx = timeScroll.value,
-                    defaultEventDurationMinutes = state.defaultEventDurationMinutes,
-                    draftEvent = draftEvent,
-                    onDraftTap = onDraftTap,
-                    onAllDaySlotSelected = onAllDaySlotSelected,
-                    onEventMoved = onEventMoved,
-                    onTaskMoved = onTaskMoved,
-                    onEventMovedAllDay = onEventMovedAllDay,
-                    onTaskMovedAllDay = onTaskMovedAllDay,
-                    maxVisibleItems = state.maxVisibleAllDayItems,
-                    expanded = allDayExpanded,
-                    onExpandedChange = { allDayExpanded = it },
-                    onTaskStatusChanged = onTaskStatusChanged,
-                    onDetail = onDetail,
-                    reservation = visibleReservation,
-                    allowVerticalOverflow = allowAllDayVerticalOverflow,
-                )
             }
             CalendarWeekHeaderBand(
                 placements = calendarWeekPlacements,
@@ -1611,6 +1635,31 @@ fun multiDayCountRailColor(): Color =
     } else {
         Color.White
     }
+
+/** Move the two static layouts around the selected day's center. The compositor
+ * animates position, opacity and uniform scale without measuring any card text. */
+private fun Modifier.dayTransitionLayer(
+    singleDay: Boolean,
+    slot: Int,
+    count: Int,
+    progress: () -> Float,
+) = graphicsLayer {
+    val t = progress()
+    val anchor = (slot + 0.5f) / count
+    val distance = (anchor - 0.5f) * size.width
+    clip = true
+    if (singleDay) {
+        alpha = t
+        scaleX = 0.84f + 0.16f * t
+        translationX = distance * (1f - t)
+    } else {
+        alpha = 1f - t
+        scaleX = 1f + 0.24f * t
+        translationX = -distance * 0.24f * t
+    }
+    scaleY = scaleX
+    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+}
 
 /** A header-tap morph in progress: which multi-day columns are involved and which one
  * expands to fill / collapses from the 1-day view. */

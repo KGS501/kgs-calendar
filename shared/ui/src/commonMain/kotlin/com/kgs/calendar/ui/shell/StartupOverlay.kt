@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,44 +102,6 @@ internal fun StartupOverlay(ready: Boolean, alwaysShow: Boolean = false, onGone:
     }
 }
 
-/**
- * Views that are slow the first time they appear (their code loads and warms up, their drawing is
- * prepared), each rendered once shortly after the start, underneath the app where nobody sees them, so
- * that they open smoothly the first time the user opens them. One at a time, with a pause between, while
- * the user is still taking in the calendar. Must be a direct child of the app's root box (it sits below
- * the rest), and starts once [active].
- */
-@Composable
-internal fun IdleWarmUp(active: Boolean, views: List<@Composable () -> Unit>) {
-    var current by remember { mutableStateOf(-1) }
-    var round by remember { mutableStateOf(0) }
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
-        delay(WarmUpDelayMs)
-        // A second round builds each view afresh: building it is what the first visit costs most.
-        repeat(WarmUpRounds) { r ->
-            round = r
-            for (index in views.indices) {
-                current = index
-                // Long enough for views that build up over a few frames (the year view) to be complete.
-                repeat(WarmUpFrames) { withFrameNanos { } }
-                current = -1
-                delay(WarmUpPauseMs)
-            }
-        }
-    }
-    val view = views.getOrNull(current) ?: return
-    Box(Modifier.fillMaxSize().zIndex(-1f)) {
-        key(round, current) { view() }
-        // Whatever reaches down here is not for these views.
-        Box(
-            Modifier
-                .matchParentSize()
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
-        )
-    }
-}
-
 /** When the first startup screen appeared; a cover that follows another goes on from there. */
 private val startupStart by lazy { TimeSource.Monotonic.markNow() }
 
@@ -203,7 +164,3 @@ private fun StartupLogo(modifier: Modifier) = com.kgs.calendar.ui.KgsAppLogo(mod
 
 private const val LeaveDurationMs = 320
 private const val SlowAfterMs = 900L
-private const val WarmUpDelayMs = 1_500L
-private const val WarmUpPauseMs = 250L
-private const val WarmUpFrames = 16
-private const val WarmUpRounds = 2

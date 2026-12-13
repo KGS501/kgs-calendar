@@ -2,6 +2,7 @@
 
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.ui.LocalAppLocale
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.animate
@@ -28,6 +29,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -206,6 +208,7 @@ fun MonthBlock(
                             }
                         }
                         MonthRowPillOverlay(
+                            onOpenDay = onOpenDay,
                             rowDays = rowDays,
                             rowStartDate = rowStartDate,
                             rowEndDate = rowEndDate,
@@ -300,7 +303,7 @@ internal fun MonthView(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier
+            modifier = Modifier.scrollEdges(listState)
                 .fillMaxWidth()
                 .weight(1f)
                 // Ctrl and the mouse wheel make the week rows taller or lower, like zooming.
@@ -730,6 +733,7 @@ internal fun buildMonthRowPillSegments(
 
 @Composable
 private fun MonthRowPillOverlay(
+    onOpenDay: (LocalDate) -> Unit,
     rowDays: List<LocalDate>,
     rowStartDate: LocalDate,
     rowEndDate: LocalDate,
@@ -762,6 +766,10 @@ private fun MonthRowPillOverlay(
             val geometry = monthRowPillGeometry(segment, rowStartDate, columns = 7, cellWidth = cellWidth, spacing = spacing, rowWidth = maxWidth)
             MonthRowPillChip(
                 segment = segment,
+                openColumn = { offset ->
+                    val date = rowStartDate.plusDays(((geometry.x.value + offset.value) / step.value).toLong())
+                    onOpenDay(date.coerceIn(rowDays.first(), rowDays.last()))
+                },
                 leftSolidStart = geometry.leftSolidStart,
                 rightSolidEnd = geometry.rightSolidEnd,
                 fontSize = cards.fontSize,
@@ -845,6 +853,7 @@ internal fun monthRowPillGeometry(
 
 @Composable
 internal fun MonthRowPillChip(
+    openColumn: (Dp) -> Unit,
     segment: MonthRowPillSegment,
     leftSolidStart: Float,
     rightSolidEnd: Float,
@@ -859,6 +868,8 @@ internal fun MonthRowPillChip(
     textPadding: Dp = 4.dp,
 ) {
     val candidate = segment.candidate
+    val currentOpen = androidx.compose.runtime.rememberUpdatedState(openColumn)
+    val desktop = LocalItemContextMenu.current != null
     val bg = Color(candidate.color)
     val tentative = candidate.eventStatus.equals("TENTATIVE", ignoreCase = true)
     val cancelled = candidate.eventStatus.equals("CANCELLED", ignoreCase = true)
@@ -904,27 +915,37 @@ internal fun MonthRowPillChip(
                     Modifier
                 },
             )
+            .then(candidate.event?.let { Modifier.itemContextMenu(it) }
+                ?: candidate.task?.let { Modifier.itemContextMenu(it) } ?: Modifier)
+            // The desktop card now owns hit testing. Preserve the underlying
+            // day cell’s ordinary click, including on a multi-day span.
+            .then(if (desktop) Modifier.pointerInput(Unit) {
+                detectTapGestures { currentOpen.value(it.x.toDp()) }
+            } else Modifier)
             .background(brush, RoundedCornerShape(corner))
             .then(if (tentative) Modifier.dashedBorder(bg.copy(alpha = 0.9f), corner) else Modifier),
     ) {
         val titleStartPadding = textPadding + maxWidth * leftSolidStart
-        Text(
-            candidate.title,
-            color = textColor.copy(alpha = if (cancelled) 0.54f else if (candidate.completed) 0.64f else 1f),
-            fontSize = fontSize,
-            lineHeight = lineHeight,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-            fontWeight = if (fontSize >= 11.sp) FontWeight.SemiBold else FontWeight.Medium,
-            textDecoration = if (cancelled) TextDecoration.LineThrough else null,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
+        val fadeWidth = maxWidth * rightSolidEnd - titleStartPadding
+        Row(
+            Modifier.align(Alignment.CenterStart)
                 .padding(start = titleStartPadding, end = textPadding)
-                // Where the pill fades into the next day (a following item, or the row's end), the
-                // title fades out before that point instead of running into what comes next.
-                .then(if (rightSolidEnd < 0.995f) Modifier.fadeTextBefore(maxWidth * rightSolidEnd - titleStartPadding) else Modifier),
-        )
+                .then(if (rightSolidEnd < 0.995f) Modifier.fadeTextBefore(fadeWidth) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            candidate.task?.let { PriorityLabel(it, textColor) }
+            Text(
+                candidate.title,
+                color = textColor.copy(alpha = if (cancelled) 0.54f else if (candidate.completed) 0.64f else 1f),
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                fontWeight = if (fontSize >= 11.sp) FontWeight.SemiBold else FontWeight.Medium,
+                textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+            )
+        }
         PendingMutationBadge(candidate.event, candidate.task, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
     }
 }
@@ -985,6 +1006,8 @@ private fun MonthPillChip(pill: MonthPill, morphEnabled: Boolean = false) {
                 exit = MorphItemPillExit,
                 boundsTransform = MorphItemBoundsTransform,
             )
+            .then(pill.event?.let { Modifier.itemContextMenu(it) }
+                ?: pill.task?.let { Modifier.itemContextMenu(it) } ?: Modifier)
             .alpha(pendingAlpha)
             .drawContinuationBridge(fill, pill.continuesFromPrevious, pill.continuesToNext, bridgeWidth = DayColumnSpacing + 8.dp)
             .background(fill, shape)

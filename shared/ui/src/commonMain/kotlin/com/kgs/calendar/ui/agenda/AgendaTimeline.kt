@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.agenda
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.time.ZoneId
@@ -278,7 +279,7 @@ fun AgendaTimeline(
     )
         LazyColumn(
             state = listState,
-            modifier = Modifier
+            modifier = Modifier.scrollEdges(listState)
                 .fillMaxSize()
                 .testTag("agenda-timeline-list"),
             contentPadding = PaddingValues(

@@ -84,6 +84,11 @@ private class LoadedApp(val graph: DesktopAppGraph, val viewModel: CalendarViewM
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    // Some Windows drivers stall for ~250 ms on Skiko's swap-chain wait.
+    // Let the desktop compositor present the frames. Respect an explicit JVM override.
+    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.vsync.enabled") == null) {
+        System.setProperty("skiko.vsync.enabled", "false")
+    }
     DesktopAppVersion = System.getProperty("kgs.version") ?: "V.2.1.0-1"
     val dataDirectory = dataDirectory(args)
     // Started again while it runs (the Start menu, a shortcut): the running app shows its window instead.
