@@ -34,6 +34,7 @@ import java.io.File
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -472,6 +473,42 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun editorAcknowledgesOneLocalWriteWhileTheUploadIsStillBlocked() = runTest {
+        harness.repository.ensureLocalCalendar()
+        val payload = taskPayload("First title", dueDate = today)
+        harness.repository.createTask(payload)
+        val href = harness.tasksIn(LOCAL_COLLECTION).single().resourceHref
+        val uploading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val vm = viewModel(pushTask = {
+            uploading.complete(Unit)
+            release.await()
+            error("Upload unavailable")
+        })
+        val outcome = EditorSaveOutcome(LOCAL_COLLECTION, HiddenSaveKind.Task, finishCreation = false)
+        val edits = vm.edits
+        var submissions = 0
+        fun save() = edits.trackEditorSave(outcome) {
+            submissions++
+            edits.updateTask(href, payload.copy(title = "Saved once"))
+        }
+        try {
+            save()
+            save()
+            withContext(Dispatchers.Default) { withTimeout(30_000) { uploading.await() } }
+            assertEquals(EditorSaveState.Saved(outcome), edits.editorSave.value)
+            assertEquals("Saved once", harness.repository.taskByResource(href)!!.title)
+            save()
+            assertEquals(1, submissions)
+            edits.editorSaveHandled()
+        } finally {
+            release.complete(Unit)
+        }
+        advanceUntilIdle()
+        assertEquals(EditorSaveState.Idle, edits.editorSave.value)
+    }
+
+    @Test
     fun taskListFollowsTheCurrentDay() = runTest {
         harness.repository.ensureLocalCalendar()
         harness.repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
@@ -545,6 +582,7 @@ class CalendarViewModelTest {
         widgetTarget: CalendarWidgetLaunchTarget? = null,
         sharedEvent: SharedEventDraft? = null,
         deliverInitialLaunchEvents: Boolean = true,
+        pushTask: suspend (Long) -> Unit = harness.repository::pushPendingChangesCreatedSince,
     ): CalendarViewModel {
         val repository = harness.repository
         return CalendarViewModel(
@@ -563,7 +601,7 @@ class CalendarViewModelTest {
                         repository.setTaskOccurrenceStatus(resourceHref, occurrenceId.recurrenceIdMillis, status)
                     }
                 },
-                pushPendingChanges = repository::pushPendingChangesCreatedSince,
+                pushPendingChanges = pushTask,
                 notificationReconciler = NoOpNotificationReconciler,
                 rescheduleReminders = {},
                 updateWidgets = {},

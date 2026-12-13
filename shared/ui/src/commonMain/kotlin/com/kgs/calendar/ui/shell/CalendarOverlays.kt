@@ -436,7 +436,7 @@ fun RecurringSaveDialogHost(
                 is RecurringSaveRequest.Event -> EditorSaveOutcome(request.payload.collectionHref, HiddenSaveKind.Event, finishCreation = false)
                 is RecurringSaveRequest.Task -> EditorSaveOutcome(request.payload.collectionHref, HiddenSaveKind.Task, finishCreation = false)
             }
-            viewModel.edits.trackEditorSave(outcome, save)
+            viewModel.edits.trackEditorSave(outcome.copy(draftId = shell.editorDraftId), save)
         }
         RecurringSaveScopeDialog(
             itemLabel = when (request) {

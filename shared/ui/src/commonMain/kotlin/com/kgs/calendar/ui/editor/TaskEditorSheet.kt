@@ -289,9 +289,12 @@ fun TaskEditorSheet(
                         status = statusValue,
                         reminderMinutes = reminderMinutes.normalizedReminderOffsets(),
                     )
-                }.getOrNull() ?: return@EditorContainer
+                }.getOrElse {
+                    invalidRangeDialogOpen = true
+                    return@EditorContainer
+                }
                 onSave(payload)
-            }, onClose = onClose, typeSwitch = if (readOnlyRemote || forcedParentTask != null) null else {
+            }, actionEnabled = selectedCollectionHref != null, onClose = onClose, typeSwitch = if (readOnlyRemote || forcedParentTask != null) null else {
                 {
                     EditorTypeSwitch(
                         eventSelected = false,

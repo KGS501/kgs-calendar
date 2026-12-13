@@ -36,6 +36,8 @@ fun CreationSheetHost(
     today: LocalDate,
     showHiddenSaveNotice: (collectionHref: String?, kind: HiddenSaveKind) -> Unit,
 ) {
+    val saveState by viewModel.edits.editorSave.collectAsState()
+    val saving = saveState is EditorSaveState.Saving || saveState is EditorSaveState.Saved
     val creationSheet = shell.creationSheet
     if (creationSheet == CreationSheet.EventLow || creationSheet == CreationSheet.TaskLow) {
         KgsModalBottomSheet(
@@ -55,7 +57,7 @@ fun CreationSheetHost(
         ) {
             val closeAnimated = LocalSheetCloseAnimator.current
             val trackSave = editorSaveTracker(viewModel, shell, closeAnimated, showHiddenSaveNotice)
-            EditorTypeTransition(shell.creationSheet ?: creationSheet, shell) { target, transferDraft, draftId ->
+            EditorTypeTransition(shell.creationSheet ?: creationSheet, shell, saving) { target, transferDraft, draftId ->
             when (target) {
                 CreationSheet.EventLow -> EventEditorSheet(
                     state = state,
@@ -141,7 +143,7 @@ fun CreationSheetHost(
         ) {
             val closeAnimated = LocalSheetCloseAnimator.current
             val trackSave = editorSaveTracker(viewModel, shell, closeAnimated, showHiddenSaveNotice)
-            EditorTypeTransition(currentSheet, shell) { sheet, transferDraft, draftId ->
+            EditorTypeTransition(currentSheet, shell, saving) { sheet, transferDraft, draftId ->
             when (sheet) {
                 CreationSheet.EventLow,
                 CreationSheet.TaskLow,
@@ -374,6 +376,7 @@ private fun CreationSheet.isEventEditor(): Boolean = when (this) {
 private fun EditorTypeTransition(
     sheet: CreationSheet,
     shell: CalendarShellUiState,
+    saving: Boolean,
     content: @Composable (CreationSheet, EditorTransferDraft?, draftId: String?) -> Unit,
 ) {
     // The editor type shown before this composition; null until the sheet has shown one.
@@ -399,6 +402,7 @@ private fun EditorTypeTransition(
         // The editor that slides out still holds the focus here, so this is the keyboard the user left.
         val keyboardAtSwitch = remember { imeVisible.takeIf { slidIn } }
         CompositionLocalProvider(
+            LocalEditorSaving provides saving,
             LocalEditorTypeSwitchAnimates provides slidIn,
             LocalEditorTypeSlide provides slide,
             LocalEditorKeyboardAtSwitch provides keyboardAtSwitch,
@@ -423,16 +427,24 @@ private fun editorSaveTracker(
     LaunchedEffect(saveState) {
         when (val state = saveState) {
             is EditorSaveState.Saved -> {
-                viewModel.edits.editorSaveHandled()
+                if (state.outcome.draftId != shell.editorDraftId) {
+                    viewModel.edits.editorSaveHandled()
+                    return@LaunchedEffect
+                }
                 showHiddenSaveNotice(state.outcome.collectionHref, state.outcome.kind)
-                closeAnimated(if (state.outcome.finishCreation) shell::finishCreation else shell::closeCreationSheet)
+                closeAnimated {
+                    if (state.outcome.draftId == shell.editorDraftId) {
+                        if (state.outcome.finishCreation) shell.finishCreation() else shell.closeCreationSheet()
+                    }
+                    viewModel.edits.editorSaveHandled()
+                }
             }
             EditorSaveState.Failed -> viewModel.edits.editorSaveHandled()
             EditorSaveState.Idle, EditorSaveState.Saving -> Unit
         }
     }
     return EditorSaveTracker { collectionHref, kind, finishCreation, save ->
-        viewModel.edits.trackEditorSave(EditorSaveOutcome(collectionHref, kind, finishCreation), save)
+        viewModel.edits.trackEditorSave(EditorSaveOutcome(collectionHref, kind, finishCreation, shell.editorDraftId), save)
     }
 }
 

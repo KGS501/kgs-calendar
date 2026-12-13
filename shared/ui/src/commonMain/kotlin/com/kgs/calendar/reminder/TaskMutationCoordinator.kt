@@ -38,7 +38,16 @@ class TaskMutationCoordinator(
     ) {
         val startedAtMillis = nowMillis()
         mutation()
+        reconcileStatus(resourceHref, status, occurrenceId, startedAtMillis)
+    }
 
+    /** Follow-up work for a task already committed locally. A failure here cannot undo that write. */
+    suspend fun reconcileStatus(
+        resourceHref: String,
+        status: String,
+        occurrenceId: CalendarOccurrenceId.Task?,
+        startedAtMillis: Long,
+    ) {
         val failures = mutableListOf<Throwable>()
         if (status.clearsTaskNotifications()) {
             runCatching {

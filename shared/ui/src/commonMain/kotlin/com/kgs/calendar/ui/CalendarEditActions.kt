@@ -25,6 +25,8 @@ data class EditorSaveOutcome(
     val kind: HiddenSaveKind,
     /** Forget the converted item as well, as after creating. */
     val finishCreation: Boolean,
+    /** A slow save must never dismiss a different draft opened in the meantime. */
+    val draftId: String? = null,
 )
 
 sealed interface EditorSaveState {
@@ -123,29 +125,40 @@ class CalendarEditActions constructor(
     }
 
     fun updateTask(resourceHref: String, payload: TaskEditPayload) {
-        runTaskStatusMutation {
-            taskMutationCoordinator.mutateStatus(resourceHref, effectiveTaskStatus(resourceHref, payload)) {
-                repository.updateTask(resourceHref, payload)
-            }
-        }
+        saveTaskEdit(resourceHref, payload) { repository.updateTask(resourceHref, payload) }
     }
 
     fun updateTaskOccurrence(resourceHref: String, occurrenceStartMillis: Long, payload: TaskEditPayload) {
-        runTaskStatusMutation {
-            taskMutationCoordinator.mutateStatus(
-                resourceHref = resourceHref,
-                status = effectiveTaskStatus(resourceHref, payload),
-                occurrenceId = CalendarOccurrenceId.Task(resourceHref, occurrenceStartMillis),
-            ) {
-                repository.updateTaskOccurrence(resourceHref, occurrenceStartMillis, payload)
-            }
+        saveTaskEdit(resourceHref, payload, CalendarOccurrenceId.Task(resourceHref, occurrenceStartMillis)) {
+            repository.updateTaskOccurrence(resourceHref, occurrenceStartMillis, payload)
         }
     }
 
     fun updateTaskFollowing(resourceHref: String, occurrenceStartMillis: Long, payload: TaskEditPayload) {
-        runTaskStatusMutation {
-            taskMutationCoordinator.mutateStatus(resourceHref, effectiveTaskStatus(resourceHref, payload)) {
-                repository.updateTaskFollowing(resourceHref, occurrenceStartMillis, payload)
+        saveTaskEdit(resourceHref, payload) {
+            repository.updateTaskFollowing(resourceHref, occurrenceStartMillis, payload)
+        }
+    }
+
+    private fun saveTaskEdit(
+        resourceHref: String,
+        payload: TaskEditPayload,
+        occurrence: CalendarOccurrenceId.Task? = null,
+        write: suspend () -> Unit,
+    ) {
+        val tracked = takeTrackedSave()
+        val status = effectiveTaskStatus(resourceHref, payload)
+        scope.launch {
+            val startedAt = nowMillis()
+            if (commitLocally(tracked, write) != null) return@launch
+            try {
+                taskMutationCoordinator.reconcileStatus(resourceHref, status, occurrence, startedAt)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (!error.isConnectionFailure() && !error.isOnlySyncConflicts()) {
+                    message.value = "$SavedUploadFailedPrefix ${error.message}"
+                }
             }
         }
     }
@@ -295,11 +308,15 @@ class CalendarEditActions constructor(
 
     /** Runs [save], one edit of this class, for the editor. Ignored while an earlier save is running. */
     fun trackEditorSave(outcome: EditorSaveOutcome, save: () -> Unit) {
-        if (editorSave.value is EditorSaveState.Saving) return
-        editorSave.value = EditorSaveState.Saving
+        if (!editorSave.compareAndSet(EditorSaveState.Idle, EditorSaveState.Saving)) return
         saveToTrack = outcome
-        save()
-        saveToTrack = null
+        try {
+            save()
+        } finally {
+            // A rejected action must not strand the editor in the busy state.
+            if (saveToTrack != null) editorSave.value = EditorSaveState.Idle
+            saveToTrack = null
+        }
     }
 
     private fun takeTrackedSave(): EditorSaveOutcome? = saveToTrack.also { saveToTrack = null }
