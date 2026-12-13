@@ -18,9 +18,13 @@ fun CalendarLaunchTarget.writeTo(intent: Intent) {
 }
 
 fun CalendarLaunchTarget.Companion.readFrom(intent: Intent): CalendarLaunchTarget? {
-    val payload = intent.getStringExtra(CalendarLaunchTarget.EXTRA_TARGET)
-        ?: intent.data?.getQueryParameter(CalendarLaunchTarget.URI_PAYLOAD)
-        ?: return null
+    val payload = runCatching {
+        intent.getStringExtra(CalendarLaunchTarget.EXTRA_TARGET)
+            ?: intent.data?.takeIf {
+                it.isHierarchical && it.scheme == CalendarLaunchTarget.URI_SCHEME &&
+                    it.authority == CalendarLaunchTarget.URI_AUTHORITY
+            }?.getQueryParameter(CalendarLaunchTarget.URI_PAYLOAD)
+    }.getOrNull() ?: return null
     return decode(payload)
 }
 

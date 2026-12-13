@@ -129,23 +129,32 @@ class IcalCodec(
         collectionHref: String,
         resourceHrefPrefix: String,
         collectionColor: Int,
+        requireCompleteFeed: Boolean = false,
         checkpoint: () -> Unit = {},
     ): List<ParsedCalendarComponent> {
         val zones = TimeZoneResolver.forCalendar(rawIcs)
-        val components = components(rawIcs)
+        val components = components(rawIcs, requireCompleteFeed)
         fun series(blocks: List<ComponentBlock>): List<Pair<String, List<ComponentBlock>>> = blocks
-            .filter { block -> block.lines.any { it.name == "UID" } }
+            .filter { block ->
+                val valid = block.lines.firstOrNull { it.name == "UID" }?.value?.isNotBlank() == true
+                require(!requireCompleteFeed || valid) { "Calendar item is missing its UID." }
+                valid
+            }
             .groupBy { block -> block.lines.first { it.name == "UID" }.value }
             .toList()
         val events = series(components[ComponentType.Event].orEmpty()).mapNotNull { (uid, blocks) ->
             checkpoint()
             val href = "$resourceHrefPrefix/${feedResourceName(ComponentType.Event, uid)}.ics"
-            parseEventSeries(blocks, collectionHref, href, collectionColor, zones)
+            parseEventSeries(blocks, collectionHref, href, collectionColor, zones).also {
+                require(!requireCompleteFeed || it != null) { "Invalid calendar event." }
+            }
         }
         val tasks = series(components[ComponentType.Task].orEmpty()).mapNotNull { (uid, blocks) ->
             checkpoint()
             val href = "$resourceHrefPrefix/${feedResourceName(ComponentType.Task, uid)}.ics"
-            parseTaskSeries(blocks, collectionHref, href, collectionColor, zones)
+            parseTaskSeries(blocks, collectionHref, href, collectionColor, zones).also {
+                require(!requireCompleteFeed || it != null) { "Invalid calendar task." }
+            }
         }
         return events + tasks
     }
@@ -500,7 +509,7 @@ class IcalCodec(
         return ParsedCalendarComponent(uid, ComponentType.Task, null, task)
     }
 
-    private fun components(rawIcs: String): Map<ComponentType, List<ComponentBlock>> {
+    private fun components(rawIcs: String, requireCompleteFeed: Boolean = false): Map<ComponentType, List<ComponentBlock>> {
         val result = mutableMapOf<ComponentType, MutableList<ComponentBlock>>()
         var activeName: ComponentType? = null
         var activeLines = mutableListOf<IcalLine>()
@@ -511,8 +520,25 @@ class IcalCodec(
         // and their END must not close the outer component. The properties of a VALARM directly
         // inside the component are kept apart to read its reminder.
         var nestedDepth = 0
-        for (line in unfold(rawIcs)) {
+        // A subscription replaces the entire previous snapshot, including deletions.
+        // Never treat a partial response as an intentionally empty calendar.
+        val stack = mutableListOf<String>()
+        var sawCalendar = false
+        for (line in unfold(rawIcs.removePrefix("\uFEFF"))) {
             val upper = line.uppercase()
+            if (requireCompleteFeed) {
+                when {
+                    upper.startsWith("BEGIN:") -> {
+                        val name = upper.substringAfter(':')
+                        require(if (stack.isEmpty()) name == "VCALENDAR" else name != "VCALENDAR")
+                        if (name == "VEVENT" || name == "VTODO") require(stack.size == 1)
+                        if (name == "VCALENDAR") sawCalendar = true
+                        stack.add(name)
+                    }
+                    upper.startsWith("END:") -> require(stack.removeLastOrNull() == upper.substringAfter(':'))
+                    line.isNotBlank() -> require(stack.isNotEmpty() && ':' in line)
+                }
+            }
             when {
                 activeName == null && (upper == "BEGIN:VEVENT" || upper == "BEGIN:VTODO") -> {
                     activeName = if (upper == "BEGIN:VEVENT") ComponentType.Event else ComponentType.Task
@@ -548,6 +574,7 @@ class IcalCodec(
                 // top-level VTIMEZONE) are ignored.
             }
         }
+        require(!requireCompleteFeed || (sawCalendar && stack.isEmpty())) { "Incomplete calendar feed." }
         return result
     }
 

@@ -57,7 +57,7 @@ class ReadOnlyUrlSyncEngine internal constructor(
     suspend fun ensureCollection(account: AccountEntity) {
         val collectionHref = collectionHref(account)
         if (database.collectionDao().get(collectionHref) != null) return
-        val color = DEFAULT_COLORS[abs(account.id.hashCode()) % DEFAULT_COLORS.size]
+        val color = DEFAULT_COLORS[abs(account.id.hashCode() % DEFAULT_COLORS.size)]
         database.collectionDao().upsertAll(
             listOf(
                 CollectionEntity(
@@ -126,7 +126,7 @@ class ReadOnlyUrlSyncEngine internal constructor(
             require(raw.contains("BEGIN:VCALENDAR", ignoreCase = true) && raw.contains("END:VCALENDAR", ignoreCase = true)) {
                 "URL returned an invalid iCalendar feed."
             }
-            val fallbackColor = DEFAULT_COLORS[abs(account.id.hashCode()) % DEFAULT_COLORS.size]
+            val fallbackColor = DEFAULT_COLORS[abs(account.id.hashCode() % DEFAULT_COLORS.size)]
             val automaticColor = existing?.automaticColor
                 ?: existing?.color?.takeIf { existing.customColor == null }
                 ?: fallbackColor
@@ -138,6 +138,7 @@ class ReadOnlyUrlSyncEngine internal constructor(
                 collectionHref = collectionHref,
                 resourceHrefPrefix = collectionHref.trimEnd('/'),
                 collectionColor = color,
+                requireCompleteFeed = true,
                 checkpoint = { job?.ensureActive() },
             )
             val feedProperties = IcsCalendarProperties.parse(raw)

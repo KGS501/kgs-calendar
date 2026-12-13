@@ -757,10 +757,11 @@ fun SearchResultsList(
         scrollTargetDate,
     ) {
         if (agendaDateHierarchy) {
+            val entryKeys = SearchEntryKeys()
             AgendaTimelinePlanner.plan(
                 entries = results.map { result ->
                     AgendaTimelineEntry(
-                        key = result.stableKey(),
+                        key = entryKeys.next(result.stableKey()),
                         date = result.date,
                         sortMillis = result.sortMillis,
                         value = result,
@@ -1074,6 +1075,7 @@ fun SearchResultsList(
                 }
             } else {
                 var futureDividerInserted = false
+                val entryKeys = SearchEntryKeys()
                 groupedResults.forEach { (group, groupItems) ->
                     stickyHeader(key = "search-year-$group") {
                         SearchGroupHeader(group, stickyHeaderBackground)
@@ -1088,7 +1090,7 @@ fun SearchResultsList(
                             }
                             futureDividerInserted = true
                         }
-                        item(key = item.stableKey()) {
+                        item(key = entryKeys.next(item.stableKey())) {
                             CalendarSearchResultRow(
                                 item = item,
                                 showDate = showDate,
@@ -1199,6 +1201,17 @@ sealed interface CalendarSearchResult {
     data class TaskItem(val task: TaskEntity) : CalendarSearchResult {
         override val sortMillis: Long? = task.agendaSortMillis()
         override val date: LocalDate? = sortMillis?.toDate()
+    }
+}
+
+/** Moved occurrences can share a resource and a start. Lazy lists still need distinct keys. */
+class SearchEntryKeys {
+    private val counts = mutableMapOf<String, Int>()
+
+    fun next(key: String): String {
+        val index = counts[key] ?: 0
+        counts[key] = index + 1
+        return if (index == 0) key else "duplicate-$index-$key"
     }
 }
 

@@ -19,6 +19,21 @@ class CalendarOccurrenceSearchTest {
     private val search = CalendarOccurrenceSearch(zone)
 
     @Test
+    fun twoOccurrencesMovedOntoTheSameSlotRemainDistinctAndExclusionsStayExcluded() {
+        val date = LocalDate.of(2026, 8, 17)
+        val master = event(title = "Team sync", startDate = date, recurrenceRule = "FREQ=DAILY;COUNT=2")
+        val secondId = master.startsAtMillis + 86_400_000L
+        val moved = master.copy(recurrenceOverridesJson = RecurrenceOverrideCodec.encodeEvents(
+            listOf(EventRecurrenceOverride.fromEvent(secondId, master)),
+        ))
+        fun results(item: EventEntity) = search.events(
+            listOf(item), "Team sync", CalendarSearchMode.Text, startOfDay(date), startOfDay(date.plusDays(1)),
+        )
+        assertEquals(2, results(moved).size)
+        assertEquals(1, results(moved.copy(exDatesCsv = secondId.toString())).size)
+    }
+
+    @Test
     fun supersededSearchCanCancelBetweenCalendarMasters() {
         var checks = 0
         val masters = (1..4).map { index ->

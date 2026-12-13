@@ -25,6 +25,30 @@ data class EditorScheduleState(
     val allDay: Boolean,
     val lastValidPreview: EditorSchedulePreview?,
 ) {
+    /** Move the two ends together in local calendar time, including across midnight and DST. */
+    fun moveEventStart(
+        dateText: String = startDateText,
+        timeText: String = startTimeText,
+    ): EditorScheduleState {
+        val edited = copy(startDateText = dateText, startTimeText = timeText)
+        val oldDate = parseDateIfEnabled(hasStartDate, startDateText) ?: return edited.recalculatePreview()
+        val endDate = parseDateIfEnabled(hasEndDate, endDateText) ?: return edited.recalculatePreview()
+        val date = parseDateIfEnabled(hasStartDate, dateText) ?: return edited.recalculatePreview()
+        if (allDay) {
+            val days = ChronoUnit.DAYS.between(oldDate, endDate)
+            if (days < 0) return edited.recalculatePreview()
+            return edited.copy(endDateText = date.plusDays(days).toString()).recalculatePreview()
+        }
+        val oldTime = parseTimeIfEnabled(hasStartTime, startTimeText) ?: return edited.recalculatePreview()
+        val endTime = parseTimeIfEnabled(hasEndTime, endTimeText) ?: return edited.recalculatePreview()
+        val time = parseTimeIfEnabled(hasStartTime, timeText) ?: return edited.recalculatePreview()
+        val minutes = ChronoUnit.MINUTES.between(oldDate.atTime(oldTime), endDate.atTime(endTime))
+        if (minutes < 0) return edited.recalculatePreview()
+        val end = date.atTime(time).plusMinutes(minutes)
+        return edited.copy(endDateText = end.date.toString(), endTimeText = end.time.format(TIME_FORMATTER))
+            .recalculatePreview()
+    }
+
     fun applyTimelineChange(preview: EditorSchedulePreview): EditorScheduleState = copy(
         startDateText = preview.date.toString(),
         endDateText = preview.date.toString(),
@@ -52,7 +76,7 @@ data class EditorScheduleState(
             } else {
                 val effectiveStart = startTime ?: LocalTime.MIDNIGHT
                 val effectiveEnd = endTime ?: LocalTime.MAX_TIME
-                !endDate.atTime(effectiveEnd).isAfter(startDate.atTime(effectiveStart))
+                endDate.atTime(effectiveEnd).isBefore(startDate.atTime(effectiveStart))
             }
             if (invalidRange) return this
         }

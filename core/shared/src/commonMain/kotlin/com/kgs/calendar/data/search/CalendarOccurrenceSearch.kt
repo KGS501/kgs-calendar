@@ -46,19 +46,9 @@ class CalendarOccurrenceSearch(
             if (!masterMatches && !matchingOverrideExists) {
                 emptyList()
             } else if (master.hasRecurrence()) {
-                val expanded = eventExpander.expand(master, rangeStartMillis, rangeEndMillis)
-                val movedIntoWindow = overrides
-                    .asSequence()
-                    .filterNot { it.status.equals("CANCELLED", ignoreCase = true) }
-                    .map { it.applyTo(master) }
-                    .filter { it.intersects(rangeStartMillis, rangeEndMillis) }
-                    .toList()
-                (expanded + movedIntoWindow)
-                    .filter { it.intersects(rangeStartMillis, rangeEndMillis) }
-                    .distinctBy { occurrence ->
-                        overrides.firstOrNull { it.matchesOccurrence(occurrence) }?.recurrenceIdMillis
-                            ?: occurrence.startsAtMillis
-                    }
+                // The expander resolves moved exceptions by recurrence ID, including
+                // moves into this window. Two IDs can legitimately occupy the same slot.
+                eventExpander.expand(master, rangeStartMillis, rangeEndMillis)
                     .filter { masterMatches || it.matches(normalizedQuery, mode) }
             } else {
                 listOf(master)
@@ -86,20 +76,9 @@ class CalendarOccurrenceSearch(
             if (!masterMatches && !matchingOverrideExists) {
                 emptyList()
             } else if (master.hasRecurrence()) {
-                val expanded = taskExpander.expand(master, rangeStartMillis, rangeEndMillis)
-                val movedIntoWindow = overrides
-                    .asSequence()
-                    .map { it.applyTo(master) }
-                    .filter { it.intersects(rangeStartMillis, rangeEndMillis) }
-                    .toList()
-                val occurrences = (expanded + movedIntoWindow)
-                    .filter { it.intersects(rangeStartMillis, rangeEndMillis) }
-                    .distinctBy { occurrence ->
-                        overrides.firstOrNull { it.matchesOccurrence(occurrence) }?.recurrenceIdMillis
-                            ?: occurrence.startAtMillis
-                            ?: occurrence.dueAtMillis
-                            ?: 0L
-                    }
+                // The expander resolves moved exceptions by recurrence ID, including
+                // moves into this window. Two IDs can legitimately occupy the same slot.
+                val occurrences = taskExpander.expand(master, rangeStartMillis, rangeEndMillis)
                     .filter { masterMatches || it.matches(normalizedQuery, mode) }
                 if (occurrences.isEmpty() && masterMatches && master.startAtMillis == null && master.dueAtMillis == null) {
                     listOf(master)
@@ -116,9 +95,6 @@ class CalendarOccurrenceSearch(
 private fun EventEntity.hasRecurrence(): Boolean =
     !recurrenceRule.isNullOrBlank() || !rDatesCsv.isNullOrBlank()
 
-private fun EventEntity.intersects(rangeStartMillis: Long, rangeEndMillis: Long): Boolean =
-    startsAtMillis < rangeEndMillis && endsAtMillis.coerceAtLeast(startsAtMillis + 1L) > rangeStartMillis
-
 private fun EventEntity.matches(query: String, mode: CalendarSearchMode): Boolean {
     val labelsMatch = categories.containsQuery(query)
     val textMatches = listOf(title, description, location, organizerJson, attendeesJson)
@@ -132,15 +108,6 @@ private fun EventEntity.matches(query: String, mode: CalendarSearchMode): Boolea
 
 private fun TaskEntity.hasRecurrence(): Boolean =
     !recurrenceRule.isNullOrBlank() || !rDatesCsv.isNullOrBlank()
-
-private fun TaskEntity.intersects(rangeStartMillis: Long, rangeEndMillis: Long): Boolean {
-    val start = startAtMillis ?: dueAtMillis ?: return false
-    val end = when {
-        dueAtMillis != null && dueAtMillis > start -> dueAtMillis
-        else -> start + 1L
-    }
-    return start < rangeEndMillis && end > rangeStartMillis
-}
 
 private fun TaskEntity.matches(query: String, mode: CalendarSearchMode): Boolean {
     val labelsMatch = categories.containsQuery(query)

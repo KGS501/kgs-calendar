@@ -56,10 +56,17 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         val following = overrides.filter { it.thisAndFuture }.sortedBy { it.recurrenceIdMillis }
         // A RANGE exception can bring occurrences into the window from outside of it.
         val shifts = following.map { it.startsAtMillis - it.recurrenceIdMillis }
+        // A local day can be longer than the master's day. Include candidates across
+        // clock changes, then check their actual local end below. A RANGE change may
+        // also lengthen later occurrences without moving their start.
+        val durationGrowth = following.maxOfOrNull {
+            (it.endsAtMillis - it.startsAtMillis) - (master.endsAtMillis - master.startsAtMillis)
+        }?.coerceAtLeast(0L) ?: 0L
+        val padding = if (master.allDay || following.isNotEmpty()) DAY_MILLIS else 0L
         val originals = originalOccurrences(
             master,
-            rangeStartMillis - (shifts.maxOrNull() ?: 0L).coerceAtLeast(0L),
-            rangeEndMillis - (shifts.minOrNull() ?: 0L).coerceAtMost(0L),
+            rangeStartMillis - (shifts.maxOrNull() ?: 0L).coerceAtLeast(0L) - durationGrowth - padding,
+            rangeEndMillis - (shifts.minOrNull() ?: 0L).coerceAtMost(0L) + if (following.isEmpty()) 0L else padding,
         ).distinctBy { it.startsAtMillis }
         val exact = overrides.associateBy { it.recurrenceIdMillis }
         val entries = originals.mapNotNull { occurrence ->
@@ -92,7 +99,7 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
     /** The occurrence moves as far on the clock as the exception that starts its range. */
     private fun EventRecurrenceOverride.applyToLater(occurrence: EventEntity, zone: ZoneId): EventEntity {
         val start = shiftedByWallClock(occurrence.startsAtMillis, recurrenceIdMillis, startsAtMillis, zone)
-        return applyTo(occurrence).copy(startsAtMillis = start, endsAtMillis = start + (endsAtMillis - startsAtMillis))
+        return applyTo(occurrence).occurrenceStartingAt(start, endsAtMillis - startsAtMillis, zone)
     }
 
     private fun EventEntity.seriesZone(): ZoneId =
