@@ -43,6 +43,7 @@ internal fun WidgetListRow.toRemoteViews(
     palette: WidgetPalette,
     sourceKind: KgsWidgetKind,
     appWidgetId: Int,
+    widthDp: Int = 320,
 ): RemoteViews {
     if (type == WidgetListRowType.Empty) {
         val views = RemoteViews(packageName, R.layout.widget_tasks_empty_row)
@@ -63,9 +64,7 @@ internal fun WidgetListRow.toRemoteViews(
     if (type == WidgetListRowType.Now) {
         val views = RemoteViews(packageName, R.layout.widget_day_now_row)
         views.setTextViewText(R.id.widget_day_now_time, title)
-        views.widgetTextColor(R.id.widget_day_now_time, palette, palette.onAccent)
-        views.widgetBackground(R.id.widget_day_now_time, palette, palette.sortBackgroundRes)
-        views.setInt(R.id.widget_day_now_line, "setBackgroundColor", palette.text.withAlpha(if (palette.rootBackgroundColor.isDarkColor()) 0.62f else 0.52f))
+        views.bindCurrentTime(palette, R.id.widget_day_now_time, R.id.widget_day_now_line)
         return views
     }
     val locale = context.resources.configuration.locales[0]
@@ -73,13 +72,19 @@ internal fun WidgetListRow.toRemoteViews(
     val animated = priorityMotionEnabled && !completed && android.animation.ValueAnimator.areAnimatorsEnabled()
     val layout = nativeCardLayout(priority, animated, stableId)
     val views = RemoteViews(packageName, layout)
-    val inset = if (agenda) 5 else 9
+    // At the minimum launcher width the date and status can otherwise consume the entire row.
+    val narrow = widthDp < 160
+    val inset = if (narrow) 2 else if (agenda) 5 else 9
+    val padding = context.dpToPx(if (narrow) 4 else 8)
+    views.setViewPadding(R.id.widget_native_content, padding, 0, padding, 0)
     views.setViewPadding(
-        R.id.widget_native_row, context.dpToPx(inset + depth.coerceIn(0, 5) * 14),
+        R.id.widget_native_row, context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 14)),
         context.dpToPx(2), context.dpToPx(inset), context.dpToPx(2),
     )
     if (agenda) {
         views.setViewVisibility(R.id.widget_native_date, View.VISIBLE)
+        views.setInt(R.id.widget_native_date, "setWidth", context.dpToPx(if (narrow) 30 else 46))
+        views.setTextViewTextSize(R.id.widget_native_date, TypedValue.COMPLEX_UNIT_SP, if (narrow) 10f else 12f)
         val format = DateTimeFormatter.ofPattern("MMM\nd", locale)
         val dates = listOfNotNull(date, spanEndDate).joinToString("\n–\n") { it.format(format) }
         views.setTextViewText(R.id.widget_native_date, if (showAgendaDate) dates else "")

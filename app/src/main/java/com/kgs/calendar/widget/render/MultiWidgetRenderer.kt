@@ -94,6 +94,7 @@ internal class MultiWidgetRenderer(
         views.setViewVisibility(R.id.widget_empty, View.GONE)
         views.setViewVisibility(R.id.widget_list, View.VISIBLE)
         views.bindDirectCollectionItems(
+            widthDp = size.widthDp,
             context = textContext,
             packageName = packageName,
             palette = palette,

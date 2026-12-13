@@ -11,52 +11,59 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_native_card" />
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/widget_native_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:minHeight="38dp"
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
 
-        <include layout="@layout/widget_native_status" />
-
+        <!-- Centre the group, keeping the checkbox at the first line even when the title wraps. -->
         <LinearLayout
-            android:id="@+id/widget_native_labels"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:minHeight="38dp"
-            android:orientation="vertical"
-            android:paddingVertical="3dp">
-            <TextView
-                android:id="@+id/widget_native_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:maxLines="2"
-                android:textSize="13sp" />
-            <TextView
-                android:id="@+id/widget_native_meta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:textSize="11sp" />
-        </LinearLayout>
+            android:layout_gravity="center_vertical"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/widget_native_children"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:minWidth="36dp"
-            android:textSize="13sp"
-            android:visibility="gone" />
-    </LinearLayout>
+            <include layout="@layout/widget_native_status" />
+
+            <LinearLayout
+                android:id="@+id/widget_native_labels"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingVertical="5dp">
+                <TextView
+                    android:id="@+id/widget_native_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/widget_native_meta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_native_children"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:minWidth="36dp"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

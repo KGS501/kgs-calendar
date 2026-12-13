@@ -141,8 +141,8 @@ internal fun dayTimelineBitmap(
             val minute = now.hour * 60 + now.minute - WIDGET_DAY_START_HOUR * 60
             val y = timelineTop + minute / 60f * rowHeight
             val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = palette.accent
-                strokeWidth = 1.4f
+                color = if (dark) 0x9EFFFFFF.toInt() else 0x851D1511.toInt()
+                strokeWidth = 1f
                 strokeCap = Paint.Cap.ROUND
             }
             canvas.drawLine(gridLeft, y, widthDp.toFloat(), y, nowPaint)
@@ -246,6 +246,11 @@ private fun drawDayChip(
         textSize = (titleSize - 1.5f).coerceAtLeast(6.5f)
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
     }
+    val titleBaseline = if (showMeta) {
+        rect.top + 8f + titleSize
+    } else {
+        rect.centerY() - (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
+    }
     val statusSpace = if (item.isTask) titleSize + 8f else 0f
     if (item.isTask) {
         val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -253,16 +258,12 @@ private fun drawDayChip(
             style = Paint.Style.STROKE
             strokeWidth = 1.25f
         }
-        canvas.drawCircle(rect.left + 8f, rect.top + rect.height() / 2f, (titleSize * 0.42f).coerceAtLeast(3f), statusPaint)
+        val titleCenter = titleBaseline + (titlePaint.ascent() + titlePaint.descent()) / 2f
+        canvas.drawCircle(rect.left + 8f, titleCenter, (titleSize * 0.42f).coerceAtLeast(3f), statusPaint)
     }
     val textStart = rect.left + 7f + statusSpace
     val textEnd = rect.right - 7f
     val textWidth = (textEnd - textStart).coerceAtLeast(0f)
-    val titleBaseline = if (showMeta) {
-        rect.top + 8f + titleSize
-    } else {
-        rect.centerY() - (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
-    }
     canvas.drawText(ellipsizeForPaint(item.title, titlePaint, textWidth), textStart, titleBaseline, titlePaint)
     if (showMeta && item.meta.isNotBlank()) {
         val metaBaseline = titleBaseline + titleSize + 1f

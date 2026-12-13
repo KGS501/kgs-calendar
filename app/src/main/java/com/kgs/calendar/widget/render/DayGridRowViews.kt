@@ -54,6 +54,12 @@ internal fun WidgetDayGridRow.toRemoteViews(
     views.setOnClickFillInIntent(R.id.widget_day_hour_root, openDayFillInIntent())
     views.removeAllViews(R.id.widget_day_slots)
     val first = hour
+    // Keep the 18 dp marker inside this collection row, including at the hour boundary.
+    val clockHeight = 18f
+    val clockTop = if (first != null && nowMinute != null) {
+        ((nowMinute - first * 60) * hourRowHeightDp / 60f - clockHeight / 2)
+            .coerceIn(0f, (rowHeightDp - clockHeight).coerceAtLeast(0f))
+    } else null
     views.setViewVisibility(R.id.widget_day_boundary, if (first == null) View.VISIBLE else View.GONE)
     if (first == null) {
         views.setTextViewText(R.id.widget_day_boundary, daySwitchLabel.orEmpty())
@@ -61,24 +67,20 @@ internal fun WidgetDayGridRow.toRemoteViews(
     } else {
         repeat(hourCount) { offset ->
             val slot = RemoteViews(packageName, R.layout.widget_day_slot)
-            slot.setTextViewText(R.id.widget_day_hour_label, "%02d:00".format(first + offset))
+            // The translucent pill must not show an hour underneath it. Match widget_day_slot.
+            val labelTop = offset * hourRowHeightDp + 2f
+            val covered = clockTop != null && clockTop < labelTop + 12f && clockTop + clockHeight > labelTop
+            slot.setTextViewText(R.id.widget_day_hour_label, if (covered) "" else "%02d:00".format(first + offset))
             slot.widgetTextColor(R.id.widget_day_hour_label, palette, palette.muted)
             slot.widgetBackground(R.id.widget_day_slot_fill, palette, palette.itemBackgroundRes)
             views.addStableView(R.id.widget_day_slots, slot, first + offset)
         }
     }
     // TextClock ticks in the launcher. Only the marker's position needs a provider update.
-    val marker = nowMinute
-    val showMarker = first != null && marker != null
-    views.setViewVisibility(R.id.widget_day_now_overlay, if (showMarker) View.VISIBLE else View.GONE)
-    if (first != null && marker != null) {
-        val top = ((marker - first * 60) * hourRowHeightDp / 60f - 9f).coerceIn(0f, (rowHeightDp - 18f).coerceAtLeast(0f))
-        views.setViewLayoutMargin(R.id.widget_day_now_overlay, RemoteViews.MARGIN_TOP, top, TypedValue.COMPLEX_UNIT_DIP)
-        views.widgetBackground(R.id.widget_day_live_clock, palette, palette.badgeBackgroundRes)
-        views.widgetTextColor(R.id.widget_day_live_clock, palette, palette.onAccent)
-        if (palette.light != null && palette.night != null) {
-            views.setColorInt(R.id.widget_day_live_line, "setBackgroundColor", palette.light.text, palette.night.text)
-        } else views.setInt(R.id.widget_day_live_line, "setBackgroundColor", palette.text)
+    views.setViewVisibility(R.id.widget_day_now_overlay, if (clockTop != null) View.VISIBLE else View.GONE)
+    if (clockTop != null) {
+        views.setViewLayoutMargin(R.id.widget_day_now_overlay, RemoteViews.MARGIN_TOP, clockTop, TypedValue.COMPLEX_UNIT_DIP)
+        views.bindCurrentTime(palette, R.id.widget_day_live_clock, R.id.widget_day_live_line)
     }
     bindTouchTargets(views, context, packageName, palette, widthDp, R.id.widget_day_hour_overlay, appWidgetId, true)
 }
@@ -129,11 +131,12 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_TOP, top, dip)
         card.setViewLayoutHeight(R.id.widget_native_row, height, dip)
         card.setViewLayoutHeight(R.id.widget_native_content, height, dip)
-        card.setViewLayoutHeight(R.id.widget_native_labels, height, dip)
-        card.setViewPadding(R.id.widget_native_labels, 0, 0, 0, 0)
+        // The labels and checkmark stay centred as a group in tall appointments.
+        card.setViewPadding(R.id.widget_native_labels, 0, context.dpToPx(4), 0, context.dpToPx(4))
         card.setViewPadding(R.id.widget_native_content, context.dpToPx(6), 0, context.dpToPx(4), 0)
         card.setViewLayoutWidth(R.id.widget_native_status, 25f, dip)
         card.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 11f)
+        card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 9.5f)
         card.setInt(R.id.widget_native_title, "setMaxLines", 1)
         card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
         val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID

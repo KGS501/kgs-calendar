@@ -67,6 +67,7 @@ internal class CollectionWidgetRenderer(
             dataSource.listRows(kind, settings, appWidgetId)
         }
         views.bindDirectCollectionItems(
+            widthDp = size.widthDp,
             context = textContext,
             packageName = packageName,
             palette = palette,

@@ -18,12 +18,13 @@ internal fun RemoteViews.bindDirectCollectionItems(
     rows: List<WidgetListRow>,
     sourceKind: KgsWidgetKind,
     appWidgetId: Int,
+    widthDp: Int = 320,
 ) {
     val builder = RemoteViewsCompat.RemoteCollectionItems.Builder()
         .setHasStableIds(true)
         .setViewTypeCount(WIDGET_COLLECTION_VIEW_TYPE_COUNT)
     rows.forEach { row ->
-        builder.addItem(row.stableId, row.toRemoteViews(context, packageName, palette, sourceKind, appWidgetId))
+        builder.addItem(row.stableId, row.toRemoteViews(context, packageName, palette, sourceKind, appWidgetId, widthDp))
     }
     RemoteViewsCompat.setRemoteAdapter(context, this, appWidgetId, R.id.widget_list, builder.build())
 }
