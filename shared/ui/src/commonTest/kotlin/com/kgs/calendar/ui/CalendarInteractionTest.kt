@@ -30,7 +30,7 @@ class CalendarInteractionTest {
     fun shrinkingGroupsKeepTheHeldHeaderAtItsStartingPosition() {
         val anchor = GroupFoldAnchor(index = 2, top = 476, height = 720)
         for ((top, height) in listOf(476 to 720, 345 to 541, 240 to 361, 152 to 228)) {
-            val padding = anchor.offset(top, height)
+            val padding = anchor.offset(top, height, anchor.index)
             assertEquals(476, padding + top)
             assertTrue(padding + height <= anchor.height)
         }
@@ -40,10 +40,22 @@ class CalendarInteractionTest {
     fun upwardDropSettlesDirectlyFromThePointerToTheFirstSlot() {
         val held = GroupFoldAnchor(index = 2, top = 476, height = 720)
         val released = held.released(0, -489f, listOf(76, 76, 76))
-        val offsets = listOf(228, 350, 474, 598, 720).map { released.offset(0, it) }
+        val offsets = listOf(228, 350, 474, 598, 720).map { released.offset(0, it, 0) }
         assertEquals(-13, offsets.first())
         assertEquals(0, offsets.last())
         assertEquals(offsets.sorted(), offsets)
+    }
+
+    @Test
+    fun downwardDropDoesNotPullEarlierGroupsToThePointer() {
+        val held = GroupFoldAnchor(index = 0, top = 0, height = 720)
+        val released = held.released(2, 382f, listOf(76, 76, 76))
+        assertEquals(230, released.offset(152, 228, 2))
+        for (height in listOf(228, 350, 474, 598, 720)) {
+            assertEquals(0, released.offset(152, height, 0))
+            assertEquals(0, released.offset(152, height, 1))
+        }
+        assertEquals(0, released.offset(476, 720, 2))
     }
 
     @Test

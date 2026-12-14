@@ -82,22 +82,25 @@ internal data class GroupFoldAnchor(
     val height: Int,
     private val drop: Drop? = null,
 ) {
-    data class Drop(val offset: Int, val remainingHeight: Int)
+    data class Drop(val stackOffset: Int, val cardOffset: Int, val remainingHeight: Int)
 
     fun released(destination: Int, delta: Float, sizes: List<Int>): GroupFoldAnchor {
-        // At release the translated card becomes a normal row in its new slot. Start
-        // the stack exactly at the pointer, then unwind its offset with the expansion.
+        // The released card may be well beyond the collapsed stack. Only that card
+        // follows the pointer. The neighbours start exactly where folding left them.
+        val total = sizes.sum()
+        val stack = offset(sizes.take(index).sum(), total, index)
         val reordered = sizes.toMutableList().apply { add(destination, removeAt(index)) }
-        val offset = top + delta.roundToInt() - reordered.take(destination).sum()
-        return copy(index = destination, drop = Drop(offset, height - sizes.sum()))
+        val card = top + delta.roundToInt() - reordered.take(destination).sum()
+        return copy(index = destination, drop = Drop(stack, card, height - total))
     }
 
-    fun offset(currentTop: Int, currentHeight: Int): Int {
+    fun offset(currentTop: Int, currentHeight: Int, rowIndex: Int): Int {
         val remaining = (height - currentHeight).coerceAtLeast(0)
         if (drop == null) return (top - currentTop).coerceIn(0, remaining)
         if (drop.remainingHeight <= 0) return 0
         val fraction = (remaining.toFloat() / drop.remainingHeight).coerceAtMost(1f)
-        return (drop.offset * fraction).roundToInt()
+        val initial = if (rowIndex == index) drop.cardOffset else drop.stackOffset
+        return (initial * fraction).roundToInt()
     }
 }
 
@@ -106,11 +109,11 @@ private fun AnchoredGroups(anchor: GroupFoldAnchor?, content: @Composable () -> 
     Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, constraints ->
         val rows = children.map { it.measure(constraints.copy(minHeight = 0)) }
         val height = rows.sumOf { it.height }
-        val top = anchor?.offset(rows.take(anchor.index).sumOf { it.height }, height) ?: 0
+        val top = if (anchor == null) 0 else rows.take(anchor.index).sumOf { it.height }
         layout(constraints.maxWidth, maxOf(height, anchor?.height ?: 0)) {
-            var y = top
-            rows.forEach { row ->
-                row.placeRelative(0, y)
+            var y = 0
+            rows.forEachIndexed { index, row ->
+                row.placeRelative(0, y + (anchor?.offset(top, height, index) ?: 0))
                 y += row.height
             }
         }
