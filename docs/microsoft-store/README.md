@@ -88,8 +88,8 @@ panel pinned. The dark pair uses dark mode.
 
 ## Later updates
 
-1. Raise `appVersionName` in `desktopApp/build.gradle.kts`, or `windowsRebuild` for a fixed build under
-   the same version name. The Store only takes a higher version.
+1. Increment the preview suffix of `kgsAppVersion` in `gradle.properties` for every
+   testing build. The Store only takes a higher version.
    The package's version comes from it, and its last number is always 0.
 2. Run the workflow and upload the new `.msix` in a new submission.
 
@@ -134,17 +134,12 @@ listed there.
 
 The owner decides when a beta is ready; nobody promotes it without them.
 
-1. Run the workflow with **publish** set to `production` and **source_ref** set to the tested tag.
-   The publish step waits in the `store-production` environment until the owner approves it on the
-   run's page in GitHub; then it uploads the package as a production update and submits it. Change
-   "What's new" in Partner Center first if it should say something new. Or, in Partner Center, open
-   **Internal testing** and make its package available to everyone (Partner Center calls this
-   creating a submission from the flight).
-2. Or ship a final build of its own in a normal update submission (see above). Mind the numbers: a
-   final V.2.0.2 maps to 2.0.200, *below* its betas (V.2.0.2-1 is 2.0.201), so it can't replace a
-   published beta package. Either promote the tested beta's package as in step 1, or give the final
-   build a `windowsRebuild` above the last beta's number (V.2.0.2 with `windowsRebuild = 2` is
-   2.0.202).
+1. Build the production release from the tested code with the preview suffix removed.
+   The final installer uses slot 99 of the patch, so it updates over that patch's previews.
+   For example, V.2.1.0-2 installs as 2.1.3 and V.2.1.0 installs as 2.1.99.
+2. Run the workflow with **publish** set to `production` and **source_ref** set to the final tag.
+   The publish step waits for owner approval in the `store-production` environment on GitHub.
+   Update the release notes in Partner Center before approving it.
 
 After the production update is out, the flight's package is lower than production and the testers get
 production again until the next beta.

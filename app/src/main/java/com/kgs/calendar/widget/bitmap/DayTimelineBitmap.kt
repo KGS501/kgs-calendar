@@ -5,6 +5,8 @@ import kotlinx.datetime.*
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -198,7 +200,7 @@ private fun drawDayTimedItem(
     timelineTop: Float,
     rowHeight: Float,
 ) {
-    val laneGap = 2f
+    val laneGap = 1f
     val laneWidth = ((gridWidth - laneGap * (layout.laneCount - 1)) / layout.laneCount).coerceAtLeast(14f)
     val left = gridLeft + layout.lane * (laneWidth + laneGap)
     val top = timelineTop + layout.startMinute / 60f * rowHeight + 1f
@@ -246,11 +248,7 @@ private fun drawDayChip(
         textSize = (titleSize - 1.5f).coerceAtLeast(6.5f)
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
     }
-    val titleBaseline = if (showMeta) {
-        rect.top + 8f + titleSize
-    } else {
-        rect.centerY() - (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
-    }
+    val titleBaseline = rect.top + min(4f, (rect.height() - titleSize).coerceAtLeast(0f) / 2f) - titlePaint.ascent()
     val statusSpace = if (item.isTask) titleSize + 8f else 0f
     if (item.isTask) {
         val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -264,11 +262,24 @@ private fun drawDayChip(
     val textStart = rect.left + 7f + statusSpace
     val textEnd = rect.right - 7f
     val textWidth = (textEnd - textStart).coerceAtLeast(0f)
-    canvas.drawText(ellipsizeForPaint(item.title, titlePaint, textWidth), textStart, titleBaseline, titlePaint)
+    if (textWidth <= 0f) return
+    fun drawLine(text: String, paint: Paint, baseline: Float) {
+        if (paint.measureText(text) > textWidth) {
+            paint.shader = LinearGradient(
+                maxOf(textStart, textEnd - 10f), 0f, textEnd, 0f,
+                paint.color, paint.color.withAlpha(0f), Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawText(text, textStart, baseline, paint)
+    }
+    canvas.save()
+    canvas.clipRect(textStart, rect.top, textEnd, rect.bottom)
+    drawLine(item.title, titlePaint, titleBaseline)
     if (showMeta && item.meta.isNotBlank()) {
         val metaBaseline = titleBaseline + titleSize + 1f
         if (metaBaseline < rect.bottom - 3f) {
-            canvas.drawText(ellipsizeForPaint(item.meta, metaPaint, textWidth), textStart, metaBaseline, metaPaint)
+            drawLine(item.meta, metaPaint, metaBaseline)
         }
     }
+    canvas.restore()
 }

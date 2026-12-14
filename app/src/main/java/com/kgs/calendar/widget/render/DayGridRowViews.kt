@@ -120,7 +120,9 @@ private fun WidgetDayGridRow.bindTouchTargets(
         val item = target.item
         val animated = priorityAnimationsEnabled && item.hasDayPriorityMotion() &&
             android.animation.ValueAnimator.areAnimatorsEnabled()
+        // Events have no pulse. Use the full lane instead of reserving a percentage for a halo.
         val layout = nativeCardLayout(item.priority, animated, item.stableKey.hashCode().toLong())
+            .let { if (it == R.layout.widget_native_static) R.layout.widget_day_native_static else it }
         val card = RemoteViews(packageName, layout)
         val height = target.heightDp.coerceAtMost(rowHeightDp)
         val top = target.topDp.coerceAtMost(rowHeightDp - height)
@@ -150,7 +152,10 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewLayoutWidth(R.id.widget_native_status, 25f, dip)
         card.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 11f)
         card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 9.5f)
-        card.setInt(R.id.widget_native_title, "setMaxLines", 1)
+        card.setInt(R.id.widget_native_content, "setGravity", android.view.Gravity.TOP)
+        // Keep the entire line in the TextView layout so its trailing fading edge
+        // is only drawn when there is actual overflow.
+        card.setBoolean(R.id.widget_native_title, "setSingleLine", true)
         card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
         val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
         if (inList) {

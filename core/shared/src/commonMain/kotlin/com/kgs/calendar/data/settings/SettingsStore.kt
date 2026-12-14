@@ -85,6 +85,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             dayWidgetStartHour = dayWidgetStartHour(prefs),
             dayWidgetThemeMode = dayWidgetThemeMode(prefs),
             firstDayOfWeek = firstDayOfWeek(prefs),
+            showCalendarWeeks = prefs[KEY_SHOW_CALENDAR_WEEKS] ?: DEFAULT_SHOW_CALENDAR_WEEKS,
             languageMode = languageMode(prefs),
             maxVisibleAllDayItems = maxVisibleAllDayItems(prefs),
             monthWidgetColorMode = monthWidgetColorMode(prefs),
@@ -478,7 +479,9 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     // Evaluate both keys from the same snapshot so onboarding can never flash release notes.
     val whatsNewPending: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[KEY_WELCOME_COMPLETED] == true && prefs[KEY_LAST_WHATS_NEW] != WHATS_NEW_RELEASE
+        val previous = prefs[KEY_LAST_WHATS_NEW]
+        val seen = if (previous == "2.1") "V.2.1.0" else previous
+        prefs[KEY_WELCOME_COMPLETED] == true && seen != WHATS_NEW_RELEASE
     }
 
     suspend fun dismissWhatsNew() {
@@ -1015,7 +1018,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_EVENT_FIELD_ORDER = stringPreferencesKey("event_field_order")
         private val KEY_TASK_FIELD_ORDER = stringPreferencesKey("task_field_order")
         // One set of highlights per feature release, shared by its preview and patch builds.
-        const val WHATS_NEW_RELEASE = "2.1"
+        const val WHATS_NEW_RELEASE = "V.2.1.0"
         private val KEY_LAST_WHATS_NEW = stringPreferencesKey("last_whats_new")
         private val KEY_WELCOME_COMPLETED = booleanPreferencesKey("welcome_completed")
         private val KEY_SHOW_DISABLED_ANDROID_PROVIDER_CALENDARS = booleanPreferencesKey("show_disabled_android_provider_calendars")

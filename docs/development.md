@@ -4,6 +4,16 @@ KGS Calendar for Android, iPhone, iPad and Windows is built from the same Kotlin
 Multiplatform. This page covers how the apps are put together, how to build and test them, and how
 they are released. The project overview is in the [README](../README.md).
 
+## Testing versions
+
+Build the Android and Windows previews from the same pushed commit. Record its full SHA
+with both uploads and verify the checked-out SHA on each machine before packaging.
+Increment the suffix of `kgsAppVersion` in `gradle.properties` once per new testing iteration,
+for example from `V.2.1.0-1` to `V.2.1.0-2`. Both packages use this value.
+Increment Android's version code as well. Use the complete preview name in Play Console.
+The release highlights always show the full base version, e.g. `V.2.1.0`. Remove the suffix
+from `kgsAppVersion` when building for production.
+
 ## Windows app
 
 The Windows app (`:desktopApp`) runs the same screens, view models, sync and database as the
@@ -24,7 +34,7 @@ parts:
   startup task, keeps its data in its package, and doesn't build a class archive.
 - Running the installer while the app is open closes it and starts the new version afterwards.
   Windows only installs over a lower version, so every build handed out needs a higher
-  `appVersionName` in `desktopApp/build.gradle.kts` (V.2.0.0 is installer version 2.0.0, V.2.0.0-1 is 2.0.1, V.2.0.1 is 2.0.100).
+  `kgsAppVersion` in `gradle.properties` (V.2.1.0-2 is installer version 2.1.3, V.2.1.0 is 2.1.99).
 
 Windows at least 760 dp wide get the desktop layout (`ui/desktop`): a sidebar with the month and
 the calendars, a toolbar with back/today/forward, search, views, create and tasks, a task pane

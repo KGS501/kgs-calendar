@@ -5,12 +5,11 @@ package com.kgs.calendar.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,7 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -240,8 +243,16 @@ private fun MorphMenuPopupContent(
         val marginPx = with(density) { MorphMenuMargin.roundToPx() }
         val peek = remember { PeekRows() }
         SharedTransitionLayout(Modifier.fillMaxSize()) {
-            rememberTransition(transitionState).AnimatedContent(
-                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+            val transition = rememberTransition(transitionState)
+            val reveal by transition.animateFloat(
+                transitionSpec = { tween(MotionMedium, easing = MotionStandard) },
+                label = "menuReveal",
+            ) { if (it) 1f else 0f }
+            transition.AnimatedContent(
+                transitionSpec = {
+                    fadeIn(tween(MotionShort, easing = MotionStandard)) togetherWith
+                        fadeOut(tween(MotionMedium, easing = MotionStandard))
+                },
                 modifier = Modifier.fillMaxSize(),
             ) { open ->
                 CompositionLocalProvider(LocalMorphMenuScopes provides MorphMenuScopes(this@SharedTransitionLayout, this)) {
@@ -251,14 +262,6 @@ private fun MorphMenuPopupContent(
                             Box(
                                 modifier = Modifier
                                     .offset { IntOffset(local.left.roundToInt(), local.top.roundToInt()) }
-                                    .sharedBounds(
-                                        rememberSharedContentState(MorphMenuContainerKey),
-                                        this@AnimatedContent,
-                                        enter = fadeIn(tween(MotionShort, easing = MotionStandard)),
-                                        exit = fadeOut(tween(MotionShort, easing = MotionStandard)),
-                                        boundsTransform = MorphMenuBoundsTransform,
-                                        resizeMode = MorphMenuResize,
-                                    )
                                     .size(with(density) { local.width.toDp() }, with(density) { local.height.toDp() })
                                     .clip(buttonShape)
                                     .background(buttonColor),
@@ -268,30 +271,24 @@ private fun MorphMenuPopupContent(
                         }
                     } else {
                         val minWidth = maxOf(menuMinWidth, with(density) { anchor.width.toDp() })
+                        var menuOrigin by remember { mutableStateOf(Offset.Zero) }
                         Layout(
                             content = {
                                 Column(
-                                    // The size limits come after the shared bounds, so the menu's
-                                    // surface can be as small as the button while it grows.
+                                    // Measure once at the final menu size. Only the clip moves, so an
+                                    // upward or end-aligned menu cannot flip sides mid-transition.
                                     modifier = Modifier
-                                        .sharedBounds(
-                                            rememberSharedContentState(MorphMenuContainerKey),
-                                            this@AnimatedContent,
-                                            enter = fadeIn(tween(MotionShort, easing = MotionStandard)),
-                                            exit = fadeOut(tween(MotionShort, delayMillis = MotionShort, easing = MotionStandard)),
-                                            boundsTransform = MorphMenuBoundsTransform,
-                                            resizeMode = MorphMenuResize,
-                                        )
+                                        .onPlaced { menuOrigin = it.positionInParent() }
+                                        .graphicsLayer {
+                                            val start = if (transition.targetState) anchor else local
+                                            shape = MenuRevealShape(start.translate(-menuOrigin), reveal)
+                                            shadowElevation = MorphMenuElevation.toPx() * reveal
+                                            clip = true
+                                        }
+                                        .background(menuColor)
+                                        .pointerInput(Unit) { detectTapGestures { } }
                                         .widthIn(min = minWidth)
                                         .heightIn(max = menuMaxHeight)
-                                        // Taps between the rows stay in the menu.
-                                        .pointerInput(Unit) { detectTapGestures { } }
-                                        .shadow(MorphMenuElevation, MorphMenuShape)
-                                        .clip(MorphMenuShape)
-                                        .background(menuColor)
-                                        .skipToLookaheadSize()
-                                        // Snap the final viewport to a partial row only once. Applying
-                                        // this to the animated surface quantizes every frame to a row.
                                         .peekHeight(peek, 8.dp)
                                         // As wide as the longest row, not as the window.
                                         .width(IntrinsicSize.Max)
@@ -388,7 +385,13 @@ fun morphLabelKey(morphKey: Any): Any = MorphElementKey("label", morphKey)
 
 private data class MorphElementKey(val part: String, val key: Any)
 
-private object MorphMenuContainerKey
+internal data class MenuRevealShape(val start: Rect, val fraction: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val bounds = lerp(start, Rect(Offset.Zero, size), fraction)
+        val corner = minOf(minOf(bounds.width, bounds.height) / 2f, with(density) { 22.dp.toPx() })
+        return Outline.Rounded(RoundRect(bounds, CornerRadius(corner)))
+    }
+}
 
 /** The open menu fills the window; its content places itself at the button. */
 private object WindowOriginPositionProvider : PopupPositionProvider {
@@ -400,10 +403,7 @@ private object WindowOriginPositionProvider : PopupPositionProvider {
     ): IntOffset = IntOffset.Zero
 }
 
-// The surface takes each in-between size; what is on it keeps its own size (see skipToLookaheadSize).
-private val MorphMenuResize = SharedTransitionScope.ResizeMode.RemeasureToBounds
-private val MorphMenuBoundsTransform = BoundsTransform { _, _ -> tween(MotionMedium, easing = MotionEmphasized) }
-private val MorphMenuShape = RoundedCornerShape(22.dp)
+private val MorphMenuBoundsTransform = BoundsTransform { _, _ -> tween(MotionMedium, easing = MotionStandard) }
 private val MorphMenuRowShape = RoundedCornerShape(14.dp)
 private val MorphMenuElevation = 10.dp
 private val MorphMenuMargin = 16.dp

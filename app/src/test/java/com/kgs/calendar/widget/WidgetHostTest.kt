@@ -71,7 +71,8 @@ class WidgetHostTest {
         val parent = if (Build.VERSION.SDK_INT >= 32) AppWidgetHostView(context) else host
         val root = shell.apply(context, parent)
         assertTrue(root.findViewById<View>(R.id.widget_subtitle) is TextClock)
-        assertEquals(0, root.findViewById<ListView>(R.id.widget_list).dividerHeight)
+        assertEquals(context.resources.getDimensionPixelSize(R.dimen.widget_row_overlap),
+            root.findViewById<ListView>(R.id.widget_list).dividerHeight)
         if (Build.VERSION.SDK_INT >= 32) {
             val adapter = root.findViewById<ListView>(R.id.widget_list).adapter
             assertEquals(1, adapter.count)

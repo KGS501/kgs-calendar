@@ -11,13 +11,6 @@ import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetListRow
 import com.kgs.calendar.widget.theme.WidgetPalette
 
-// The host clips each adapter item. Reserve the largest visible halo once for the
-// whole collection. Only the glow travels vertically, so body gaps stay constant.
-internal fun List<WidgetListRow>.collectionGutters(context: Context): Pair<Int, Int>? =
-    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-        asSequence().mapNotNull { it.collectionMotion() }.maxByOrNull { it.scaleY }?.listGutters(context)
-    } else null
-
 internal fun RemoteViews.bindDirectCollectionItems(
     context: Context,
     packageName: String,
@@ -30,9 +23,8 @@ internal fun RemoteViews.bindDirectCollectionItems(
     val builder = RemoteViewsCompat.RemoteCollectionItems.Builder()
         .setHasStableIds(true)
         .setViewTypeCount(WIDGET_COLLECTION_VIEW_TYPE_COUNT)
-    val gutters = rows.collectionGutters(context)
     rows.forEach { row ->
-        builder.addItem(row.stableId, row.toRemoteViews(context, packageName, palette, sourceKind, appWidgetId, widthDp, gutters))
+        builder.addItem(row.stableId, row.toRemoteViews(context, packageName, palette, sourceKind, appWidgetId, widthDp))
     }
     RemoteViewsCompat.setRemoteAdapter(context, this, appWidgetId, R.id.widget_list, builder.build())
 }

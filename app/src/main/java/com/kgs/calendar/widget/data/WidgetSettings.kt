@@ -50,10 +50,15 @@ internal fun WidgetPreferences.forWidget(
             firstDayOfWeek = firstDayOfWeek,
             weekWindow = WidgetWeekWindow.from(visibleWeeks.month, anchor, firstDayOfWeek),
         )
-        KgsWidgetKind.Agenda -> common.copy(showCompletedTasks = showCompletedTasksInCalendar)
+        KgsWidgetKind.Agenda -> common.copy(
+            showCompletedTasks = showCompletedTasksInCalendar,
+            firstDayOfWeek = if (showCalendarWeeks) firstDayOfWeek else common.firstDayOfWeek,
+            showCalendarWeeks = showCalendarWeeks,
+        )
         KgsWidgetKind.Multi -> common.copy(
             firstDayOfWeek = firstDayOfWeek,
             showCompletedTasks = showCompletedTasksInCalendar,
+            showCalendarWeeks = showCalendarWeeks,
             multiWidgetMonthPercent = multiWidgetMonthPercent,
             weekWindow = WidgetWeekWindow.from(visibleWeeks.multi, anchor, firstDayOfWeek),
         )

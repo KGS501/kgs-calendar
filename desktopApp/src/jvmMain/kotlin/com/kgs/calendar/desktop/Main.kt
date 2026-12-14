@@ -89,7 +89,7 @@ fun main(args: Array<String>) {
     if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.vsync.enabled") == null) {
         System.setProperty("skiko.vsync.enabled", "false")
     }
-    DesktopAppVersion = System.getProperty("kgs.version") ?: "V.2.1.0-1"
+    DesktopAppVersion = System.getProperty("kgs.version") ?: com.kgs.calendar.data.settings.SettingsStore.WHATS_NEW_RELEASE
     val dataDirectory = dataDirectory(args)
     // Started again while it runs (the Start menu, a shortcut): the running app shows its window instead.
     val instance = SingleInstance.claim(dataDirectory) ?: exitProcess(0)

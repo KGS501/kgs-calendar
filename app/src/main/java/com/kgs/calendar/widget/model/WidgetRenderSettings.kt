@@ -36,6 +36,7 @@ internal data class WidgetRenderSettings(
     val firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
     val weekWindow: WidgetWeekWindow? = null,
     val collectionVisibility: CollectionVisibility = CollectionVisibility(),
+    val showCalendarWeeks: Boolean = false,
     val showCompletedTasks: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.KgsBlue,
     val colorMode: AppColorMode = AppColorMode.Auto,

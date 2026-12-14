@@ -184,6 +184,7 @@ fun CalendarShell(
     var overviewMonthText by rememberSaveable { mutableStateOf(YearMonth.from(state.selectedDate).toString()) }
     var monthMorphDayText by rememberSaveable { mutableStateOf(state.selectedDate.toString()) }
     var monthDayTransitionPending by remember { mutableStateOf(false) }
+    var dayRequestedFromYear by remember { mutableStateOf<LocalDate?>(null) }
     val overviewMonth = remember(overviewMonthText) { YearMonth.parse(overviewMonthText) }
     val monthMorphDay = remember(monthMorphDayText) { LocalDate.parse(monthMorphDayText) }
     val isMonthView = state.selectedView == CalendarViewMode.Month
@@ -324,6 +325,16 @@ fun CalendarShell(
         overviewMonthText = YearMonth.from(state.selectedDate).toString()
         if (!monthDayTransitionPending) monthMorphDayText = state.selectedDate.toString()
     }
+    // The year grid overlays the last selected view. Wait for both navigation
+    // changes before uncovering it, or a previous month/week flashes during the morph.
+    LaunchedEffect(dayRequestedFromYear, yearViewOpen, state.selectedView, state.selectedDate) {
+        val requested = dayRequestedFromYear ?: return@LaunchedEffect
+        if (!yearViewOpen || (state.selectedView == CalendarViewMode.Day && state.selectedDate == requested)) {
+            dayRequestedFromYear = null
+            monthDayTransitionPending = false
+            if (yearViewOpen) onYearViewDayOpened()
+        }
+    }
     LaunchedEffect(isMonthView) {
         if (isMonthView) {
             monthOverviewOpen = false
@@ -441,11 +452,7 @@ fun CalendarShell(
             else -> Unit
         }
     }
-    val timelineRenderState = retainedTimelineState[0] ?: state.copy(
-        events = emptyList(),
-        datedTasks = emptyList(),
-        loadedDataRange = null,
-    )
+    val timelineRenderState = state.timelineForTransition(retainedTimelineState[0])
     val agendaRenderState = retainedAgendaState[0] ?: state.copy(
         events = emptyList(),
         datedTasks = emptyList(),
@@ -590,9 +597,9 @@ fun CalendarShell(
                             withFrameNanos { }
                             onDateSelected(day)
                             withFrameNanos { }
-                            if (fromYear) onYearViewDayOpened()
+                            if (fromYear) dayRequestedFromYear = day
                             onViewSelected(CalendarViewMode.Day)
-                            monthDayTransitionPending = false
+                            if (!fromYear) monthDayTransitionPending = false
                         }
                     }
                     AnimatedContent(
@@ -998,6 +1005,14 @@ private fun CalendarToolbar(
 
 /** The box holding the selected view; in the tabletop posture its top edge sits at the hinge. */
 const val CalendarViewContainerTag = "calendar-view-container"
+
+// Only the outgoing timeline should keep its old geometry. Starting Day with a cached
+// week makes the column-count animator shrink the week during the grid-to-day zoom.
+internal fun CalendarUiState.timelineForTransition(retained: CalendarUiState?): CalendarUiState =
+    retained?.takeIf {
+        selectedView.group() != CalendarViewGroup.Timeline ||
+            (it.selectedView == selectedView && (selectedView != CalendarViewMode.Day || it.selectedDate == selectedDate))
+    } ?: copy(events = emptyList(), datedTasks = emptyList(), loadedDataRange = null)
 
 private enum class CalendarViewGroup { Timeline, MonthGrid, Agenda, Tasks, Year }
 

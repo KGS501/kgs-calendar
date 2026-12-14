@@ -1,7 +1,7 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -43,7 +43,8 @@ import com.kgs.calendar.ui.sources.displayName
 import com.kgs.calendar.ui.sources.image
 import com.kgs.calendar.ui.sources.shownName
 import com.kgs.calendar.ui.sources.subtitle
-import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.Layout
+import kotlin.math.roundToInt
 
 internal typealias SidebarSection = Pair<CalendarSourceGroup, List<CollectionEntity>>
 
@@ -71,6 +72,29 @@ internal fun sidebarTarget(heights: List<Float>, from: Int, delta: Float): Int {
         target += direction
     }
     return target
+}
+
+// Keep the full page height and move the freed space above/below the folded stack.
+// This uses actual measured heights on every frame, including when scrolling is at a limit.
+internal data class GroupFoldAnchor(val index: Int, val top: Int, val height: Int) {
+    fun offset(currentTop: Int, currentHeight: Int): Int =
+        (top - currentTop).coerceIn(0, (height - currentHeight).coerceAtLeast(0))
+}
+
+@Composable
+private fun AnchoredGroups(anchor: GroupFoldAnchor?, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, constraints ->
+        val rows = children.map { it.measure(constraints.copy(minHeight = 0)) }
+        val height = rows.sumOf { it.height }
+        val top = anchor?.offset(rows.take(anchor.index).sumOf { it.height }, height) ?: 0
+        layout(constraints.maxWidth, maxOf(height, anchor?.height ?: 0)) {
+            var y = top
+            rows.forEach { row ->
+                row.placeRelative(0, y)
+                y += row.height
+            }
+        }
+    }
 }
 
 private val GroupHeaderHeight = 64.dp
@@ -113,8 +137,6 @@ internal fun SidebarOrderEditor(
     }
 
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val host = LocalReorderScrollHost.current
-    val scope = rememberCoroutineScope()
     val gapPx = with(density) { GroupGap.toPx() }
     val headerPx = with(density) { GroupHeaderHeight.toPx() }
     val ids = sections.map { it.first.key }
@@ -122,106 +144,89 @@ internal fun SidebarOrderEditor(
     var from by remember { mutableStateOf<Int?>(null) }
     var delta by remember { mutableFloatStateOf(0f) }
     var handleTop by remember { mutableFloatStateOf(0f) }
-    // Folded while a group is held, and until the dropped group has settled.
-    var folded by remember { mutableStateOf(false) }
+    val fold = updateTransition(from != null, label = "groupFold")
+    var anchor by remember { mutableStateOf<GroupFoldAnchor?>(null) }
     var calendarDragging by remember { mutableStateOf(false) }
-    // What each card held below its header before folding, to scroll by when it unfolds.
-    val unfolded = remember { mutableMapOf<String, Float>() }
     val heights = ids.map { (measured[it] ?: headerPx) + gapPx }
     val target by remember(ids) {
         derivedStateOf { from?.let { start -> sidebarTarget(ids.map { (measured[it] ?: headerPx) + gapPx }, start, delta) } }
     }
 
-    /** Keeps a held header where it is while the cards above it fold or unfold. */
-    fun compensate(px: Float) {
-        val scroll = host?.scrollState ?: return
-        if (px == 0f) return
-        scope.launch {
-            val animated = Animatable(0f)
-            var applied = 0f
-            animated.animateTo(px, tween(CollapseMillis, easing = MotionStandard)) {
-                applied += scroll.dispatchRawDelta(value - applied)
-            }
-        }
-    }
-
     ReorderAutoScroll(from != null, { Rect(0f, handleTop, 1f, handleTop + headerPx) }) { delta += it }
     Column(Modifier.fillMaxWidth()) {
-        sections.forEachIndexed { index, section ->
-            val (group, calendars) = section
-            key(group.key) {
-                val dragging = index == from
-                val origin = from ?: index
-                val destination = target ?: origin
-                val shift by animateFloatAsState(
-                    when {
-                        from == null -> 0f
-                        index > origin && index <= destination -> -heights[origin]
-                        index < origin && index >= destination -> heights[origin]
-                        else -> 0f
-                    },
-                    if (from == null) snap() else tween(170, easing = MotionStandard),
-                    label = "sidebarGroupShift",
-                )
-                Column(
-                    Modifier
-                        .padding(bottom = GroupGap)
-                        .reorderLift(dragging, GroupShape) {
-                            if (dragging) delta.coerceIn(-heights.take(index).sum(), heights.drop(index + 1).sum()) else shift
-                        }
-                        .onSizeChanged { measured[group.key] = it.height.toFloat() }
-                        .fillMaxWidth()
-                        .background(settingsControlColor(), GroupShape),
-                ) {
-                    val currentSections by rememberUpdatedState(sections)
-                    val handle = Modifier
-                        .onGloballyPositioned { if (dragging) handleTop = it.positionInWindow().y }
-                        .pointerInput(ids, index) {
-                            detectDragGestures(
-                                onDragStart = start@{
-                                    if (calendarDragging) return@start
-                                    delta = 0f
-                                    from = index
-                                    ids.forEach { unfolded[it] = ((measured[it] ?: headerPx) - headerPx).coerceAtLeast(0f) }
-                                    folded = true
-                                    // The cards above lose their calendars; scroll with them so the header stays put.
-                                    compensate(-ids.take(index).sumOf { (unfolded[it] ?: 0f).toDouble() }.toFloat())
-                                },
-                                onDragCancel = { from = null; folded = false },
-                                onDragEnd = end@{
-                                    val start = from ?: return@end
-                                    val to = target ?: start
-                                    from = null
-                                    val updated = currentSections.toMutableList().apply { add(to, removeAt(start)) }
-                                    if (start != to) save(updated)
-                                    // Unfold around the dropped header: what grows above it is scrolled away.
-                                    folded = false
-                                    compensate(updated.take(to).sumOf { (unfolded[it.first.key] ?: 0f).toDouble() }.toFloat())
-                                },
-                            ) drag@{ change, amount ->
-                                if (from == null) return@drag
-                                change.consume()
-                                delta += amount.y
+        AnchoredGroups(anchor.takeIf { fold.targetState || fold.currentState || fold.isRunning }) {
+            sections.forEachIndexed { index, section ->
+                val (group, calendars) = section
+                key(group.key) {
+                    val dragging = index == from
+                    val origin = from ?: index
+                    val destination = target ?: origin
+                    val shift by animateFloatAsState(
+                        when {
+                            from == null -> 0f
+                            index > origin && index <= destination -> -heights[origin]
+                            index < origin && index >= destination -> heights[origin]
+                            else -> 0f
+                        },
+                        if (from == null) snap() else tween(170, easing = MotionStandard),
+                        label = "sidebarGroupShift",
+                    )
+                    Column(
+                        Modifier
+                            .padding(bottom = GroupGap)
+                            .reorderLift(dragging, GroupShape, anchorTop = true) {
+                                if (dragging) delta else shift
                             }
-                        }
-                    GroupHeader(group, state, handle.takeIf { sections.size > 1 })
-                    AnimatedVisibility(
-                        visible = !folded,
-                        enter = expandVertically(tween(CollapseMillis, easing = MotionStandard), expandFrom = Alignment.Top) +
-                            fadeIn(tween(CollapseMillis)),
-                        exit = shrinkVertically(tween(CollapseMillis, easing = MotionStandard), shrinkTowards = Alignment.Top) +
-                            fadeOut(tween(CollapseMillis / 2)),
+                            .onSizeChanged { measured[group.key] = it.height.toFloat() }
+                            .fillMaxWidth()
+                            .background(settingsControlColor(), GroupShape),
                     ) {
-                        CalendarRows(
-                            calendars = calendars,
-                            hidden = state.hiddenCollectionHrefs,
-                            onClick = onCollectionClick,
-                            enabled = from == null,
-                            onDragging = { calendarDragging = it },
-                            commit = { reordered ->
-                                save(currentSections.map { if (it.first.key == group.key) it.first to reordered else it })
-                            },
-                        )
+                        val currentSections by rememberUpdatedState(sections)
+                        val handle = Modifier
+                            .onGloballyPositioned { if (dragging) handleTop = it.positionInWindow().y }
+                            .pointerInput(ids, index) {
+                                detectDragGestures(
+                                    onDragStart = start@{
+                                        if (calendarDragging) return@start
+                                        delta = 0f
+                                        // Capture the expanded stack before the first collapse frame.
+                                        val sizes = ids.map { (measured[it] ?: headerPx).roundToInt() + gapPx.roundToInt() }
+                                        anchor = GroupFoldAnchor(index, sizes.take(index).sum(), sizes.sum())
+                                        from = index
+                                    },
+                                    onDragCancel = { from = null },
+                                    onDragEnd = end@{
+                                        val start = from ?: return@end
+                                        val to = target ?: start
+                                        from = null
+                                        val updated = currentSections.toMutableList().apply { add(to, removeAt(start)) }
+                                        if (start != to) save(updated)
+                                    },
+                                ) drag@{ change, amount ->
+                                    if (from == null) return@drag
+                                    change.consume()
+                                    delta += amount.y
+                                }
+                            }
+                        GroupHeader(group, state, handle.takeIf { sections.size > 1 })
+                        fold.AnimatedVisibility(
+                            visible = { !it },
+                            enter = expandVertically(tween(CollapseMillis, easing = MotionStandard), expandFrom = Alignment.Top) +
+                                fadeIn(tween(CollapseMillis)),
+                            exit = shrinkVertically(tween(CollapseMillis, easing = MotionStandard), shrinkTowards = Alignment.Top) +
+                                fadeOut(tween(CollapseMillis / 2)),
+                        ) {
+                            CalendarRows(
+                                calendars = calendars,
+                                hidden = state.hiddenCollectionHrefs,
+                                onClick = onCollectionClick,
+                                enabled = from == null,
+                                onDragging = { calendarDragging = it },
+                                commit = { reordered ->
+                                    save(currentSections.map { if (it.first.key == group.key) it.first to reordered else it })
+                                },
+                            )
+                        }
                     }
                 }
             }

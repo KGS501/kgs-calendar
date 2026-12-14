@@ -504,6 +504,7 @@ private fun rememberReorderAutoScrollState(rowHeight: Dp): ReorderAutoScrollStat
 internal fun Modifier.reorderLift(
     isDragging: Boolean,
     shape: androidx.compose.ui.graphics.Shape = ReorderCardShape,
+    anchorTop: Boolean = false,
     translation: () -> Float,
 ): Modifier {
     val elevation by animateDpAsState(
@@ -521,8 +522,12 @@ internal fun Modifier.reorderLift(
         .zIndex(if (isDragging || elevation > 0.dp) 10f else 0f)
         .graphicsLayer {
             translationY = translation()
-            scaleX = scale
-            scaleY = scale
+            // Wide desktop rows have the same inset as phone rows. Limit growth to
+            // 4 dp per side and keep the grip at the top as a group collapses.
+            val lift = minOf(scale, 1f + 8.dp.toPx() / size.width.coerceAtLeast(1f))
+            scaleX = lift
+            scaleY = lift
+            if (anchorTop) transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
             shadowElevation = elevation.toPx()
             this.shape = shape
             clip = true

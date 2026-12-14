@@ -42,6 +42,8 @@ class WidgetRefreshCoverageTest {
         )
         assertEquals(setOf(KgsWidgetKind.Month), affected(before.copy(visibleWeeks = before.visibleWeeks.copy(month = WidgetWeekSpan.Two))))
         assertEquals(setOf(KgsWidgetKind.Multi), affected(before.copy(visibleWeeks = before.visibleWeeks.copy(multi = WidgetWeekSpan.Three))))
+        assertEquals(setOf(KgsWidgetKind.Agenda, KgsWidgetKind.Multi),
+            affected(before.copy(showCalendarWeeks = !before.showCalendarWeeks)))
         assertEquals(emptySet<KgsWidgetKind>(), affected(before))
     }
 

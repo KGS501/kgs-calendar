@@ -43,6 +43,10 @@ class SettingsStoreWhatsNewTest {
         assertTrue(store.whatsNewPending.first())
         prefs.edit { it[stringPreferencesKey("last_whats_new")] = "2.0" }
         assertTrue(store.whatsNewPending.first())
+        // The first preview stored a shorter marker for these same highlights.
+        prefs.edit { it[stringPreferencesKey("last_whats_new")] = "2.1" }
+        assertFalse(store.whatsNewPending.first())
+        prefs.edit { it.remove(stringPreferencesKey("last_whats_new")) }
         store.dismissWhatsNew()
         assertFalse(store.whatsNewPending.first())
 

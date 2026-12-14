@@ -5,12 +5,52 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
+import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.source.CalendarSourceGroup
 import com.kgs.calendar.domain.source.CalendarSourceGroupKind
 import com.kgs.calendar.domain.source.CollectionVisibility
 import kotlin.test.*
 
 class CalendarInteractionTest {
+    @Test
+    fun openingDayFromAGridNeverStartsWithTheLastWeek() {
+        val week = CalendarUiState(selectedView = CalendarViewMode.ThreeDay, weekViewEnabled = true)
+        val grid = week.copy(selectedView = CalendarViewMode.Month)
+        assertSame(week, grid.timelineForTransition(week))
+        val date = kotlinx.datetime.LocalDate(2026, 12, 24)
+        val opening = grid.copy(selectedDate = date, selectedView = CalendarViewMode.Day)
+        val firstFrame = opening.timelineForTransition(week)
+        assertEquals(CalendarViewMode.Day, firstFrame.selectedView)
+        assertEquals(date, firstFrame.selectedDate)
+        assertNull(firstFrame.loadedDataRange)
+        assertSame(opening, opening.timelineForTransition(opening))
+    }
+
+    @Test
+    fun shrinkingGroupsKeepTheHeldHeaderAtItsStartingPosition() {
+        val anchor = GroupFoldAnchor(index = 2, top = 476, height = 720)
+        for ((top, height) in listOf(476 to 720, 345 to 541, 240 to 361, 152 to 228)) {
+            val padding = anchor.offset(top, height)
+            assertEquals(476, padding + top)
+            assertTrue(padding + height <= anchor.height)
+        }
+    }
+
+    @Test
+    fun upwardMenuRevealHasContinuousEdgesAndAStableBottomRightCorner() {
+        val origin = Rect(145f, 230f, 210f, 270f)
+        for (frame in 0..20) {
+            val progress = frame / 20f
+            val outline = MenuRevealShape(origin, progress).createOutline(
+                Size(210f, 270f), androidx.compose.ui.unit.LayoutDirection.Ltr, androidx.compose.ui.unit.Density(1f),
+            ) as androidx.compose.ui.graphics.Outline.Rounded
+            assertEquals(145f * (1f - progress), outline.roundRect.left, 0.001f)
+            assertEquals(230f * (1f - progress), outline.roundRect.top, 0.001f)
+            assertEquals(210f, outline.roundRect.right)
+            assertEquals(270f, outline.roundRect.bottom)
+        }
+    }
+
     private val task = TaskEntity(
         uid = "first", collectionHref = "mine", resourceHref = "mine/a", title = "A",
         notes = null, dueAtMillis = null, startAtMillis = null, completedAtMillis = null,

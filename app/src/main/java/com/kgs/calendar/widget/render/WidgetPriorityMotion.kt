@@ -22,7 +22,9 @@ internal enum class WidgetPriorityMotion(val scaleY: Float, val liftDp: Float) {
         // Leave room for reflow on rotation without measuring each task in the provider.
         val text = 2 * sp(12f) + sp(10f)
         val height = maxOf(38f * metrics.density, text * 1.3f + 10f * metrics.density)
-        return gutters(height, metrics.density)
+        val (above, below) = gutters(height, metrics.density)
+        return maxOf(above, context.resources.getDimensionPixelSize(R.dimen.widget_row_above)) to
+            maxOf(below, context.resources.getDimensionPixelSize(R.dimen.widget_row_below))
     }
 
     // Fit the peak inside the original hit area. Keep the time grid and adjacent lanes fixed.

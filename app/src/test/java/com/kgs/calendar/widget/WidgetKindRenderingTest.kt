@@ -106,6 +106,22 @@ class WidgetKindRenderingTest {
     }
 
     @Test
+    fun agendaSectionsFollowTheCalendarWeekPreference() = runBlocking {
+        val later = today.plusDays(10)
+        harness.repository.createTask(taskPayload("Later", dueDate = later))
+        widgets.settingsStore.setShowCalendarWeeks(true)
+        val renderer = widgets.renderer()
+        for (kind in listOf(KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            val rows = requireNotNull(renderer.collectionSnapshot(kind, appWidgetId)).rows
+            val headings = rows.filter { it.type == WidgetListRowType.Section }
+            assertEquals(listOf(today, later), headings.map { it.date })
+            assertTrue(headings.all { it.title.contains(it.date.year.toString()) })
+            assertEquals(2, headings.map { it.stableId }.distinct().size)
+            assertEquals(2, rows.count { it.type != WidgetListRowType.Section && it.showAgendaDate })
+        }
+    }
+
+    @Test
     fun agendaWidgetListsTodaysEventsAndTasks() = runBlocking {
         val renderer = widgets.renderer()
         val snapshot = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Agenda, appWidgetId))
@@ -426,12 +442,8 @@ class WidgetKindRenderingTest {
                             "Body ${body}px at density $density, title ${title.height}px, meta ${meta.height}px",
                             body / density <= 42f,
                         )
-                        val maxPaddingDp = when (priority) {
-                            1 -> 16f
-                            2 -> 12f
-                            else -> 4f
-                        }
-                        assertTrue(padding <= maxPaddingDp * density + 1f)
+                        val gap = padding + host.resources.getDimensionPixelSize(R.dimen.widget_row_overlap)
+                        assertTrue("Card gap $gap", gap / density in 5f..8f)
                     }
                     assertTrue(view.findViewById<View>(R.id.widget_native_status) is android.widget.CheckBox)
                 }

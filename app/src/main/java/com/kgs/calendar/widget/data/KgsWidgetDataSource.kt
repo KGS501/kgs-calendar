@@ -2,6 +2,8 @@ package com.kgs.calendar.widget.data
 
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
+import com.kgs.calendar.ui.agendaBoundaryChanges
+import com.kgs.calendar.ui.calendarWeekNumber
 import com.kgs.calendar.ui.time.dayMonthFormatter
 import android.content.Context
 import com.kgs.calendar.R
@@ -183,6 +185,8 @@ internal class KgsWidgetDataSource(
             // Panel geometry and theme are applied later by each host.
             val key = WidgetRenderSettings(
                 locale = settings.locale,
+                showCalendarWeeks = settings.showCalendarWeeks,
+                firstDayOfWeek = if (settings.showCalendarWeeks) settings.firstDayOfWeek else DayOfWeek.MONDAY,
                 collectionVisibility = settings.collectionVisibility,
                 showCompletedTasks = settings.showCompletedTasks,
                 taskColorMode = settings.taskColorMode,
@@ -194,7 +198,7 @@ internal class KgsWidgetDataSource(
                     .filter { it.sortMillis >= start }
                     .sortedWith(compareBy<WidgetListRow> { it.sortMillis }.thenBy { it.title.lowercase(settings.locale) })
                     .take(WIDGET_AGENDA_MAX_ROWS)
-                    .withAgendaSections()
+                    .withAgendaSections(settings)
             }
         }
         KgsWidgetKind.Day -> loadDayItems(snapshotDate, settings).take(80)
@@ -301,19 +305,22 @@ internal class KgsWidgetDataSource(
         return events + tasks
     }
 
-    private fun List<WidgetListRow>.withAgendaSections(): List<WidgetListRow> =
+    private fun List<WidgetListRow>.withAgendaSections(settings: WidgetRenderSettings): List<WidgetListRow> =
         buildList {
-            var currentYear: Int? = null
-            var currentDate: LocalDate? = null
+            val month = DateTimeFormatter.ofPattern("MMMM yyyy", settings.locale)
+            val weekLabel = textContext(settings).getString(R.string.calendar_week_abbreviation)
+            var previous: LocalDate? = null
             this@withAgendaSections.forEach { row ->
-                if (row.date.year != currentYear) {
-                    currentYear = row.date.year
-                    currentDate = null
-                    add(WidgetListRow.section(row.date.year.toString()))
+                val date = row.date
+                val boundary = agendaBoundaryChanges(previous, date, settings.firstDayOfWeek)
+                if (boundary.hasVisibleChange(settings.showCalendarWeeks)) {
+                    val heading = if (settings.showCalendarWeeks) {
+                        "${date.format(month)}  ·  $weekLabel ${date.calendarWeekNumber(settings.firstDayOfWeek)}"
+                    } else date.format(month)
+                    add(WidgetListRow.section(heading).copy(date = date))
                 }
-                val showDate = row.date != currentDate
-                add(row.copy(showAgendaDate = showDate))
-                currentDate = row.date
+                add(row.copy(showAgendaDate = date != previous))
+                previous = date
             }
         }
 

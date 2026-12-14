@@ -10,26 +10,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-/** The app's version as the other platforms show it: V.MAJOR.MINOR.PATCH, or V.MAJOR.MINOR.PATCH-BUILD for a rebuild. */
-val appVersionName = "V.2.1.0-1"
+// Every testing build increments the visible suffix. Production drops it.
+val appVersionName = providers.gradleProperty("kgsAppVersion").get()
 
-/**
- * Raised when Windows gets a fixed build under the same version name, as Android's version code is;
- * back to 0 with the next version name. The app keeps showing [appVersionName].
- */
-val windowsRebuild = 1
-
-/**
- * The installer's version. Windows only installs a package over the one before it (keeping its data)
- * when this version is higher, and it compares just three numbers, so every build handed out needs
- * a higher one: V.2.0.0 → 2.0.0, V.2.0.0-3 → 2.0.3, V.2.0.1 → 2.0.100, plus [windowsRebuild].
- */
+// Reserve the last slot of each patch for production, after all its previews.
+// The first two 2.1.0 flights both displayed -1, so that series has one extra slot in use.
 val installerVersion: String = run {
     val match = Regex("""V\.(\d+)\.(\d+)\.(\d+)(?:-(\d+))?""").matchEntire(appVersionName)
         ?: error("Unexpected version name $appVersionName")
     val (major, minor, patch, build) = match.destructured
-    val rebuild = (build.toIntOrNull() ?: 0) + windowsRebuild
-    check(rebuild < 100) { "A rebuild number must stay below 100" }
+    val offset = if (appVersionName.startsWith("V.2.1.0-")) 1 else 0
+    val rebuild = if (build.isEmpty()) 99 else (build.toInt() + offset).also {
+        check(it in 1..98) { "Preview exceeds the available installer version range" }
+    }
     "$major.$minor.${patch.toInt() * 100 + rebuild}"
 }
 

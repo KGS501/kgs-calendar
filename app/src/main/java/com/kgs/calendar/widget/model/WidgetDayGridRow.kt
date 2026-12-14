@@ -110,14 +110,14 @@ internal data class WidgetDayGridRow(
             val bottomMinute = min(layout.endMinute, hourEnd)
             if (bottomMinute <= topMinute) return@mapNotNull null
             val laneWidth = gridWidth / layout.laneCount.coerceAtLeast(1)
-            val left = gridLeft + laneWidth * layout.lane + 1f
+            val left = gridLeft + laneWidth * layout.lane + 0.5f
             val top = (topMinute - hourStart) / 60f * hourRowHeightDp + 1f
             val bottom = (bottomMinute - hourStart) / 60f * hourRowHeightDp - 1f
             WidgetDayTouchTarget(
                 item = layout.item,
                 leftDp = left,
                 topDp = top.coerceIn(0f, rowHeightDp),
-                widthDp = (laneWidth - 3f).coerceAtLeast(1f),
+                widthDp = (laneWidth - 1f).coerceAtLeast(1f),
                 heightDp = (bottom - top).coerceAtLeast(WIDGET_DAY_CARD_MIN_TOUCH_HEIGHT_DP),
             )
         }

@@ -2,4 +2,9 @@
 <resources>
     <dimen name="widget_list_fade_height">14dp</dimen>
     <dimen name="widget_padding">12dp</dimen>
+    <!-- Rows share transparent space so their glow can cross the gap while the host clips
+         each adapter item. 10 dp above + 6 dp below - 10 dp overlap = 6 dp at rest. -->
+    <dimen name="widget_row_overlap">-10dp</dimen>
+    <dimen name="widget_row_above">10dp</dimen>
+    <dimen name="widget_row_below">6dp</dimen>
 </resources>

@@ -44,7 +44,6 @@ internal fun WidgetListRow.toRemoteViews(
     sourceKind: KgsWidgetKind,
     appWidgetId: Int,
     widthDp: Int = 320,
-    listGutters: Pair<Int, Int>? = collectionMotion()?.listGutters(context),
 ): RemoteViews {
     if (type == WidgetListRowType.Empty) {
         val views = RemoteViews(packageName, R.layout.widget_tasks_empty_row)
@@ -57,7 +56,7 @@ internal fun WidgetListRow.toRemoteViews(
         views.setTextViewText(R.id.widget_section_title_text, title)
         views.widgetTextColor(R.id.widget_section_title_text, palette, if (title.startsWith("\u25CF")) palette.accent else palette.muted)
         if (sourceKind.usesAgendaCollectionStyle()) {
-            views.setViewPadding(R.id.widget_section_title_text, context.dpToPx(53), 0, 0, 0)
+            views.setViewPadding(R.id.widget_section_title_text, context.dpToPx(if (widthDp < 160) 2 else 53), context.dpToPx(8), 0, context.dpToPx(4))
             views.setTextViewTextSize(R.id.widget_section_title_text, TypedValue.COMPLEX_UNIT_SP, if (sourceKind == KgsWidgetKind.Day) 12f else 13f)
         }
         return views
@@ -83,7 +82,7 @@ internal fun WidgetListRow.toRemoteViews(
         views.setViewVisibility(R.id.widget_native_date, View.VISIBLE)
         views.setInt(R.id.widget_native_date, "setWidth", context.dpToPx(if (narrow) 30 else 46))
         views.setTextViewTextSize(R.id.widget_native_date, TypedValue.COMPLEX_UNIT_SP, if (narrow) 10f else 12f)
-        val format = DateTimeFormatter.ofPattern("MMM\nd", locale)
+        val format = DateTimeFormatter.ofPattern(if (spanEndDate == null) "EEE\nd" else "MMM\nd", locale)
         val dates = listOfNotNull(date, spanEndDate).joinToString("\n–\n") { it.format(format) }
         views.setTextViewText(R.id.widget_native_date, if (showAgendaDate) dates else "")
         views.widgetTextColor(R.id.widget_native_date, palette, if (completed) palette.muted else palette.text)
@@ -92,11 +91,13 @@ internal fun WidgetListRow.toRemoteViews(
         meta.takeIf { it.isNotBlank() }, location?.takeIf { it.isNotBlank() },
         context.getString(R.string.tentative).takeIf { eventStatus.equals("TENTATIVE", true) },
     ).distinct().joinToString(" · ")
-    val gap = context.dpToPx(2)
+    // The launcher clips each item. Overlap only the transparent margins in the list,
+    // keeping full space for the first and last glow and a compact gap between cards.
+    val (above, below) = WidgetPriorityMotion.Highest.listGutters(context)
     views.setViewPadding(
         R.id.widget_native_row,
         context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 14)),
-        listGutters?.first ?: gap, context.dpToPx(inset), listGutters?.second?.coerceAtLeast(gap) ?: gap,
+        above, context.dpToPx(inset), below,
     )
     val shade = if (completed) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
     val cardTitle = if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title
@@ -120,9 +121,6 @@ internal fun WidgetListRow.toRemoteViews(
 
 // Two cadences per intensity keep adjacent cards from pulsing in lockstep. Picking by
 // occurrence identity rather than list position keeps the motion stable through sorting.
-internal fun WidgetListRow.collectionMotion(): WidgetPriorityMotion? =
-    WidgetPriorityMotion.forLayout(nativeCardLayout(priority, priorityMotionEnabled && !completed))
-
 internal fun nativeCardLayout(priority: Int?, animated: Boolean, identity: Long = 0): Int {
     if (!animated || priority == null || priority !in 1..8) return R.layout.widget_native_static
     val alternate = (identity xor (identity ushr 32)) and 1L != 0L
@@ -138,7 +136,7 @@ internal fun RemoteViews.bindNativeCard(
 ) {
     val ink = if (shade.isDarkColor()) android.graphics.Color.WHITE else 0xFF1C1A18.toInt()
     setInt(R.id.widget_native_bg, "setColorFilter", shade)
-    if (layout != R.layout.widget_native_static) {
+    if (WidgetPriorityMotion.forLayout(layout) != null) {
         setInt(R.id.widget_native_glow, "setColorFilter", shade)
     }
     setTextViewText(R.id.widget_native_title, title)

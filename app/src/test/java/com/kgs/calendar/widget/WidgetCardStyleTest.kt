@@ -11,6 +11,8 @@ import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.Transformation
+import android.widget.BaseAdapter
+import android.widget.ListView
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -24,7 +26,6 @@ import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.WidgetDayTimedLayout
 import com.kgs.calendar.widget.model.WidgetListRow
 import com.kgs.calendar.widget.render.bindAllDay
-import com.kgs.calendar.widget.render.collectionGutters
 import com.kgs.calendar.widget.render.toRemoteViews
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
@@ -84,6 +85,35 @@ class WidgetCardStyleTest {
     }
 
     @Test
+    fun simultaneousEventsFillTheirLanesAndFadeLongTextAtTheTop() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        val items = (0..1).map { lane ->
+            val event = WidgetDayItem("Long event name ".repeat(8), "9:00", task.color, false, false, "e$lane")
+            WidgetDayTimedLayout(event, 540, 660, lane, 2)
+        }
+        val row = WidgetDayGridRow(day, hour = 9, hourCount = 2, timedItems = items)
+        val root = row.toRemoteViews(context, context.packageName, palette, 360f)
+            .apply(context, FrameLayout(context)) as ViewGroup
+        root.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(360), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(context.dpToPx(92), View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+        val overlay = root.findViewById<ViewGroup>(R.id.widget_day_hour_overlay)
+        val cards = (0..1).map { index ->
+            val card = overlay.getChildAt(index).findViewById<ViewGroup>(R.id.widget_native_card)
+            val title = card.findViewById<TextView>(R.id.widget_native_title)
+            val titleBounds = Rect(0, 0, title.width, title.height)
+            card.offsetDescendantRectToMyCoords(title, titleBounds)
+            assertTrue("Title at $titleBounds", titleBounds.top in 0..context.dpToPx(5))
+            assertTrue(title.isHorizontalFadingEdgeEnabled)
+            assertEquals(1, title.lineCount)
+            assertEquals(0, title.layout.getEllipsisCount(0))
+            assertTrue(title.layout.getLineWidth(0) > title.width)
+            Rect(0, 0, card.width, card.height).also { overlay.offsetDescendantRectToMyCoords(card, it) }
+        }
+        assertEquals(context.dpToPx(1), cards.last().left - cards.first().right)
+    }
+
+    @Test
     fun dayCardsKeepTheCircleOnTheTitleWithAndWithoutTime() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Dark)
         val item = WidgetDayItem(task.title, task.meta, task.color, false, true, "task", taskResourceHref = "/demo")
@@ -102,15 +132,48 @@ class WidgetCardStyleTest {
     }
 
     @Test
+    @Config(sdk = [30, 34], qualifiers = "xhdpi")
+    fun listPlacesMixedCardsCloseTogetherWhileLeavingRoomForMotion() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        for ((kind, layout) in listOf(
+            KgsWidgetKind.Tasks to R.layout.widget_calendar_tasks,
+            KgsWidgetKind.Agenda to R.layout.widget_calendar,
+            KgsWidgetKind.Multi to R.layout.widget_calendar_multi,
+        )) {
+            val list = View.inflate(context, layout, null).findViewById<ListView>(R.id.widget_list)
+            val rows = listOf(1, 2, null, null, 3, 1).map { task.copy(priority = it, priorityMotionEnabled = true) }
+            list.adapter = object : BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    rows[position].toRemoteViews(context, context.packageName, palette, kind, 42, 360)
+                        .apply(context, parent)
+            }
+            val spec = View.MeasureSpec.makeMeasureSpec(context.dpToPx(360), View.MeasureSpec.EXACTLY)
+            list.measure(spec, spec)
+            list.layout(0, 0, list.measuredWidth, list.measuredHeight)
+            assertTrue("$kind children", list.childCount >= 4)
+            val bounds = (0 until list.childCount).map {
+                val body = list.getChildAt(it).findViewById<View>(R.id.widget_native_card)
+                Rect(0, 0, body.width, body.height).also { rect -> list.offsetDescendantRectToMyCoords(body, rect) }
+            }
+            for ((before, after) in bounds.zipWithNext()) {
+                val gap = after.top - before.bottom
+                assertTrue("$kind gap $gap: $bounds", gap in context.dpToPx(5)..context.dpToPx(8))
+            }
+        }
+    }
+
+    @Test
     fun mixedPrioritiesShareOneGapAndAlignedEdges() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
         val rows = (1..9).map { task.copy(priority = it, priorityMotionEnabled = true) } +
             listOf(task.copy(priority = null, meta = ""), task.copy(priority = 1, completed = true))
-        val gutters = requireNotNull(rows.collectionGutters(context))
         for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
             for (width in listOf(160, 360, 540)) {
                 val edges = rows.map { row ->
-                    val views = row.toRemoteViews(context, context.packageName, palette, kind, 42, width, gutters)
+                    val views = row.toRemoteViews(context, context.packageName, palette, kind, 42, width)
                     val root = views.apply(context, FrameLayout(context)) as ViewGroup
                     root.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
                     root.layout(0, 0, root.measuredWidth, root.measuredHeight)
@@ -192,11 +255,8 @@ class WidgetCardStyleTest {
                 val bounds = RectF(0f, 0f, child.width.toFloat(), child.height.toFloat())
                 frame.matrix.mapRect(bounds)
                 bounds.offset(origin.left.toFloat(), origin.top.toFloat())
-                if (step == 4) assertTrue("$label did not pulse", bounds.width() > child.width)
-                if (id == R.id.widget_native_card) {
-                    assertEquals("$label top", origin.top.toFloat(), bounds.top, 0.01f)
-                    assertEquals("$label bottom", origin.bottom.toFloat(), bounds.bottom, 0.01f)
-                }
+                if (step == 4) assertTrue("$label did not pulse",
+                    bounds.width() > child.width && bounds.height() > child.height)
                 assertTrue("$label ${context.resources.getResourceEntryName(id)} at $time ms: $bounds in ${row.width}x${row.height}",
                     bounds.left >= -0.5f && bounds.right <= row.width + 0.5f &&
                         bounds.top >= -0.5f && bounds.bottom <= row.height + 0.5f)
