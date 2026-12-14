@@ -42,13 +42,25 @@
                     android:id="@+id/widget_native_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:textSize="12sp" />
+                <!-- RemoteViews cannot switch ellipsize at runtime. Timed cards need
+                     a single, horizontally scrolling line for the fading edge. -->
+                <TextView
+                    android:id="@+id/widget_day_card_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
                     android:ellipsize="none"
                     android:requiresFadingEdge="horizontal"
                     android:fadingEdgeLength="10dp"
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
-                    android:maxLines="2"
-                    android:textSize="12sp" />
+                    android:textSize="11sp"
+                    android:visibility="gone" />
                 <TextView
                     android:id="@+id/widget_native_meta"
                     android:layout_width="match_parent"

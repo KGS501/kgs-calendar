@@ -127,7 +127,7 @@ private fun WidgetDayGridRow.bindTouchTargets(
         val height = target.heightDp.coerceAtMost(rowHeightDp)
         val top = target.topDp.coerceAtMost(rowHeightDp - height)
         val detail = if (height >= 40f) item.meta else ""
-        card.bindNativeCard(layout, item.color, item.title, detail, item.isTask, item.completed, item.statusGlyph)
+        card.bindNativeCard(layout, item.color, item.title, detail, item.isTask, item.completed, item.statusGlyph, dayGrid = true)
         val dip = TypedValue.COMPLEX_UNIT_DIP
         card.setViewLayoutWidth(R.id.widget_native_row, target.widthDp, dip)
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_LEFT, target.leftDp, dip)
@@ -150,12 +150,8 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewPadding(R.id.widget_native_labels, 0, labelPadding, 0, labelPadding)
         card.setViewPadding(R.id.widget_native_content, context.dpToPx(6), 0, context.dpToPx(4), 0)
         card.setViewLayoutWidth(R.id.widget_native_status, 25f, dip)
-        card.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 11f)
         card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 9.5f)
         card.setInt(R.id.widget_native_content, "setGravity", android.view.Gravity.TOP)
-        // Keep the entire line in the TextView layout so its trailing fading edge
-        // is only drawn when there is actual overflow.
-        card.setBoolean(R.id.widget_native_title, "setSingleLine", true)
         card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
         val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
         if (inList) {

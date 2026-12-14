@@ -100,7 +100,7 @@ class WidgetCardStyleTest {
         val overlay = root.findViewById<ViewGroup>(R.id.widget_day_hour_overlay)
         val cards = (0..1).map { index ->
             val card = overlay.getChildAt(index).findViewById<ViewGroup>(R.id.widget_native_card)
-            val title = card.findViewById<TextView>(R.id.widget_native_title)
+            val title = card.findViewById<TextView>(R.id.widget_day_card_title)
             val titleBounds = Rect(0, 0, title.width, title.height)
             card.offsetDescendantRectToMyCoords(title, titleBounds)
             assertTrue("Title at $titleBounds", titleBounds.top in 0..context.dpToPx(5))
@@ -268,7 +268,8 @@ class WidgetCardStyleTest {
         val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(output))
         val status = root.findViewById<CheckBox>(R.id.widget_native_status)
-        val title = root.findViewById<TextView>(R.id.widget_native_title)
+        val title = listOf(R.id.widget_native_title, R.id.widget_day_card_title)
+            .map { root.findViewById<TextView>(it) }.single { it.visibility == View.VISIBLE }
         val meta = root.findViewById<TextView>(R.id.widget_native_meta)
         val density = context.resources.displayMetrics.density
         assertEquals(titleSp, title.textSize / density, 0.3f)

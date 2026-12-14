@@ -133,14 +133,20 @@ internal fun nativeCardLayout(priority: Int?, animated: Boolean, identity: Long 
 
 internal fun RemoteViews.bindNativeCard(
     layout: Int, shade: Int, title: String, detail: String, task: Boolean, completed: Boolean, glyph: String,
+    dayGrid: Boolean = false,
 ) {
     val ink = if (shade.isDarkColor()) android.graphics.Color.WHITE else 0xFF1C1A18.toInt()
     setInt(R.id.widget_native_bg, "setColorFilter", shade)
     if (WidgetPriorityMotion.forLayout(layout) != null) {
         setInt(R.id.widget_native_glow, "setColorFilter", shade)
     }
-    setTextViewText(R.id.widget_native_title, title)
-    setTextColor(R.id.widget_native_title, ink)
+    val titleId = if (dayGrid) R.id.widget_day_card_title else R.id.widget_native_title
+    if (dayGrid) {
+        setViewVisibility(R.id.widget_native_title, View.GONE)
+        setViewVisibility(R.id.widget_day_card_title, View.VISIBLE)
+    }
+    setTextViewText(titleId, title)
+    setTextColor(titleId, ink)
     setTextViewText(R.id.widget_native_meta, detail)
     setTextColor(R.id.widget_native_meta, ink.withAlpha(0.82f))
     setViewVisibility(R.id.widget_native_meta, if (detail.isBlank()) View.GONE else View.VISIBLE)
