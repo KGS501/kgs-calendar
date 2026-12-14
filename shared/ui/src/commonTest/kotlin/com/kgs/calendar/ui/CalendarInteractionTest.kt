@@ -37,6 +37,16 @@ class CalendarInteractionTest {
     }
 
     @Test
+    fun upwardDropSettlesDirectlyFromThePointerToTheFirstSlot() {
+        val held = GroupFoldAnchor(index = 2, top = 476, height = 720)
+        val released = held.released(0, -489f, listOf(76, 76, 76))
+        val offsets = listOf(228, 350, 474, 598, 720).map { released.offset(0, it) }
+        assertEquals(-13, offsets.first())
+        assertEquals(0, offsets.last())
+        assertEquals(offsets.sorted(), offsets)
+    }
+
+    @Test
     fun upwardMenuRevealHasContinuousEdgesAndAStableBottomRightCorner() {
         val origin = Rect(145f, 230f, 210f, 270f)
         for (frame in 0..20) {

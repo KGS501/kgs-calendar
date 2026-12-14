@@ -76,9 +76,29 @@ internal fun sidebarTarget(heights: List<Float>, from: Int, delta: Float): Int {
 
 // Keep the full page height and move the freed space above/below the folded stack.
 // This uses actual measured heights on every frame, including when scrolling is at a limit.
-internal data class GroupFoldAnchor(val index: Int, val top: Int, val height: Int) {
-    fun offset(currentTop: Int, currentHeight: Int): Int =
-        (top - currentTop).coerceIn(0, (height - currentHeight).coerceAtLeast(0))
+internal data class GroupFoldAnchor(
+    val index: Int,
+    val top: Int,
+    val height: Int,
+    private val drop: Drop? = null,
+) {
+    data class Drop(val offset: Int, val remainingHeight: Int)
+
+    fun released(destination: Int, delta: Float, sizes: List<Int>): GroupFoldAnchor {
+        // At release the translated card becomes a normal row in its new slot. Start
+        // the stack exactly at the pointer, then unwind its offset with the expansion.
+        val reordered = sizes.toMutableList().apply { add(destination, removeAt(index)) }
+        val offset = top + delta.roundToInt() - reordered.take(destination).sum()
+        return copy(index = destination, drop = Drop(offset, height - sizes.sum()))
+    }
+
+    fun offset(currentTop: Int, currentHeight: Int): Int {
+        val remaining = (height - currentHeight).coerceAtLeast(0)
+        if (drop == null) return (top - currentTop).coerceIn(0, remaining)
+        if (drop.remainingHeight <= 0) return 0
+        val fraction = (remaining.toFloat() / drop.remainingHeight).coerceAtMost(1f)
+        return (drop.offset * fraction).roundToInt()
+    }
 }
 
 @Composable
@@ -147,6 +167,7 @@ internal fun SidebarOrderEditor(
     val fold = updateTransition(from != null, label = "groupFold")
     var anchor by remember { mutableStateOf<GroupFoldAnchor?>(null) }
     var calendarDragging by remember { mutableStateOf(false) }
+    fun measuredSizes() = ids.map { (measured[it] ?: headerPx).roundToInt() + gapPx.roundToInt() }
     val heights = ids.map { (measured[it] ?: headerPx) + gapPx }
     val target by remember(ids) {
         derivedStateOf { from?.let { start -> sidebarTarget(ids.map { (measured[it] ?: headerPx) + gapPx }, start, delta) } }
@@ -190,7 +211,7 @@ internal fun SidebarOrderEditor(
                                         if (calendarDragging) return@start
                                         delta = 0f
                                         // Capture the expanded stack before the first collapse frame.
-                                        val sizes = ids.map { (measured[it] ?: headerPx).roundToInt() + gapPx.roundToInt() }
+                                        val sizes = measuredSizes()
                                         anchor = GroupFoldAnchor(index, sizes.take(index).sum(), sizes.sum())
                                         from = index
                                     },
@@ -198,6 +219,7 @@ internal fun SidebarOrderEditor(
                                     onDragEnd = end@{
                                         val start = from ?: return@end
                                         val to = target ?: start
+                                        anchor = anchor?.released(to, delta, measuredSizes())
                                         from = null
                                         val updated = currentSections.toMutableList().apply { add(to, removeAt(start)) }
                                         if (start != to) save(updated)

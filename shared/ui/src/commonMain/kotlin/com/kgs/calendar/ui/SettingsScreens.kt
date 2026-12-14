@@ -659,7 +659,13 @@ fun SettingsPage(
                 // Only calendars from elsewhere sync; the local calendar alone has nothing to sync.
                 if (externalAccounts.isNotEmpty()) SettingsGroup(
                     title = stringResource(Res.string.sync),
-                    footer = stringResource(if (PlatformFeatures.isIos) Res.string.sync_interval_help_ios else Res.string.sync_interval_help),
+                    footer = stringResource(
+                        when {
+                            PlatformFeatures.isIos -> Res.string.sync_interval_help_ios
+                            PlatformFeatures.isWindows -> Res.string.sync_interval_help_windows
+                            else -> Res.string.sync_interval_help
+                        },
+                    ),
                 ) {
                     SettingsRow(
                         title = stringResource(Res.string.sync_now),
