@@ -30,6 +30,10 @@ internal val DetailSheet.selectionKey: String
         is DetailSheet.Task -> task.resourceHref
     }
 
+// Limit the change to 2% and at most one dp per edge, even on very wide cards.
+internal fun selectionContentScale(size: Size, progress: Float, pixelPerDp: Float): Float =
+    1f - progress * minOf(0.02f, 2f * pixelPerDp / size.maxDimension.coerceAtLeast(1f))
+
 internal class CalendarSelection {
     val items = mutableStateMapOf<String, DetailSheet>()
     var saving by mutableStateOf(false)
@@ -87,12 +91,9 @@ internal fun Modifier.selectionInput(
                 drawContent()
                 return@drawWithContent
             }
-            val ring = 1.5.dp.toPx() * progress
-            val gap = 1.5.dp.toPx() * progress
-            val inset = ring + gap
-            // Uniform, so text keeps its shape; the tighter axis decides, short cards included.
-            val scale = minOf((size.width - 2 * inset) / size.width, (size.height - 2 * inset) / size.height)
-                .coerceIn(0.82f, 1f)
+            val ring = minOf(1.5.dp.toPx(), size.minDimension / 10f) * progress
+            val gap = ring * 0.6f
+            val scale = selectionContentScale(size, progress, 1.dp.toPx())
             withTransform({ scale(scale, scale, center) }) { this@drawWithContent.drawContent() }
             val radius = minOf(10.dp.toPx(), size.minDimension / 2)
             drawRoundRect(
@@ -141,7 +142,7 @@ internal fun SelectionBar(selection: CalendarSelection, state: CalendarUiState, 
                 TextButton(enabled = canDelete && !selection.saving, onClick = { deleting = true }) {
                     Text(stringResource(Res.string.delete))
                 }
-                IconButton(enabled = !selection.saving, onClick = { selection.items.clear() }) {
+                IconButton(modifier = Modifier.desktopTooltip(stringResource(Res.string.cancel)), enabled = !selection.saving, onClick = { selection.items.clear() }) {
                     Icon(Icons.Default.Close, stringResource(Res.string.cancel))
                 }
             }

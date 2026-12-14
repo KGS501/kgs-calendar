@@ -100,4 +100,10 @@
     <string name="news_desktop">Work with several items</string>
     <string name="news_desktop_body">Select multiple events or tasks to change them together. Open editors in separate windows.</string>
     <string name="news_done">Got it</string>
+    <string name="desktop_resize">Resize pane</string>
+    <string name="desktop_pin_short">Pin tasks</string>
+    <string name="desktop_move_window">Move window</string>
+    <string name="desktop_reorder">Drag to reorder</string>
+    <string name="desktop_mark_done">Mark done</string>
+    <string name="desktop_reopen_task">Reopen task</string>
 </resources>

@@ -277,7 +277,7 @@ fun TaskParentPickerDialog(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).desktopTooltip(stringResource(Res.string.close))) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.close), tint = WarmInk)
                         }
                     }
@@ -577,7 +577,7 @@ fun TaskScheduleRow(
                 }
                 IconButton(
                     onClick = { onHasDateChange(false) },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(36.dp).desktopTooltip(removeLabel),
                 ) {
                     Icon(Icons.Default.Close, contentDescription = removeLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
@@ -660,7 +660,7 @@ fun TagEditor(
             IconButton(
                 onClick = { addTag(query) },
                 enabled = normalizedQuery.isNotBlank(),
-                modifier = Modifier.size(UniversalControlHeight),
+                modifier = Modifier.size(UniversalControlHeight).desktopTooltip(stringResource(Res.string.add_tag)),
             ) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.add_tag), tint = WarmBrown)
             }
@@ -699,7 +699,7 @@ fun TagPill(tag: String, onRemove: (() -> Unit)? = null) {
         ) {
             Text(tag, color = WarmInk, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
             onRemove?.let {
-                IconButton(onClick = it, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = it, modifier = Modifier.size(24.dp).desktopTooltip(stringResource(Res.string.remove_tag, tag))) {
                     Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.remove_tag, tag), tint = WarmInk, modifier = Modifier.size(15.dp))
                 }
             }

@@ -11,6 +11,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -126,7 +131,6 @@ private val GroupGap = 12.dp
 private val CalendarGap = 6.dp
 private val GroupShape = RoundedCornerShape(20.dp)
 private val CalendarShape = RoundedCornerShape(14.dp)
-private val CalendarBodyShape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
 private const val CollapseMillis = 260
 
 /**
@@ -273,8 +277,13 @@ internal fun SidebarOrderEditor(
 @Composable
 private fun GroupHeader(group: CalendarSourceGroup, state: CalendarUiState, handle: Modifier?) {
     val name = group.displayName()
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth().height(GroupHeaderHeight).padding(start = 14.dp),
+        Modifier.fillMaxWidth().height(GroupHeaderHeight)
+            .hoverable(hover, enabled = handle != null)
+            .background(if (hovered) WarmInk.copy(alpha = 0.06f) else Color.Transparent, GroupShape)
+            .padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SourceAvatar(name, group.image(state.sourceImages), 36.dp, group.avatarColor(state.calendarGroupSettings))
@@ -292,8 +301,14 @@ private fun GroupHeader(group: CalendarSourceGroup, state: CalendarUiState, hand
 
 @Composable
 private fun Grip(handle: Modifier, width: Dp) {
-    Box(handle.fillMaxHeight().width(width), contentAlignment = Alignment.Center) {
-        Icon(GripHandleIcon, stringResource(Res.string.move), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+    val grip = remember { MutableInteractionSource() }
+    val hovered by grip.collectIsHoveredAsState()
+    Box(handle.fillMaxHeight().width(width).hoverable(grip)
+        .desktopTooltip(stringResource(Res.string.desktop_reorder)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).background(if (hovered) WarmInk.copy(alpha = 0.12f) else Color.Transparent,
+            RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+            Icon(GripHandleIcon, stringResource(Res.string.move), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -333,6 +348,7 @@ private fun CalendarRows(
                     if (from == null) snap() else tween(170, easing = MotionStandard),
                     label = "sidebarCalendarShift",
                 )
+                val highlight = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .padding(bottom = if (index < calendars.lastIndex) CalendarGap else 0.dp)
@@ -342,7 +358,9 @@ private fun CalendarRows(
                         .fillMaxWidth()
                         .height(CalendarRowHeight)
                         .background(card, CalendarShape)
-                        .background(well, CalendarShape),
+                        .background(well, CalendarShape)
+                        .hoverable(highlight, enabled = enabled)
+                        .indication(highlight, LocalIndication.current),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val isHidden = calendar.href in hidden
@@ -351,8 +369,8 @@ private fun CalendarRows(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(if (calendars.size > 1) CalendarBodyShape else CalendarShape)
-                            .clickable(enabled = enabled) { onClick(calendar) }
+                            .desktopTooltip(stringResource(Res.string.caldav_edit_calendar))
+                            .clickable(interactionSource = highlight, indication = null, enabled = enabled) { onClick(calendar) }
                             .padding(start = 14.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

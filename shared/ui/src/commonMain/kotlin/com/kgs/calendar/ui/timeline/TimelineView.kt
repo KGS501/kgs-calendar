@@ -1611,6 +1611,7 @@ private fun MultiDayCountIconButton(
         modifier = Modifier
             .size(24.dp)
             .clip(CircleShape)
+            .desktopTooltip(contentDescription)
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },

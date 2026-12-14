@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import com.kgs.calendar.ui.scrollEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -356,6 +357,7 @@ private fun YearZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector
             .clip(CircleShape)
             .background(if (hovered) settingsControlColor().blendWith(WarmInk, 0.08f) else settingsControlColor())
             .hoverable(interaction)
+            .desktopTooltip(description)
             .clickable(interactionSource = interaction, indication = null, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

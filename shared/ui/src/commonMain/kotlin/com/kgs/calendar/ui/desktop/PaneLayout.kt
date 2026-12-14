@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -169,6 +170,7 @@ internal fun PaneSeam(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(96.dp)
+                .desktopTooltip(com.kgs.calendar.ui.res.stringResource(com.kgs.calendar.ui.res.Res.string.desktop_resize))
                 .pointerHoverIcon(ResizeHorizontalPointerIcon)
                 .hoverable(interaction)
                 .draggable(

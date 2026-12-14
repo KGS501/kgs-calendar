@@ -99,4 +99,10 @@
     <string name="news_desktop">Mehrere Einträge bearbeiten</string>
     <string name="news_desktop_body">Ändere mehrere Termine oder Aufgaben auf einmal und öffne sie in eigenen Fenstern.</string>
     <string name="news_done">Verstanden</string>
+    <string name="desktop_resize">Bereichsbreite ändern</string>
+    <string name="desktop_pin_short">Aufgaben anheften</string>
+    <string name="desktop_move_window">Fenster verschieben</string>
+    <string name="desktop_reorder">Zum Sortieren ziehen</string>
+    <string name="desktop_mark_done">Als erledigt markieren</string>
+    <string name="desktop_reopen_task">Aufgabe wieder öffnen</string>
 </resources>

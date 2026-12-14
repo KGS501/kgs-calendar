@@ -235,6 +235,7 @@ private fun DrawerSourceSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .desktopTooltip(stringResource(Res.string.calendar_group_edit))
             .clickable(onClickLabel = stringResource(Res.string.calendar_group_edit), onClick = onGroupSettings)
             .onSecondaryClick { onGroupSettings() }
             .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -300,6 +301,7 @@ private fun DrawerCollectionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .desktopTooltip(stringResource(Res.string.caldav_edit_calendar))
             .clickable(onClick = onSettings)
             .onSecondaryClick { onSettings() }
             // Indented under the group's picture, so each group's calendars read as one set.
@@ -736,7 +738,9 @@ private fun TaskSidebarContent(
                 )
                 IconButton(
                     onClick = { onPinnedChange(!pinned) },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(38.dp).desktopTooltip(stringResource(
+                        if (pinned) Res.string.desktop_unpin_tasks else Res.string.desktop_pin_short,
+                    )),
                 ) {
                     Icon(
                         if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
@@ -748,7 +752,7 @@ private fun TaskSidebarContent(
             }
             IconButton(
                 onClick = onCreateTask,
-                modifier = Modifier
+                modifier = Modifier.desktopTooltip(stringResource(Res.string.new_task))
                     .size(38.dp)
                     .clip(CircleShape)
                     .background(accentContainerColor()),

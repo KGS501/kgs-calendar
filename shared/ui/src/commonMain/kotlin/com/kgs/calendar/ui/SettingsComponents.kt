@@ -354,10 +354,11 @@ fun SettingsSourceRow(
                     )
                 }
                 if (calendars.isNotEmpty()) {
-                    IconButton(onClick = { onExpandedChange(!expanded) }, modifier = Modifier.size(40.dp)) {
+                    val label = stringResource(if (expanded) Res.string.source_calendars_collapse else Res.string.source_calendars_expand)
+                    IconButton(onClick = { onExpandedChange(!expanded) }, modifier = Modifier.size(40.dp).desktopTooltip(label)) {
                         Icon(
                             Icons.Default.ExpandMore,
-                            contentDescription = stringResource(if (expanded) Res.string.source_calendars_collapse else Res.string.source_calendars_expand),
+                            contentDescription = label,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(24.dp).rotate(chevronRotation),
                         )
@@ -564,6 +565,7 @@ fun SettingsSliderRow(
             if (endIcon != null) {
                 val atEnd = shown == range.last
                 IconButton(
+                    modifier = Modifier.desktopTooltip(valueLabel(range.last)),
                     onClick = {
                         stepHaptics(range.last)
                         dragged = range.last
@@ -705,6 +707,7 @@ fun SettingsPrimaryAction(
             .padding(horizontal = 16.dp)
             .height(56.dp)
             .clip(RoundedCornerShape(28.dp))
+            .desktopTooltip(label)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.5f),
         shape = RoundedCornerShape(28.dp),

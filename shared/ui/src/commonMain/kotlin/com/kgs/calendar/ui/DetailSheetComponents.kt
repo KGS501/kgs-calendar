@@ -65,6 +65,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.window.Dialog
 import com.kgs.calendar.ui.haptics.LocalKgsHaptics
 import com.kgs.calendar.ui.res.Res
+import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
@@ -507,6 +508,11 @@ fun TaskStatusCheckbox(
         modifier = modifier
             .size(boxSize)
             .clip(CircleShape)
+            .then(if (enabled) Modifier.desktopTooltip(stringResource(when {
+                tapOpensPicker -> Res.string.status
+                status == "COMPLETED" -> Res.string.desktop_reopen_task
+                else -> Res.string.desktop_mark_done
+            })) else Modifier)
             // A right click opens the status menu too, as a long press does.
             .onSecondaryClick(enabled = enabled) { menuOpen = true }
             .combinedClickable(

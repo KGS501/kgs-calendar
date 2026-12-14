@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
@@ -198,6 +199,7 @@ private fun SidebarAction(label: String, icon: ImageVector, onClick: () -> Unit)
             .clip(RoundedCornerShape(14.dp))
             .background(if (hovered) WarmInk.copy(alpha = 0.06f) else Color.Transparent)
             .hoverable(interaction)
+            .desktopTooltip(label)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -473,6 +475,7 @@ private fun SmallIconButton(icon: ImageVector, description: String, onClick: () 
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
+            .desktopTooltip(description)
             .background(if (hovered) WarmInk.copy(alpha = 0.08f) else Color.Transparent)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

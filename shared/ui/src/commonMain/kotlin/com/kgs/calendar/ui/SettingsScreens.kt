@@ -2016,7 +2016,7 @@ fun ProblemsPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onClose, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.back))) {
                     Icon(Icons.Default.ArrowBack, contentDescription = stringResource(Res.string.back), tint = WarmInk, modifier = Modifier.size(25.dp))
                 }
                 Text(
@@ -2129,7 +2129,7 @@ private fun SettingsTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp).desktopTooltip(stringResource(Res.string.back))) {
                 Icon(
                     Icons.Default.ArrowBack,
                     contentDescription = stringResource(Res.string.back),

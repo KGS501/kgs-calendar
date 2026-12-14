@@ -636,7 +636,7 @@ fun CompletedTasksView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, modifier = Modifier.desktopTooltip(stringResource(Res.string.close))) {
                     Icon(Icons.Default.ArrowBack, contentDescription = stringResource(Res.string.back), tint = WarmInk)
                 }
                 Text(
@@ -840,6 +840,7 @@ private fun TaskInboxSectionHeader(
                         .width(118.dp)
                         .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
                         .clip(sortShape)
+                        .desktopTooltip(stringResource(Res.string.tasks_widget_sort))
                         .clickable(onClick = onActionClick),
                     shape = sortShape,
                     color = WarmBrown,
@@ -1302,7 +1303,8 @@ fun TaskRow(
                     } else if (hasSubtasks && onToggleSubtasks != null) {
                         IconButton(
                             onClick = onToggleSubtasks,
-                            modifier = Modifier.size(if (prominent) 30.dp else 36.dp),
+                            modifier = Modifier.size(if (prominent) 30.dp else 36.dp)
+                                .desktopTooltip(stringResource(if (subtasksExpanded) Res.string.collapse_subtasks else Res.string.expand_subtasks)),
                         ) {
                             Icon(
                                 Icons.Default.KeyboardArrowDown,

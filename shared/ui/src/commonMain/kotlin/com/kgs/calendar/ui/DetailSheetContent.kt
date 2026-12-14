@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -408,7 +410,7 @@ private fun TaskDetailHeaderActions(
         exit = fadeOut(tween(90, easing = MotionStandardAccelerate)),
     ) {
         Row {
-            IconButton(onClick = { onEditTask(task) }) {
+            IconButton(modifier = Modifier.desktopTooltip(stringResource(Res.string.edit)), onClick = { onEditTask(task) }) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(Res.string.edit), tint = contentColor)
             }
             DetailOverflowMenu(
@@ -553,10 +555,14 @@ fun DetailSheetContent(
         }
     }
     val sheetScrollState = rememberScrollState()
+    val onContentHeight = LocalDetailContentHeight.current
     Column(
         Modifier
             .fillMaxSize()
             .fadingScroll(sheetScrollState)
+            .then(if (onContentHeight == null) Modifier else Modifier
+                .wrapContentHeight(Alignment.Top)
+                .onSizeChanged { onContentHeight(it.height) })
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -776,7 +782,7 @@ fun DetailSheetContent(
                     onParticipationChanged = { partstat -> onEventParticipationChanged(detail.event.resourceHref, partstat) },
                 )
                 if (trashedItem == null) detail.sourceFootnoteText(collections, accounts, calendarGroups)?.let { SourceFootnote(it) }
-                Spacer(Modifier.height(56.dp))
+                if (onContentHeight == null) Spacer(Modifier.height(56.dp))
             }
             is DetailSheet.Task -> {
                 val detailMorphProgress = rememberTaskDetailMorphProgress()
@@ -807,7 +813,7 @@ fun DetailSheetContent(
                         onProgressChanged = { onTaskProgressChanged(detail.task.resourceHref, it) },
                     )
                     if (trashedItem == null) detail.sourceFootnoteText(collections, accounts, calendarGroups)?.let { SourceFootnote(it) }
-                    Spacer(Modifier.height(56.dp))
+                    if (onContentHeight == null) Spacer(Modifier.height(56.dp))
                 }
             }
         }
@@ -1722,6 +1728,7 @@ private fun DetailActionButton(icon: ImageVector, description: String, onClick: 
             .size(40.dp)
             .clip(CircleShape)
             .background(editorSectionColor())
+            .desktopTooltip(description)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

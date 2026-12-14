@@ -896,7 +896,7 @@ fun KgsModalBottomSheet(
 
 const val KgsModalBottomSheetSurfaceTag = "kgs-modal-bottom-sheet"
 
-private val SheetHandleHeight = 18.dp
+internal val SheetHandleHeight = 18.dp
 
 /**
  * The sheet's shadow, drawn from gradients: a band above it, one on each side, and a quarter ring

@@ -62,9 +62,11 @@ fun CalendarAppContent(
     val itemMenu = remember { ItemContextMenuState() }
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
     val scope = rememberCoroutineScope()
+    val tooltips = remember(desktop) { if (desktop) DesktopTooltips() else null }
     val priorityClock = remember(desktop) { if (desktop) DesktopPriorityClock(scope) else null }
     val readOnlyHrefs = remember(state.collections) { state.collections.readOnlyHrefs() }
     CompositionLocalProvider(
+        LocalDesktopTooltips provides tooltips,
         LocalPriorityClock provides priorityClock,
         LocalViewOptions provides options,
         LocalViewControls provides controls,
@@ -73,6 +75,7 @@ fun CalendarAppContent(
     ) {
         CalendarAppBody(viewModel, state, today, itemMenu)
         FocusPicker(state, controls, options)
+        if (tooltips != null) DesktopTooltipHost(tooltips)
     }
 }
 

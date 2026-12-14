@@ -46,6 +46,7 @@ internal fun FocusButton() {
         modifier = Modifier.size(40.dp)
             .clip(CircleShape)
             .background(if (options.focused) colors.primary else Color.Transparent)
+            .desktopTooltip(stringResource(Res.string.focus_mode))
             .semantics { toggleableState = ToggleableState(options.focused) }
             .combinedClickable(
                 role = Role.Checkbox,

@@ -1,8 +1,6 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.composed
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -29,8 +27,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.kgs.calendar.ui.res.Res
+import com.kgs.calendar.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+// Detail sheets report their actual laid-out height inside the scrollable viewport.
+// Maps, notes and subtasks can change it after the first frame.
+internal val LocalDetailContentHeight = compositionLocalOf<((Int) -> Unit)?> { null }
+
+internal fun popupDragPosition(window: Size, popup: Size, margin: Float, requested: Offset): Offset {
+    val dx = ((window.width - popup.width) / 2f).coerceIn(0f, margin)
+    val dy = ((window.height - popup.height) / 2f).coerceIn(0f, margin)
+    return Offset(
+        requested.x.coerceIn(dx, maxOf(dx, window.width - popup.width - dx)),
+        requested.y.coerceIn(dy, maxOf(dy, window.height - popup.height - dy)),
+    )
+}
 
 internal class PopupAnchors {
     var card: Rect? = null
@@ -52,6 +65,7 @@ internal fun Modifier.reportDraftBounds(): Modifier {
 /** All coordinates are in the root, so a popup may cover either pane. */
 internal fun popupPlacement(
     window: Size, desired: Size, avoid: Rect?, gap: Float, preferred: Offset? = null,
+    preserveSize: Boolean = false,
 ): Rect {
     val inset = minOf(gap, window.width / 4, window.height / 4)
     val area = Rect(inset, inset, window.width - inset, window.height - inset)
@@ -72,6 +86,7 @@ internal fun popupPlacement(
         area.copy(bottom = avoid.top - gap),
         area.copy(top = avoid.bottom + gap),
     ).filter { !it.isEmpty }.map(::place)
+        .filter { !preserveSize || it.size == centered.size }
     // Prefer a usable editor to a narrow strip. On a single-day timeline the best
     // available rectangle is often above or below the draft.
     return options.maxByOrNull {
@@ -115,23 +130,28 @@ internal fun DesktopCalendarPopup(
         ) { close(dismiss) })
         val density = LocalDensity.current
         val draft = if (editor) anchors?.drafts?.values?.maxByOrNull { it.width * it.height } else null
-        val rect = with(density) {
-            popupPlacement(
-                Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()),
-                Size(480.dp.toPx(), if (editor) 820.dp.toPx() else (preferredHeight ?: 640.dp).coerceIn(320.dp, 780.dp).toPx()),
-                draft ?: clicked.takeIf { manual == null }, 14.dp.toPx(), manual,
-            )
-        }
-        val position by rememberUpdatedState(rect.topLeft)
-        // The window follows the pointer through a spring: a touch behind it, settling with a small
-        // rebound, like an object floating in space. The pointer is tracked in root coordinates,
-        // so the handle moving under it does not eat part of the drag.
-        val shown = remember { Animatable(rect.topLeft, Offset.VectorConverter) }
-        LaunchedEffect(rect.topLeft) {
-            if (shown.value != rect.topLeft) {
-                shown.animateTo(rect.topLeft, spring(dampingRatio = 0.62f, stiffness = 1100f, visibilityThreshold = Offset(0.5f, 0.5f)))
+        val window = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val margin = with(density) { 14.dp.toPx() }
+        var measuredHeight by remember { mutableIntStateOf(0) }
+        val desired = with(density) {
+            val height = when {
+                editor -> 820.dp.toPx()
+                measuredHeight > 0 -> measuredHeight + SheetHandleHeight.toPx()
+                else -> (preferredHeight ?: 640.dp).toPx()
             }
+            Size(480.dp.toPx(), maxOf(320.dp.toPx(), height))
         }
+        val rect = remember(window, desired, draft, margin) {
+            // Keep a stable text width while measuring notes. A detail window may cover
+            // the source card, while an editor should leave the draft visible.
+            popupPlacement(window, desired, draft ?: clicked, margin, preserveSize = !editor)
+        }
+        // Read pointer updates only during placement. Restarting a spring for every
+        // move leaves the window behind the cursor until the mouse stops.
+        val currentRect by rememberUpdatedState(rect)
+        val currentWindow by rememberUpdatedState(window)
+        fun position() = manual?.let { popupDragPosition(currentWindow, currentRect.size, margin, it) }
+            ?: currentRect.topLeft
         val dragHandle = Modifier.composed {
             val handle = remember { arrayOfNulls<LayoutCoordinates>(1) }
             // Where the button went down: a drag only starts past the touch slop, and measuring
@@ -154,19 +174,22 @@ internal fun DesktopCalendarPopup(
                     detectDragGestures(
                         onDragStart = { local ->
                             startPointer = pressed[0] ?: handle[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: local
-                            startWindow = position
+                            startWindow = position()
                         },
-                        onDragEnd = { manual = position },
-                        onDragCancel = { manual = position },
+                        onDragEnd = { manual = position() },
+                        onDragCancel = { manual = position() },
                     ) { change, _ ->
                         change.consume()
                         val pointer = handle[0]?.takeIf { it.isAttached }?.localToRoot(change.position) ?: return@detectDragGestures
-                        manual = startWindow + (pointer - startPointer)
+                        manual = popupDragPosition(currentWindow, currentRect.size, margin, startWindow + (pointer - startPointer))
                     }
                 }
         }
         Surface(
-            modifier = Modifier.offset { IntOffset(shown.value.x.roundToInt(), shown.value.y.roundToInt()) }
+            modifier = Modifier.offset {
+                    val point = position()
+                    IntOffset(point.x.roundToInt(), point.y.roundToInt())
+                }
                 .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
                 .testTag(KgsModalBottomSheetSurfaceTag)
                 .graphicsLayer {
@@ -178,11 +201,12 @@ internal fun DesktopCalendarPopup(
         ) {
             CompositionLocalProvider(
                 LocalSheetHeaderDragModifier provides dragHandle,
+                LocalDetailContentHeight provides { height -> measuredHeight = height },
                 LocalSheetCloseAnimator provides close,
                 LocalOnPopupSurface provides true,
             ) {
                 Column(Modifier.fillMaxSize()) {
-                    KgsSheetHandle(dragHandle)
+                    KgsSheetHandle(dragHandle.desktopTooltip(stringResource(Res.string.desktop_move_window)))
                     content()
                 }
             }

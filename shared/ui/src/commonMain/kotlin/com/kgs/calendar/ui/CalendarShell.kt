@@ -826,7 +826,7 @@ private fun CalendarToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
+            IconButton(onClick = onMenu, modifier = Modifier.size(42.dp).desktopTooltip(stringResource(Res.string.menu))) {
                 Icon(
                     Icons.Default.Menu,
                     contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.menu),
@@ -896,7 +896,7 @@ private fun CalendarToolbar(
                     )
                 }
             }
-            IconButton(onClick = onSearch, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onSearch, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.search))) {
                 Icon(
                     Icons.Default.Search,
                     contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.search),
@@ -905,7 +905,7 @@ private fun CalendarToolbar(
                 )
             }
             FocusButton()
-            IconButton(onClick = onToday, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onToday, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.today))) {
                 TodayDateIcon(day = LocalCalendarTimeSnapshot.current.today.dayOfMonth, modifier = Modifier.size(24.dp))
             }
             AnimatedVisibility(
@@ -913,7 +913,7 @@ private fun CalendarToolbar(
                 enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
                 exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
             ) {
-                IconButton(onClick = onTasks, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onTasks, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.tasks))) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.CheckCircle,
@@ -977,6 +977,7 @@ private fun CalendarToolbar(
                             .height(28.dp)
                             .clip(pillShape)
                             .background(pillBackground)
+                            .desktopTooltip(actionLabel)
                             .clickable(onClick = onTimelineCompactToggle)
                             .padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,

@@ -214,6 +214,7 @@ fun SharedEventEditor(
                     },
             )
             IconButton(
+                modifier = Modifier.desktopTooltip(stringResource(Res.string.add_participant)),
                 enabled = newEmail.trim().isLikelyEmailAddress(),
                 onClick = { addParticipant() },
             ) {
@@ -243,7 +244,7 @@ fun ParticipantEditorRow(
                     Text(attendee.displayName, color = WarmInk, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(attendee.email, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp).desktopTooltip(stringResource(Res.string.remove_participant))) {
                     Icon(Icons.Default.Delete, contentDescription = stringResource(Res.string.remove_participant), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                 }
             }
@@ -391,7 +392,7 @@ fun CompactEditorHeaderLine(
                 Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = onAction, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onAction, modifier = Modifier.size(36.dp).desktopTooltip(actionDescription)) {
             Icon(actionIcon, contentDescription = actionDescription, tint = WarmBrown, modifier = Modifier.size(20.dp))
         }
     }
@@ -410,7 +411,7 @@ fun EditorValuePill(value: String, onClick: () -> Unit, onRemove: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(value, color = WarmInk, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
-        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp).desktopTooltip(stringResource(Res.string.delete))) {
             Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
     }
@@ -660,7 +661,7 @@ fun SettingsReminderEditor(
                     Text(reminderMinuteLabel(minutes), color = WarmInk, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
                     IconButton(
                         onClick = { onSelectedChange((selected - minutes).normalizedReminderOffsets().toSet()) },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(32.dp).desktopTooltip(stringResource(Res.string.delete)),
                     ) {
                         Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }

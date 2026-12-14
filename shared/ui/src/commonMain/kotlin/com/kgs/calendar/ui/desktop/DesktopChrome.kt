@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import com.kgs.calendar.ui.MorphingDropdown
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -294,6 +295,7 @@ private fun RoundToolbarButton(
             .clip(CircleShape)
             .background(fill)
             .hoverable(interaction)
+            .desktopTooltip(description)
             .clickable(interactionSource = interaction, indication = null, onClickLabel = description, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -353,6 +355,7 @@ private fun DesktopViewSwitcher(
                         .width(segmentWidth)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(16.dp))
+                        .desktopTooltip(label)
                         .clickable { select(option) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -390,6 +393,7 @@ private fun CompactViewSwitcher(selected: DesktopView, weekLabel: String, onSele
         buttonColor = settingsControlColor(),
         alignEnd = true,
         onClick = { open = true },
+        onClickLabel = stringResource(Res.string.settings_views),
         menuMinWidth = 160.dp,
         button = {
             Row(
@@ -504,6 +508,7 @@ private fun SearchField(onClick: () -> Unit) {
                 .clip(RoundedCornerShape(20.dp))
                 .background(if (hovered) settingsControlColor().blendWith(WarmInk, 0.05f) else settingsControlColor())
                 .hoverable(interaction)
+                .desktopTooltip(stringResource(Res.string.search))
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

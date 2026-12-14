@@ -52,8 +52,8 @@ internal fun PriorityLabel(task: TaskEntity, ink: Color, modifier: Modifier = Mo
 internal fun Modifier.fadingScroll(state: ScrollState) = scrollEdges(state).verticalScroll(state)
 
 /** Fade only toward more content. Cache the masks and read scroll flags in the draw phase. */
-internal fun Modifier.scrollEdges(state: ScrollableState) = graphicsLayer {
-    compositingStrategy = if (state.canScrollBackward || state.canScrollForward) CompositingStrategy.Offscreen
+internal fun Modifier.scrollEdges(state: ScrollableState, fadeBottom: Boolean = true) = graphicsLayer {
+    compositingStrategy = if (state.canScrollBackward || (fadeBottom && state.canScrollForward)) CompositingStrategy.Offscreen
         else CompositingStrategy.Auto
 }.drawWithCache {
     val depth = minOf(16.dp.toPx(), size.height / 3)
@@ -62,7 +62,7 @@ internal fun Modifier.scrollEdges(state: ScrollableState) = graphicsLayer {
     onDrawWithContent {
         drawContent()
         if (state.canScrollBackward) drawRect(top, blendMode = BlendMode.DstIn)
-        if (state.canScrollForward) drawRect(bottom, blendMode = BlendMode.DstIn)
+        if (fadeBottom && state.canScrollForward) drawRect(bottom, blendMode = BlendMode.DstIn)
     }
 }
 

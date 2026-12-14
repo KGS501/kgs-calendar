@@ -541,7 +541,7 @@ private fun SearchTopBar(query: String, onQueryChange: (String) -> Unit, onClose
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
+        IconButton(onClick = onClose, modifier = Modifier.size(38.dp).desktopTooltip(stringResource(Res.string.back))) {
             Icon(Icons.Default.ArrowBack, contentDescription = stringResource(Res.string.back), tint = WarmInk, modifier = Modifier.size(25.dp))
         }
         SearchQueryField(query = query, onQueryChange = onQueryChange, fontSize = 22.sp, modifier = Modifier.weight(1f))

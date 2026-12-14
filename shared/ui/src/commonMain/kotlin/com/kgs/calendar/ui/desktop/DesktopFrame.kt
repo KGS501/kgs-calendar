@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -60,6 +63,8 @@ internal fun DesktopFrame(
 ) {
     val panes = LocalPaneLayout.current
     val yearViewOpen = shell.yearViewOpen
+    var searchOverlayShown by remember { mutableStateOf(false) }
+    var paneOrigin by remember { mutableStateOf(Offset.Zero) }
     var searchAnchor by remember { mutableStateOf<Rect?>(null) }
     fun showDate(date: LocalDate) {
         viewModel.selectDate(date)
@@ -82,14 +87,14 @@ internal fun DesktopFrame(
             modifier = Modifier.width(panes.sidebarWidthDp.dp),
         )
         PaneSeam(onDrag = panes::dragSidebar, onDragEnd = panes::commit)
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
         Column(Modifier.fillMaxSize()) {
             DesktopToolbar(
                 state = state,
                 yearViewOpen = yearViewOpen,
                 tasksNeedAttention = tasksNeedAttention,
                 tasksPinned = panes.tasksPanePinned,
-                searchOpen = shell.searchOpen,
+                searchOpen = shell.searchOpen || searchOverlayShown,
                 onSearchBounds = { searchAnchor = it },
                 onStep = { direction -> showDate(state.steppedDate(direction, yearViewOpen)) },
                 onToday = {
@@ -117,7 +122,8 @@ internal fun DesktopFrame(
             // The search covers the calendar's column; the sidebars stay usable beside it.
             DesktopSearchPanel(
                 visible = shell.searchOpen,
-                anchor = searchAnchor,
+                anchor = searchAnchor?.translate(-paneOrigin.x, -paneOrigin.y),
+                onShownChange = { searchOverlayShown = it },
                 viewModel = viewModel,
                 state = state,
                 shell = shell,

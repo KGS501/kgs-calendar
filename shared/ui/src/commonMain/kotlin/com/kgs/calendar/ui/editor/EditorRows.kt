@@ -155,6 +155,7 @@ fun RoundEditorAction(
     Box(
         modifier = modifier
             .size(48.dp)
+            .desktopTooltip(contentDescription)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(6.dp)
             .clip(CircleShape)

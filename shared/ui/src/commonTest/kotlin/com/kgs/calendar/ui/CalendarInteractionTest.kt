@@ -3,6 +3,9 @@ package com.kgs.calendar.ui
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
@@ -12,6 +15,36 @@ import com.kgs.calendar.domain.source.CollectionVisibility
 import kotlin.test.*
 
 class CalendarInteractionTest {
+    @Test
+    fun tooltipCentersAndFlipsAboveControlsAtTheBottom() {
+        val window = IntSize(900, 600)
+        val tip = IntSize(100, 40)
+        assertEquals(IntOffset(370, 54), tooltipPosition(IntRect(400, 10, 440, 50), window, tip, 4))
+        assertEquals(IntOffset(800, 506), tooltipPosition(IntRect(852, 550, 892, 590), window, tip, 4))
+    }
+
+    @Test
+    fun draggedPopupKeepsPointerOffsetAndFitsResizedWindows() {
+        val window = Size(1700f, 950f)
+        val popup = Size(480f, 820f)
+        for (x in 100..900 step 3) {
+            val request = Offset(x.toFloat(), 76f)
+            assertEquals(request, popupDragPosition(window, popup, 14f, request))
+        }
+        assertEquals(Offset(14f, 116f), popupDragPosition(window, popup, 14f, Offset(-12f, 200f)))
+        assertEquals(Offset.Zero, popupDragPosition(popup, popup, 14f, Offset(50f, 40f)))
+    }
+
+    @Test
+    fun selectionKeepsTextAtNearlyFullSize() {
+        for (size in listOf(Size(800f, 45f), Size(120f, 16f), Size(42f, 440f))) {
+            val scale = selectionContentScale(size, 1f, 1f)
+            assertTrue(scale in 0.98f..1f)
+            assertTrue((1f - scale) * size.maxDimension <= 2.001f)
+            assertEquals(1f, selectionContentScale(size, 0f, 1f))
+        }
+    }
+
     @Test
     fun openingDayFromAGridNeverStartsWithTheLastWeek() {
         val week = CalendarUiState(selectedView = CalendarViewMode.ThreeDay, weekViewEnabled = true)
@@ -136,6 +169,18 @@ class CalendarInteractionTest {
         assertEquals(2, sidebarTarget(heights, 0, 5000f))
         assertEquals(0, sidebarTarget(heights, 2, -5000f))
         assertEquals(0, sidebarTarget(listOf(48f), 0, 5000f))
+    }
+
+    @Test
+    fun longDetailsUseAvailableHeightWithoutSqueezingTextBesideTheSource() {
+        val window = Size(940f, 1100f)
+        val card = Rect(240f, 400f, 700f, 480f)
+        for (height in listOf(980f, 1400f)) {
+            val rect = popupPlacement(window, Size(480f, height), card, 14f, preserveSize = true)
+            assertEquals(480f, rect.width)
+            assertEquals(minOf(height, 1072f), rect.height)
+            assertTrue(rect.top >= 14f && rect.bottom <= 1086f)
+        }
     }
 
     @Test

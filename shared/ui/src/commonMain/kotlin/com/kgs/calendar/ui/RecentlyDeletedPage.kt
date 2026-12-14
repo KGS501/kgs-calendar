@@ -126,7 +126,7 @@ fun RecentlyDeletedPage(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (!embedded) {
-                        IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = onClose, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.back))) {
                             Icon(Icons.Default.ArrowBack, contentDescription = stringResource(Res.string.back), tint = WarmInk, modifier = Modifier.size(25.dp))
                         }
                     }
@@ -143,7 +143,7 @@ fun RecentlyDeletedPage(
                     if (trash.entries.isNotEmpty()) {
                         IconButton(
                             onClick = { emptyTrashConfirmOpen = true },
-                            modifier = Modifier.size(40.dp).testTag("empty_trash"),
+                            modifier = Modifier.size(40.dp).testTag("empty_trash").desktopTooltip(stringResource(Res.string.empty_trash)),
                         ) {
                             Icon(
                                 Icons.Default.DeleteSweep,

@@ -173,6 +173,7 @@ fun MorphingDropdown(
             }
             .graphicsLayer { alpha = if (popupDrawsButton) 0f else 1f }
             .clip(buttonShape)
+            .then(if (onClickLabel != null && !popupShown) Modifier.desktopTooltip(onClickLabel) else Modifier)
             .background(buttonColor)
             .then(
                 if (onClick != null) Modifier.clickable(role = role, onClickLabel = onClickLabel, onClick = onClick) else Modifier,
