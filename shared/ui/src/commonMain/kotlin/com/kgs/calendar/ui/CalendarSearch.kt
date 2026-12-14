@@ -88,6 +88,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.overscroll
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.foundation.withoutVisualEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -109,6 +112,7 @@ import com.kgs.calendar.ui.layout.largeScreenMaxWidth
 import com.kgs.calendar.ui.agenda.AgendaTimelineEntry
 import com.kgs.calendar.ui.agenda.AgendaTimelinePlanner
 import com.kgs.calendar.ui.agenda.AgendaTimelineRow
+import com.kgs.calendar.ui.model.overdueEntryKey
 import com.kgs.calendar.ui.model.agendaSortMillis
 import com.kgs.calendar.ui.model.agendaEventDateSpans
 import com.kgs.calendar.ui.model.taskDate
@@ -1012,13 +1016,17 @@ fun SearchResultsList(
     // The list spans its pane so it scrolls from anywhere; its content stays centred on wide screens.
     val listMaxWidth = largeScreenMaxWidth(ListContentMaxWidth)
     val proMode = LocalProMode.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // One stretch layer for the scrolling rows and their floating date header.
+    val stretch = rememberOverscrollEffect()
+    val scrollInput = remember(stretch) { stretch?.withoutVisualEffect() }
+    BoxWithConstraints(Modifier.fillMaxSize().overscroll(stretch)) {
     val listSidePadding = centeredContentPadding(
         availableWidth = maxWidth,
         maxWidth = listMaxWidth,
         basePadding = 18.dp,
     )
     LazyColumn(
+        overscrollEffect = scrollInput,
         state = listState,
         modifier = Modifier.scrollEdges(listState)
             .testTag("search-results-list")
@@ -1050,28 +1058,30 @@ fun SearchResultsList(
                     key = { row -> row.stableKey },
                     contentType = { row -> row::class },
                 ) { row ->
-                    when (row) {
-                        is AgendaTimelineRow.Boundary -> AgendaBoundaryMarker(
-                            date = row.date,
-                            changes = row.changes,
-                            showCalendarWeeks = showCalendarWeeks,
-                            firstDayOfWeek = firstDayOfWeek,
-                        )
-                        is AgendaTimelineRow.DateAnchor -> Spacer(Modifier.fillMaxWidth().height(1.dp))
-                        AgendaTimelineRow.PastFutureDivider -> SearchPastFutureDivider()
-                        is AgendaTimelineRow.Entry -> CalendarSearchResultRow(
-                            item = row.entry.value,
-                            showDate = row.showDate,
-                            taskColorMode = taskColorMode,
-                            onTaskStatusChanged = onTaskStatusChanged,
-                            agendaDateHierarchy = true,
-                            showCalendarWeeks = showCalendarWeeks,
-                            firstDayOfWeek = firstDayOfWeek,
-                            taskHierarchy = taskHierarchy,
-                            onEventClick = onEventClick,
-                            onTaskClick = onTaskClick,
-                        )
-                        AgendaTimelineRow.Footer -> Spacer(Modifier.height(80.dp))
+                    Box(Modifier.animateItem(placementSpec = tween(MotionMedium, easing = MotionStandard))) {
+                        when (row) {
+                            is AgendaTimelineRow.Boundary -> AgendaBoundaryMarker(
+                                date = row.date,
+                                changes = row.changes,
+                                showCalendarWeeks = showCalendarWeeks,
+                                firstDayOfWeek = firstDayOfWeek,
+                            )
+                            is AgendaTimelineRow.DateAnchor -> Spacer(Modifier.fillMaxWidth().height(1.dp))
+                            AgendaTimelineRow.PastFutureDivider -> SearchPastFutureDivider()
+                            is AgendaTimelineRow.Entry -> CalendarSearchResultRow(
+                                item = row.entry.value,
+                                showDate = row.showDate,
+                                taskColorMode = taskColorMode,
+                                onTaskStatusChanged = onTaskStatusChanged,
+                                agendaDateHierarchy = true,
+                                showCalendarWeeks = showCalendarWeeks,
+                                firstDayOfWeek = firstDayOfWeek,
+                                taskHierarchy = taskHierarchy,
+                                onEventClick = onEventClick,
+                                onTaskClick = onTaskClick,
+                            )
+                            AgendaTimelineRow.Footer -> Spacer(Modifier.height(80.dp))
+                        }
                     }
                 }
             } else {
@@ -1199,8 +1209,10 @@ sealed interface CalendarSearchResult {
         override val date: LocalDate? = sortMillis?.toDate()
     }
 
-    data class TaskItem(val task: TaskEntity) : CalendarSearchResult {
-        override val sortMillis: Long? = task.agendaSortMillis()
+    data class TaskItem(
+        val task: TaskEntity,
+        override val sortMillis: Long? = task.agendaSortMillis(),
+    ) : CalendarSearchResult {
         override val date: LocalDate? = sortMillis?.toDate()
     }
 }
@@ -1219,7 +1231,7 @@ class SearchEntryKeys {
 fun CalendarSearchResult.stableKey(): String = when (this) {
     is CalendarSearchResult.Event -> "event-${event.resourceHref}-${event.startsAtMillis}-$date-$spanEndDate"
     is CalendarSearchResult.TaskGroup -> "task-group-${entries.first().task.resourceHref}"
-    is CalendarSearchResult.TaskItem -> "task-${task.resourceHref}-${task.agendaSortMillis() ?: 0L}"
+    is CalendarSearchResult.TaskItem -> "task-${task.overdueEntryKey()}-${task.agendaSortMillis() ?: 0L}"
 }
 
 fun CalendarSearchResult.isFutureSearchSection(today: LocalDate): Boolean =
@@ -1254,6 +1266,7 @@ fun CalendarSearchResultRow(
         )
         is CalendarSearchResult.TaskItem -> SearchTaskResultCard(
             task = item.task,
+            displayDate = item.date,
             showDate = showDate,
             taskColorMode = taskColorMode,
             onTaskStatusChanged = onTaskStatusChanged,
@@ -1302,8 +1315,9 @@ fun CalendarSearchResultRow(
 fun buildAgendaEventResults(
     events: List<EventEntity>,
     tasks: List<TaskEntity>,
+    today: LocalDate? = null,
 ): List<CalendarSearchResult.Event> =
-    agendaEventDateSpans(events, tasks).map { span ->
+    agendaEventDateSpans(events, tasks, today).map { span ->
         CalendarSearchResult.Event(span.event, span.startDate, span.endDate)
     }
 
@@ -1724,6 +1738,7 @@ private fun SearchResultCard(
 @Composable
 private fun SearchTaskResultCard(
     task: TaskEntity,
+    displayDate: LocalDate? = task.agendaSortMillis()?.toDate(),
     showDate: Boolean,
     taskColorMode: TaskColorMode,
     onTaskStatusChanged: (TaskEntity, String) -> Unit,
@@ -1739,7 +1754,6 @@ private fun SearchTaskResultCard(
     statusToggleEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val taskDate = (task.startAtMillis ?: task.dueAtMillis)?.toDate()
     val isMuted = task.isInactive()
     Row(
         modifier = Modifier
@@ -1751,7 +1765,7 @@ private fun SearchTaskResultCard(
     ) {
         if (hierarchyDepth == 0) {
             SearchDateColumn(
-                date = taskDate,
+                date = displayDate,
                 muted = isMuted,
                 visible = showDate,
                 agendaDateHierarchy = agendaDateHierarchy,

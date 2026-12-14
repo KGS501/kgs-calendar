@@ -476,6 +476,15 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_LOCAL_CALENDAR_REMOVED] = removed }
     }
 
+    // Evaluate both keys from the same snapshot so onboarding can never flash release notes.
+    val whatsNewPending: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_WELCOME_COMPLETED] == true && prefs[KEY_LAST_WHATS_NEW] != WHATS_NEW_RELEASE
+    }
+
+    suspend fun dismissWhatsNew() {
+        dataStore.edit { it[KEY_LAST_WHATS_NEW] = WHATS_NEW_RELEASE }
+    }
+
     val welcomeCompleted: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_WELCOME_COMPLETED] ?: false
     }
@@ -835,7 +844,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun setWelcomeCompleted(completed: Boolean) {
-        dataStore.edit { it[KEY_WELCOME_COMPLETED] = completed }
+        dataStore.edit {
+            it[KEY_WELCOME_COMPLETED] = completed
+            if (completed) it[KEY_LAST_WHATS_NEW] = WHATS_NEW_RELEASE
+        }
     }
 
     suspend fun setShowDisabledAndroidProviderCalendars(show: Boolean) {
@@ -1002,6 +1014,9 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_EVENT_END_NOTIFICATIONS = booleanPreferencesKey("event_end_notifications_enabled")
         private val KEY_EVENT_FIELD_ORDER = stringPreferencesKey("event_field_order")
         private val KEY_TASK_FIELD_ORDER = stringPreferencesKey("task_field_order")
+        // One set of highlights per feature release, shared by its preview and patch builds.
+        const val WHATS_NEW_RELEASE = "2.1"
+        private val KEY_LAST_WHATS_NEW = stringPreferencesKey("last_whats_new")
         private val KEY_WELCOME_COMPLETED = booleanPreferencesKey("welcome_completed")
         private val KEY_SHOW_DISABLED_ANDROID_PROVIDER_CALENDARS = booleanPreferencesKey("show_disabled_android_provider_calendars")
         private val KEY_HIDDEN_COLLECTION_HREFS = stringSetPreferencesKey("hidden_collection_hrefs")

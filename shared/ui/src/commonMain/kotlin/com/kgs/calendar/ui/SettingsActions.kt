@@ -387,6 +387,12 @@ class SettingsActions constructor(
         }
     }
 
+    val whatsNewPending = settingsStore.whatsNewPending
+
+    fun dismissWhatsNew() {
+        scope.launch { settingsStore.dismissWhatsNew() }
+    }
+
     fun completeWelcome() {
         scope.launch { settingsStore.setWelcomeCompleted(true) }
     }

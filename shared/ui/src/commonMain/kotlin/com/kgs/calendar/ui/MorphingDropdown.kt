@@ -284,14 +284,15 @@ private fun MorphMenuPopupContent(
                                         )
                                         .widthIn(min = minWidth)
                                         .heightIn(max = menuMaxHeight)
-                                        // A scrolling menu always ends partway through a row.
-                                        .peekHeight(peek, 8.dp)
                                         // Taps between the rows stay in the menu.
                                         .pointerInput(Unit) { detectTapGestures { } }
                                         .shadow(MorphMenuElevation, MorphMenuShape)
                                         .clip(MorphMenuShape)
                                         .background(menuColor)
                                         .skipToLookaheadSize()
+                                        // Snap the final viewport to a partial row only once. Applying
+                                        // this to the animated surface quantizes every frame to a row.
+                                        .peekHeight(peek, 8.dp)
                                         // As wide as the longest row, not as the window.
                                         .width(IntrinsicSize.Max)
                                         .fadingScroll(rememberScrollState())

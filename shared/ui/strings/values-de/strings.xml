@@ -86,4 +86,16 @@
     <string name="focus_choose_help">Wähle die Kalender, die sichtbar bleiben.</string>
     <string name="sidebar_order_summary">Gruppen und Kalender anordnen</string>
     <string name="sidebar_order_help">Ziehe die Griffe, um die Reihenfolge zu ändern. Sie gilt für die Seitenleiste und die Kalenderauswahl. Kalender bleiben in ihrer Gruppe; Gruppen änderst du in den Gruppeneinstellungen.</string>
+    <string name="whats_new">Was ist neu?</string>
+    <string name="news_focus">Deine Kalender im Fokus</string>
+    <string name="news_focus_body">Halte die Fokus-Taste gedrückt, um Kalender auszuwählen. Mit einem Tipp wechselst du zwischen deiner Auswahl und allen Kalendern.</string>
+    <string name="news_overdue">Überfälliges im Blick</string>
+    <string name="news_overdue_body">Offene Aufgaben bleiben in der Agenda unter „Heute“, bis du sie erledigst. Das Fälligkeitsdatum bleibt unverändert.</string>
+    <string name="news_order">Deine Reihenfolge</string>
+    <string name="news_order_body">Unter Einstellungen → Kalender → Kalenderreihenfolge kannst du Kalender und Gruppen per Ziehen sortieren.</string>
+    <string name="news_widgets">Mehr Platz im Widget</string>
+    <string name="news_widgets_body">Zeige zwei bis vier Wochen oder den ganzen Monat. Kompakte Karten lassen mehr Platz für Termine und überfällige Aufgaben.</string>
+    <string name="news_desktop">Mehrere Einträge bearbeiten</string>
+    <string name="news_desktop_body">Ändere mehrere Termine oder Aufgaben auf einmal und öffne sie in eigenen Fenstern.</string>
+    <string name="news_done">Verstanden</string>
 </resources>

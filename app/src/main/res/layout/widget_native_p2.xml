@@ -5,7 +5,7 @@
     android:clipChildren="false"
     android:clipToPadding="false"
     android:gravity="center"
-    android:weightSum="1.034"
+    android:weightSum="1.048"
     android:orientation="horizontal">
 
     <include layout="@layout/widget_native_date" />

@@ -40,9 +40,10 @@ data class AgendaEventDateSpan(
 fun agendaEventDateSpans(
     events: List<EventEntity>,
     tasks: List<TaskEntity>,
+    today: LocalDate? = null,
 ): List<AgendaEventDateSpan> {
     val taskDates = tasks
-        .flatMap { it.visibleDates() }
+        .flatMap { if (today != null && it.isOverdueTask(today, ZoneId.systemDefault())) listOf(today) else it.visibleDates() }
         .toSet()
     val eventDates = events.map { event -> event to event.visibleAgendaDates() }
     val eventCountByDate = buildMap<LocalDate, Int> {
@@ -146,12 +147,14 @@ fun TaskEntity.taskDate(): LocalDate? {
 }
 
 /** An open task whose start lies before [today] and whose due day is [today] or later. */
-fun TaskEntity.isOngoingOn(today: LocalDate): Boolean {
+fun TaskEntity.isOngoingOn(today: LocalDate, zoneId: ZoneId = ZoneId.systemDefault()): Boolean {
     if (!isOpen()) return false
     val startMillis = startAtMillis ?: return false
-    val start = startMillis.toDate()
+    val start = Instant.ofEpochMilli(startMillis).atZone(zoneId).toLocalDate()
     // A due time is exclusive (a task due at midnight ends the day before); a due date is not.
-    val due = dueAtMillis?.let { if (dueHasTime) (it - 1).coerceAtLeast(startMillis).toDate() else it.toDate() } ?: return false
+    val due = dueAtMillis?.let {
+        Instant.ofEpochMilli(if (dueHasTime) (it - 1).coerceAtLeast(startMillis) else it).atZone(zoneId).toLocalDate()
+    } ?: return false
     return start.isBefore(today) && !due.isBefore(today)
 }
 

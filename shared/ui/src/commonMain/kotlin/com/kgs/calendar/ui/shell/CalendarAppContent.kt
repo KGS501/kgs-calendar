@@ -410,4 +410,8 @@ private fun CalendarAppBody(
     )
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
     StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop)
+    val whatsNewPending by viewModel.settings.whatsNewPending.collectAsState(false)
+    if (state.initialDataLoaded && state.welcomeCompleted && whatsNewPending && !shell.anyOverlayOpen) {
+        WhatsNewDialog(onDismiss = viewModel.settings::dismissWhatsNew)
+    }
 }

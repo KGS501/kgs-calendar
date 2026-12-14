@@ -2,6 +2,7 @@ package com.kgs.calendar.ui
 
 import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.ui.platform.deviceCalendarsName
+import androidx.compose.material.icons.filled.AutoAwesome
 import com.kgs.calendar.ui.platform.PlatformFeatures
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
@@ -358,6 +359,8 @@ fun SettingsPage(
         navigateTo(SettingsDestination.AccountDetail)
     }
     val context = LocalPlatformContext.current
+    var showWhatsNew by rememberSaveable { mutableStateOf(false) }
+    if (showWhatsNew) WhatsNewDialog { showWhatsNew = false }
     var exportAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberCreateDocumentLauncher("text/calendar") { uri ->
         val accountId = exportAccountId
@@ -521,6 +524,13 @@ fun SettingsPage(
                     )
                 }
                 SettingsGroup(title = stringResource(Res.string.settings_project)) {
+                    SettingsNavRow(
+                        title = stringResource(Res.string.whats_new),
+                        subtitle = stringResource(Res.string.version_value, com.kgs.calendar.data.settings.SettingsStore.WHATS_NEW_RELEASE),
+                        icon = Icons.Default.AutoAwesome,
+                        iconColor = SettingsColors.GoodToKnow,
+                        selected = false,
+                    ) { showWhatsNew = true }
                     SettingsNavRow(
                         title = stringResource(Res.string.about_kgs_calendar),
                         subtitle = stringResource(Res.string.version_value, appVersionName()),

@@ -23,6 +23,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -762,34 +765,51 @@ private fun MonthRowPillOverlay(
         val pillHeight = cards.cardHeight * textScale
         val laneStep = cards.cardStep * textScale
 
-        segments.forEach { segment ->
-            val geometry = monthRowPillGeometry(segment, rowStartDate, columns = 7, cellWidth = cellWidth, spacing = spacing, rowWidth = maxWidth)
-            MonthRowPillChip(
-                segment = segment,
-                openColumn = { offset ->
-                    val date = rowStartDate.plusDays(((geometry.x.value + offset.value) / step.value).toLong())
-                    onOpenDay(date.coerceIn(rowDays.first(), rowDays.last()))
-                },
-                leftSolidStart = geometry.leftSolidStart,
-                rightSolidEnd = geometry.rightSolidEnd,
-                fontSize = cards.fontSize,
-                lineHeight = cards.lineHeight,
-                corner = cards.corner,
-                textPadding = cards.textPadding,
-                fadeBase = cellColor,
-                // Over a hovered day, the pill fades into the day's hover tint.
-                fadeBaseOverlay = {
-                    val column = hoveredColumn()
-                    if (column >= 0) {
-                        val left = (step * column - geometry.x).toPx()
-                        drawRect(hoverColor, topLeft = Offset(left, 0f), size = Size(cellWidth.toPx(), size.height))
-                    }
-                },
-                modifier = Modifier
-                    .offset(x = geometry.x, y = pillTop + laneStep * segment.lane)
-                    .width(geometry.width)
-                    .height(pillHeight),
-            )
+        // Retain departing pills just for their fade. Key survivors by occurrence so
+        // their lane and span animate from their own geometry, even after reordering.
+        val visible = remember(segments) { segments.associateBy { it.candidate.id } }
+        val transition = updateTransition(visible, label = "monthVisibility")
+        val drawing = remember(transition.currentState, visible) { transition.currentState + visible }
+        drawing.forEach { (id, segment) ->
+            key(rowStartDate, id) {
+                val opacity = transition.animateFloat(
+                    transitionSpec = { tween(MotionShort, easing = MotionStandard) },
+                    label = "monthOpacity",
+                ) { if (id in it) 1f else 0f }
+                val geometry = monthRowPillGeometry(segment, rowStartDate, columns = 7, cellWidth = cellWidth, spacing = spacing, rowWidth = maxWidth)
+                val motion = tween<Dp>(MotionMedium, easing = MotionStandard)
+                val left by animateDpAsState(geometry.x, motion, label = "monthStart")
+                val top by animateDpAsState(pillTop + laneStep * segment.lane, motion, label = "monthLane")
+                val width by animateDpAsState(geometry.width, motion, label = "monthSpan")
+                MonthRowPillChip(
+                    segment = segment,
+                    interactive = id in visible,
+                    openColumn = { offset ->
+                        val date = rowStartDate.plusDays(((left.value + offset.value) / step.value).toLong())
+                        onOpenDay(date.coerceIn(rowDays.first(), rowDays.last()))
+                    },
+                    leftSolidStart = geometry.leftSolidStart,
+                    rightSolidEnd = geometry.rightSolidEnd,
+                    fontSize = cards.fontSize,
+                    lineHeight = cards.lineHeight,
+                    corner = cards.corner,
+                    textPadding = cards.textPadding,
+                    fadeBase = cellColor,
+                    // Over a hovered day, the pill fades into the day's hover tint.
+                    fadeBaseOverlay = {
+                        val column = hoveredColumn()
+                        if (column >= 0) {
+                            val hoverLeft = (step * column - left).toPx()
+                            drawRect(hoverColor, topLeft = Offset(hoverLeft, 0f), size = Size(cellWidth.toPx(), size.height))
+                        }
+                    },
+                    modifier = Modifier
+                        .offset(x = left, y = top)
+                        .width(width)
+                        .height(pillHeight)
+                        .graphicsLayer { alpha = opacity.value },
+                )
+            }
         }
         hiddenByDay.forEach { (day, count) ->
             val column = ChronoUnit.DAYS.between(rowStartDate, day).toInt()
@@ -858,6 +878,7 @@ internal fun MonthRowPillChip(
     leftSolidStart: Float,
     rightSolidEnd: Float,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
     /** Painted under a fading pill so that what is behind it doesn't show through; null for none. */
     fadeBase: Color? = monthCellColor(),
     /** Drawn over [fadeBase], within the pill's shape, e.g. a hovered day's tint. */
@@ -915,11 +936,11 @@ internal fun MonthRowPillChip(
                     Modifier
                 },
             )
-            .then(candidate.event?.let { Modifier.itemContextMenu(it) }
+            .then(if (!interactive) Modifier else candidate.event?.let { Modifier.itemContextMenu(it) }
                 ?: candidate.task?.let { Modifier.itemContextMenu(it) } ?: Modifier)
             // The desktop card now owns hit testing. Preserve the underlying
             // day cell’s ordinary click, including on a multi-day span.
-            .then(if (desktop) Modifier.pointerInput(Unit) {
+            .then(if (desktop && interactive) Modifier.pointerInput(Unit) {
                 detectTapGestures { currentOpen.value(it.x.toDp()) }
             } else Modifier)
             .background(brush, RoundedCornerShape(corner))

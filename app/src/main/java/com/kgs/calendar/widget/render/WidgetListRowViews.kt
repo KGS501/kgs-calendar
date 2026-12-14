@@ -44,6 +44,7 @@ internal fun WidgetListRow.toRemoteViews(
     sourceKind: KgsWidgetKind,
     appWidgetId: Int,
     widthDp: Int = 320,
+    listGutters: Pair<Int, Int>? = collectionMotion()?.listGutters(context),
 ): RemoteViews {
     if (type == WidgetListRowType.Empty) {
         val views = RemoteViews(packageName, R.layout.widget_tasks_empty_row)
@@ -74,10 +75,9 @@ internal fun WidgetListRow.toRemoteViews(
     val views = RemoteViews(packageName, layout)
     // At the minimum launcher width the date and status can otherwise consume the entire row.
     val narrow = widthDp < 160
-    val motion = WidgetPriorityMotion.forLayout(layout)
-    // The animated layouts already reserve horizontal space proportional to the card width.
-    val inset = if (narrow || motion != null) 2 else if (agenda) 5 else 9
-    val padding = context.dpToPx(if (narrow) 4 else 8)
+    // Every card reserves the same horizontal fraction in XML, including static cards.
+    val inset = 2
+    val padding = context.dpToPx(if (narrow) 2 else 8)
     views.setViewPadding(R.id.widget_native_content, padding, 0, padding, 0)
     if (agenda) {
         views.setViewVisibility(R.id.widget_native_date, View.VISIBLE)
@@ -93,11 +93,10 @@ internal fun WidgetListRow.toRemoteViews(
         context.getString(R.string.tentative).takeIf { eventStatus.equals("TENTATIVE", true) },
     ).distinct().joinToString(" · ")
     val gap = context.dpToPx(2)
-    val gutters = motion?.listGutters(context, detail.isNotEmpty())
     views.setViewPadding(
         R.id.widget_native_row,
         context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 14)),
-        gutters?.first ?: gap, context.dpToPx(inset), gutters?.second?.coerceAtLeast(gap) ?: gap,
+        listGutters?.first ?: gap, context.dpToPx(inset), listGutters?.second?.coerceAtLeast(gap) ?: gap,
     )
     val shade = if (completed) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
     val cardTitle = if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title
@@ -121,6 +120,9 @@ internal fun WidgetListRow.toRemoteViews(
 
 // Two cadences per intensity keep adjacent cards from pulsing in lockstep. Picking by
 // occurrence identity rather than list position keeps the motion stable through sorting.
+internal fun WidgetListRow.collectionMotion(): WidgetPriorityMotion? =
+    WidgetPriorityMotion.forLayout(nativeCardLayout(priority, priorityMotionEnabled && !completed))
+
 internal fun nativeCardLayout(priority: Int?, animated: Boolean, identity: Long = 0): Int {
     if (!animated || priority == null || priority !in 1..8) return R.layout.widget_native_static
     val alternate = (identity xor (identity ushr 32)) and 1L != 0L

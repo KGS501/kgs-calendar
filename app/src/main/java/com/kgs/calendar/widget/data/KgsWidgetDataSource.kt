@@ -41,6 +41,8 @@ import com.kgs.calendar.widget.state.WidgetTaskExpansionState
 import com.kgs.calendar.widget.withWidgetLocale
 import com.kgs.calendar.ui.model.isOverdueTask
 import com.kgs.calendar.ui.model.orderedOverdueTasks
+import com.kgs.calendar.ui.model.agendaTasks
+import com.kgs.calendar.ui.model.agendaDisplayMillis
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -265,8 +267,16 @@ internal class KgsWidgetDataSource(
         val eventSnapshot = range.first
             .let(settings.collectionVisibility::visibleEvents)
             .filterNot { it.isCancelled() }
-        val taskSnapshot = range.second
-            .let(settings.collectionVisibility::visibleTasks)
+        val dated = settings.collectionVisibility.visibleTasks(range.second)
+        val taskSnapshot = (if (launchKind == KgsWidgetKind.Agenda) {
+            agendaTasks(
+                dated,
+                settings.collectionVisibility.visibleTasks(queries.scheduledSinglesSnapshot()),
+                settings.collectionVisibility.visibleTasks(queries.missedTaskOccurrencesSnapshot(startMillis)),
+                startDate,
+                zoneId,
+            )
+        } else dated)
             .filterNot { it.taskStatus == TaskStatus.Cancelled }
             .filter { settings.showCompletedTasks || !it.isCompleted }
         val events = if (launchKind == KgsWidgetKind.Agenda) {
@@ -500,7 +510,7 @@ internal class KgsWidgetDataSource(
         rangeEndExclusive: LocalDate,
     ): List<WidgetListRow> {
         val taskDates = tasks
-            .mapNotNull { it.widgetTaskDate(zoneId) }
+            .mapNotNull { it.agendaDisplayMillis(rangeStart, zoneId)?.toDate(zoneId) }
             .toSet()
         val eventDatesByResource = events.associate { event ->
             event.resourceHref to event.visibleWidgetAgendaDates(rangeStart, rangeEndExclusive)
@@ -641,8 +651,8 @@ internal class KgsWidgetDataSource(
     }
 
     private fun TaskEntity.toAgendaTaskRow(settings: WidgetRenderSettings, labels: Context): WidgetListRow {
-        val millis = startAtMillis ?: dueAtMillis
-        val date = widgetTaskDate(zoneId) ?: snapshotDate
+        val millis = agendaDisplayMillis(snapshotDate, zoneId)
+        val date = millis?.toDate(zoneId) ?: snapshotDate
         return WidgetListRow.task(
             title = title.ifBlank { labels.getString(R.string.no_title) },
             meta = localizedWidgetTaskTimeLabel(settings.locale, labels),

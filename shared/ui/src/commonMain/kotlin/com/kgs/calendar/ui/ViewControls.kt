@@ -1,6 +1,13 @@
 package com.kgs.calendar.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CenterFocusStrong
@@ -34,17 +41,24 @@ internal class ViewControls(val settings: SettingsActions) {
 internal fun FocusButton() {
     val controls = LocalViewControls.current ?: return
     val options = LocalViewOptions.current
-    IconToggleButton(
-        checked = options.focused,
-        onCheckedChange = { controls.toggle(options) },
-        modifier = Modifier.size(40.dp),
-        colors = IconButtonDefaults.iconToggleButtonColors(
-            contentColor = WarmInk,
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.size(40.dp)
+            .clip(CircleShape)
+            .background(if (options.focused) colors.primary else Color.Transparent)
+            .semantics { toggleableState = ToggleableState(options.focused) }
+            .combinedClickable(
+                role = Role.Checkbox,
+                onClick = { controls.toggle(options) },
+                onLongClickLabel = stringResource(Res.string.focus_choose),
+                onLongClick = { controls.configure(false) },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Outlined.CenterFocusStrong, stringResource(Res.string.focus_mode), Modifier.size(23.dp))
+        Icon(
+            Icons.Outlined.CenterFocusStrong, stringResource(Res.string.focus_mode), Modifier.size(23.dp),
+            tint = if (options.focused) colors.onPrimary else WarmInk,
+        )
     }
 }
 

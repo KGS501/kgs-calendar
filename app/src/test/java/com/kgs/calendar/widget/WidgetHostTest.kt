@@ -5,10 +5,12 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.ListView
@@ -184,7 +186,13 @@ class WidgetHostTest {
                 val image = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
                 card.draw(Canvas(image))
                 assertEquals(0, image.getPixel(0, 0))
-                assertEquals(row.color, image.getPixel(image.width - context.dpToPx(10), image.height / 2))
+                // The shared halo inset grows with the launcher width. Test the actual
+                // rounded card corner and fill, independently of the surrounding gutter.
+                val body = card.findViewById<View>(R.id.widget_native_card)
+                val bounds = Rect(0, 0, body.width, body.height)
+                (card as ViewGroup).offsetDescendantRectToMyCoords(body, bounds)
+                assertEquals(0, image.getPixel(bounds.right - 1, bounds.top))
+                assertEquals(row.color, image.getPixel(bounds.right - context.dpToPx(3), bounds.centerY()))
                 val output = File("build/reports/widget-screenshots/$mode-$width.png")
                 requireNotNull(output.parentFile).mkdirs()
                 output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }

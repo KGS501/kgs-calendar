@@ -7,18 +7,12 @@
         android:toXDelta="1.6"
         android:repeatCount="31"
         android:repeatMode="reverse" />
-    <translate
-        android:duration="704"
-        android:fromYDelta="0"
-        android:toYDelta="-1.9dip"
-        android:repeatCount="1"
-        android:repeatMode="reverse" />
     <scale
         android:duration="704"
         android:fromXScale="1"
         android:fromYScale="1"
         android:toXScale="1.018"
-        android:toYScale="1.018"
+        android:toYScale="1"
         android:pivotX="50%"
         android:pivotY="50%"
         android:repeatCount="1"

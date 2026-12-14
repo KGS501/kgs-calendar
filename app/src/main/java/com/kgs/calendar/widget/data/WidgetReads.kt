@@ -4,6 +4,7 @@ import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.query.CalendarQueries
 import com.kgs.calendar.data.settings.SettingsStore
+import com.kgs.calendar.domain.task.isRecurring
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.time.appLocaleOf
 import com.kgs.calendar.time.defaultAppLocale
@@ -42,6 +43,7 @@ internal class WidgetReads(
     private val events = ReadCache<Pair<Long, Long>, List<EventEntity>>()
     private val dated = ReadCache<Pair<Long, Long>, List<TaskEntity>>()
     private val tasks = ReadCache<Long, List<TaskEntity>>()
+    private val singles = ReadCache<Unit, List<TaskEntity>>()
     private val missed = ReadCache<Long, List<TaskEntity>>()
 
     suspend fun range(start: Long, end: Long) = coroutineScope {
@@ -57,6 +59,12 @@ internal class WidgetReads(
         dated.get(start to end) { queries.datedTasksSnapshot(start, end).withChristmasSupport(supportTask(), start, end) }
 
     suspend fun taskListSnapshot(start: Long) = tasks.get(start) { queries.taskListSnapshot(start).withChristmasSupport(supportTask()) }
+
+    // Recurring tasks arrive as missed occurrences. Do not fetch the entire task
+    // history or expand every series to its next occurrence just to find old singles.
+    suspend fun scheduledSinglesSnapshot() = singles.get(Unit) {
+        queries.scheduledOpenTasksSnapshot().filterNot { it.isRecurring }
+    }
 
     suspend fun missedTaskOccurrencesSnapshot(start: Long) =
         missed.get(start) { queries.missedTaskOccurrencesSnapshot(start) }

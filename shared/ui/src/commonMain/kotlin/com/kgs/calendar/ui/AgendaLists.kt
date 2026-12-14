@@ -221,6 +221,8 @@ fun AgendaList(
     AgendaTimeline(
         events = state.events,
         tasks = calendarTasks,
+        scheduledTasks = state.scheduledOpenTasks,
+        missedOccurrences = state.missedTaskOccurrences,
         loadedRange = state.loadedDataRange.takeIf { it == state.requestedDataRange },
         navigationRequest = navigationRequest,
         today = LocalCalendarTimeSnapshot.current.today,
@@ -416,12 +418,12 @@ fun TaskInbox(
     }
     val showDateColumn = plannedSort == PlannedTaskSort.Date
     val calendarTime = LocalCalendarTimeSnapshot.current
-    val overdueTasks = remember(state.scheduledOpenTasks, state.missedTaskOccurrences, calendarTime.today, calendarTime.revision) {
+    val overdueTasks = remember(state.scheduledOpenTasks, state.missedTaskOccurrences, calendarTime.today, calendarTime.revision, plannedSort) {
         orderedOverdueTasks(
             tasks = state.scheduledOpenTasks + state.missedTaskOccurrences,
             today = calendarTime.today,
             zoneId = ZoneId.systemDefault(),
-        )
+        ).let { if (showDateColumn) it else it.sortedWith(plannedSort.comparator()) }
     }
     val inboxSectionTasks = openInboxTasks
     // An overdue task is listed once, in the overdue section; a recurring series stays planned.
@@ -445,6 +447,7 @@ fun TaskInbox(
         ) {
             OverdueTaskSection(
                 tasks = overdueTasks,
+                showDateColumn = showDateColumn,
                 taskColorMode = state.taskColorMode,
                 onTaskStatusChanged = onTaskStatusChanged,
                 onDetail = onDetail,
@@ -705,6 +708,7 @@ fun CompletedTasksView(
 @Composable
 private fun OverdueTaskSection(
     tasks: List<TaskEntity>,
+    showDateColumn: Boolean,
     taskColorMode: TaskColorMode,
     onTaskStatusChanged: (TaskEntity, String) -> Unit,
     onDetail: (DetailSheet) -> Unit,
@@ -765,7 +769,7 @@ private fun OverdueTaskSection(
                     key(task.overdueEntryKey()) {
                         ScheduledTaskRow(
                             task = task,
-                            showDateColumn = true,
+                            showDateColumn = showDateColumn,
                             showDate = date != lastDate,
                             date = date,
                             taskColorMode = taskColorMode,

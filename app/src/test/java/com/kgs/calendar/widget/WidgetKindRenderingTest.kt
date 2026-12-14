@@ -125,6 +125,34 @@ class WidgetKindRenderingTest {
     }
 
     @Test
+    fun agendaAndMultiCarryOpenOverdueTasksAndPreserveOccurrenceTargets() = runBlocking {
+        val repository = harness.repository
+        repository.createTask(taskPayload("Very old", dueDate = today.minusDays(400)))
+        repository.createTask(taskPayload("Daily", dueDate = today.minusDays(2)).copy(recurrenceRule = "FREQ=DAILY"))
+        widgets.settingsStore.setTasksWidgetIncludeOverdue(false)
+        val renderer = widgets.renderer()
+        suspend fun todayRows(kind: KgsWidgetKind) =
+            requireNotNull(renderer.collectionSnapshot(kind, appWidgetId)).rows.filter { it.date == today }
+        val agenda = todayRows(KgsWidgetKind.Agenda)
+        val old = agenda.single { it.title == "Very old" }
+        val daily = agenda.filter { it.title == "Daily" }
+        assertEquals(3, daily.size)
+        assertEquals(3, daily.map { it.stableId }.distinct().size)
+        assertEquals(3, daily.mapNotNull { it.taskOccurrenceMillis }.distinct().size)
+        assertEquals(agenda.map { it.stableId }, todayRows(KgsWidgetKind.Multi).map { it.stableId })
+        repository.setTaskStatus(requireNotNull(old.taskResourceHref), "COMPLETED")
+        val missed = daily.minBy { requireNotNull(it.taskOccurrenceMillis) }
+        repository.setTaskOccurrenceStatus(
+            requireNotNull(missed.taskResourceHref), requireNotNull(missed.taskOccurrenceMillis), "COMPLETED",
+        )
+        for (kind in listOf(KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            val after = todayRows(kind)
+            assertFalse(after.any { it.title == "Very old" || it.stableId == missed.stableId })
+            assertEquals(2, after.count { it.title == "Daily" })
+        }
+    }
+
+    @Test
     fun tasksWidgetListsPlannedTasks() = runBlocking {
         val renderer = widgets.renderer()
         val snapshot = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId))

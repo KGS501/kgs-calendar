@@ -24,6 +24,7 @@ import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.WidgetDayTimedLayout
 import com.kgs.calendar.widget.model.WidgetListRow
 import com.kgs.calendar.widget.render.bindAllDay
+import com.kgs.calendar.widget.render.collectionGutters
 import com.kgs.calendar.widget.render.toRemoteViews
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
@@ -101,6 +102,29 @@ class WidgetCardStyleTest {
     }
 
     @Test
+    fun mixedPrioritiesShareOneGapAndAlignedEdges() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        val rows = (1..9).map { task.copy(priority = it, priorityMotionEnabled = true) } +
+            listOf(task.copy(priority = null, meta = ""), task.copy(priority = 1, completed = true))
+        val gutters = requireNotNull(rows.collectionGutters(context))
+        for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            for (width in listOf(160, 360, 540)) {
+                val edges = rows.map { row ->
+                    val views = row.toRemoteViews(context, context.packageName, palette, kind, 42, width, gutters)
+                    val root = views.apply(context, FrameLayout(context)) as ViewGroup
+                    root.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
+                    root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                    val body = root.findViewById<View>(R.id.widget_native_card)
+                    val bounds = Rect(0, 0, body.width, body.height)
+                    root.offsetDescendantRectToMyCoords(body, bounds)
+                    listOf(bounds.left, bounds.top, root.width - bounds.right, root.height - bounds.bottom)
+                }
+                assertEquals("$kind, ${width}dp: $edges", 1, edges.distinct().size)
+            }
+        }
+    }
+
+    @Test
     fun priorityPeaksFitTheRowAtEveryWidthAndCadence() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
         for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
@@ -168,7 +192,11 @@ class WidgetCardStyleTest {
                 val bounds = RectF(0f, 0f, child.width.toFloat(), child.height.toFloat())
                 frame.matrix.mapRect(bounds)
                 bounds.offset(origin.left.toFloat(), origin.top.toFloat())
-                if (step == 4) assertTrue("$label did not pulse", bounds.height() > child.height)
+                if (step == 4) assertTrue("$label did not pulse", bounds.width() > child.width)
+                if (id == R.id.widget_native_card) {
+                    assertEquals("$label top", origin.top.toFloat(), bounds.top, 0.01f)
+                    assertEquals("$label bottom", origin.bottom.toFloat(), bounds.bottom, 0.01f)
+                }
                 assertTrue("$label ${context.resources.getResourceEntryName(id)} at $time ms: $bounds in ${row.width}x${row.height}",
                     bounds.left >= -0.5f && bounds.right <= row.width + 0.5f &&
                         bounds.top >= -0.5f && bounds.bottom <= row.height + 0.5f)
