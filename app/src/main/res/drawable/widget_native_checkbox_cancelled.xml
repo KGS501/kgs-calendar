@@ -1,0 +1,13 @@
+<!-- Keep the list glyphs, sized for the first line of the timeline. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="1.5dp"
+    android:insetRight="1.5dp">
+    <layer-list>
+        <item android:width="15dp" android:height="15dp">
+            <selector>
+                <item android:state_checked="true" android:drawable="@drawable/widget_task_done" />
+                <item android:drawable="@drawable/widget_task_cancelled" />
+            </selector>
+        </item>
+    </layer-list>
+</inset>

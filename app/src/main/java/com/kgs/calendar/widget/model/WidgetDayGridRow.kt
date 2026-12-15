@@ -6,15 +6,12 @@ import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_CARD_HEIGHT_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_LANE_STRIDE_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_TOP_PADDING_DP
 import com.kgs.calendar.widget.WIDGET_DAY_BOUNDARY_ROW_HEIGHT_DP
-import com.kgs.calendar.widget.WIDGET_DAY_CARD_MIN_TOUCH_HEIGHT_DP
 import com.kgs.calendar.widget.WIDGET_DAY_GRID_GAP_DP
 import com.kgs.calendar.widget.WIDGET_DAY_HOUR_ROW_HEIGHT_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ROW_SIDE_INSET_DP
 import com.kgs.calendar.widget.WIDGET_DAY_TIME_COLUMN_WIDTH_DP
 import com.kgs.calendar.widget.WIDGET_TASK_MIN_CARD_WIDTH_DP
 import kotlinx.datetime.LocalDate
-import kotlin.math.max
-import kotlin.math.min
 
 private fun allDayRowsHeight(rows: Int): Float {
     val safeRows = rows.coerceAtLeast(1)
@@ -99,26 +96,20 @@ internal data class WidgetDayGridRow(
         }
     }
 
-    internal fun timedTouchTargets(widthDp: Float, hour: Int): List<WidgetDayTouchTarget> {
+    internal fun timedTouchTargets(widthDp: Float): List<WidgetDayTouchTarget> {
         val gridLeft = WIDGET_DAY_ROW_SIDE_INSET_DP + WIDGET_DAY_TIME_COLUMN_WIDTH_DP + WIDGET_DAY_GRID_GAP_DP
         val gridRight = widthDp - WIDGET_DAY_ROW_SIDE_INSET_DP - 2f
         val gridWidth = (gridRight - gridLeft).coerceAtLeast(WIDGET_TASK_MIN_CARD_WIDTH_DP)
-        val hourStart = hour * 60
-        val hourEnd = (hour + hourCount.coerceAtLeast(1)) * 60
-        return timedItems.mapNotNull { layout ->
-            val topMinute = max(layout.startMinute, hourStart)
-            val bottomMinute = min(layout.endMinute, hourEnd)
-            if (bottomMinute <= topMinute) return@mapNotNull null
-            val laneWidth = gridWidth / layout.laneCount.coerceAtLeast(1)
-            val left = gridLeft + laneWidth * layout.lane + 0.5f
-            val top = (topMinute - hourStart) / 60f * hourRowHeightDp + 1f
-            val bottom = (bottomMinute - hourStart) / 60f * hourRowHeightDp - 1f
+        return timedItems.map { layout ->
+            val laneWidth = gridWidth * (layout.column.right - layout.column.left)
+            val left = gridLeft + gridWidth * layout.column.left + 0.5f
             WidgetDayTouchTarget(
                 item = layout.item,
+                nested = layout.column.depth > 0,
                 leftDp = left,
-                topDp = top.coerceIn(0f, rowHeightDp),
+                topDp = layout.topDp,
                 widthDp = (laneWidth - 1f).coerceAtLeast(1f),
-                heightDp = (bottom - top).coerceAtLeast(WIDGET_DAY_CARD_MIN_TOUCH_HEIGHT_DP),
+                heightDp = layout.heightDp,
             )
         }
     }
@@ -133,4 +124,5 @@ internal data class WidgetDayTouchTarget(
     val topDp: Float,
     val widthDp: Float,
     val heightDp: Float,
+    val nested: Boolean = false,
 )

@@ -95,6 +95,7 @@ import androidx.compose.ui.zIndex
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.domain.model.contains
 import com.kgs.calendar.ui.agenda.AgendaNavigationRequest
 import com.kgs.calendar.ui.calendar.DayStartHour
 import com.kgs.calendar.ui.calendar.overviewPanelHeight
@@ -1007,13 +1008,24 @@ private fun CalendarToolbar(
 /** The box holding the selected view; in the tabletop posture its top edge sits at the hinge. */
 const val CalendarViewContainerTag = "calendar-view-container"
 
-// Only the outgoing timeline should keep its old geometry. Starting Day with a cached
-// week makes the column-count animator shrink the week during the grid-to-day zoom.
-internal fun CalendarUiState.timelineForTransition(retained: CalendarUiState?): CalendarUiState =
-    retained?.takeIf {
-        selectedView.group() != CalendarViewGroup.Timeline ||
-            (it.selectedView == selectedView && (selectedView != CalendarViewMode.Day || it.selectedDate == selectedDate))
-    } ?: copy(events = emptyList(), datedTasks = emptyList(), loadedDataRange = null)
+// Only an outgoing screen keeps its geometry. A header tap changes mode and then date,
+// each of which can request a new range while the previous window still covers the day.
+internal fun CalendarUiState.timelineForTransition(retained: CalendarUiState?): CalendarUiState {
+    if (retained === this) return this
+    if (retained != null) {
+        if (selectedView.group() != CalendarViewGroup.Timeline) return retained
+        if (retained.loadedDataRange?.contains(selectedDate) == true &&
+            retained.collectionVisibility == collectionVisibility && retained.accounts == accounts
+        ) {
+            return copy(
+                events = retained.events,
+                datedTasks = retained.datedTasks,
+                loadedDataRange = retained.loadedDataRange,
+            )
+        }
+    }
+    return copy(events = emptyList(), datedTasks = emptyList(), loadedDataRange = null)
+}
 
 private enum class CalendarViewGroup { Timeline, MonthGrid, Agenda, Tasks, Year }
 

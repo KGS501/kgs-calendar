@@ -23,6 +23,9 @@ import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetDayItem
+import com.kgs.calendar.ui.layout.TimelineLane
+import com.kgs.calendar.widget.model.WidgetDayTimedItem
+import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
 import com.kgs.calendar.widget.model.WidgetDayTimedLayout
 import com.kgs.calendar.widget.model.WidgetListRow
 import com.kgs.calendar.widget.render.bindAllDay
@@ -52,7 +55,7 @@ class WidgetCardStyleTest {
     )
 
     @Test
-    fun sidebarCircleCentersOnTextBlockAndCompactRowsKeepFirstLineAlignment() {
+    fun allListWidgetsCenterTheSameCircleOnTheWholeTextBlock() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
         for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
             for (width in listOf(220, 320, 360, 540)) {
@@ -61,7 +64,7 @@ class WidgetCardStyleTest {
                         .apply(context, FrameLayout(context)) as ViewGroup
                     view.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
                     view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    assertListAlignment(view, kind)
+                    assertAligned(view, sidebar = true)
                     val title = view.findViewById<TextView>(R.id.widget_native_title)
                     assertEquals(if (row.title == task.title) 1 else 2, title.lineCount)
                 }
@@ -78,7 +81,7 @@ class WidgetCardStyleTest {
                 .apply(context, FrameLayout(context)) as ViewGroup
             view.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-            if (android.os.Build.VERSION.SDK_INT >= 31) assertListAlignment(view, kind)
+            if (android.os.Build.VERSION.SDK_INT >= 31) assertAligned(view, sidebar = true)
             val title = view.findViewById<TextView>(R.id.widget_native_title)
             assertTrue("$kind title width: ${title.width}", title.width >= context.dpToPx(26))
         }
@@ -89,23 +92,69 @@ class WidgetCardStyleTest {
     fun taskControlKeepsItsSizeAndStateWhenTheLauncherReusesARow() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
         val parent = FrameLayout(context)
-        fun views(glyph: String) = task.copy(statusGlyph = glyph, completed = glyph == "✓")
-            .toRemoteViews(context, context.packageName, palette, KgsWidgetKind.Tasks, 42, 320)
-        val root = views("○").apply(context, parent)
-        for (glyph in listOf("◐", "×", "✓", "○")) {
-            views(glyph).reapply(context, root)
-            val button = root.findViewById<View>(R.id.widget_task_status)
-            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_native_status).visibility)
-            assertEquals(View.VISIBLE, button.visibility)
-            val icon = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                assertEquals(glyph == "✓", (button as CheckBox).isChecked)
-                (button.buttonDrawable as InsetDrawable).drawable!!
-            } else {
-                (button as android.widget.ImageView).drawable
+        for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            fun views(glyph: String) = task.copy(statusGlyph = glyph, completed = glyph == "✓")
+                .toRemoteViews(context, context.packageName, palette, kind, 42, 320)
+            val root = views("○").apply(context, parent)
+            for (glyph in listOf("◐", "×", "✓", "○")) {
+                views(glyph).reapply(context, root)
+                val button = root.findViewById<View>(R.id.widget_task_status)
+                assertEquals(View.GONE, root.findViewById<View>(R.id.widget_native_status).visibility)
+                assertEquals(View.VISIBLE, button.visibility)
+                val icon = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    assertEquals(glyph == "✓", (button as CheckBox).isChecked)
+                    (button.buttonDrawable as InsetDrawable).drawable!!
+                } else {
+                    (button as android.widget.ImageView).drawable
+                }
+                assertEquals(context.dpToPx(20), icon.intrinsicHeight)
+                assertEquals(context.dpToPx(20), icon.intrinsicWidth)
             }
-            assertEquals(context.dpToPx(20), icon.intrinsicHeight)
-            assertEquals(context.dpToPx(20), icon.intrinsicWidth)
+            task.copy(taskResourceHref = null, eventResourceHref = "/event")
+                .toRemoteViews(context, context.packageName, palette, kind, 42, 320).reapply(context, root)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_task_status).visibility)
+            views("○").reapply(context, root)
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_task_status).visibility)
         }
+    }
+
+    @Test
+    @Config(sdk = [31, 34], qualifiers = "xhdpi")
+    fun dayCheckboxUsesTheStatusOfTheNewOccurrenceOnRebind() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        fun view(glyph: String): android.widget.RemoteViews {
+            val item = WidgetDayItem(task.title, "", task.color, glyph == "✓", true, "task",
+                taskResourceHref = "/demo", statusGlyph = glyph)
+            val items = listOf(WidgetDayTimedItem(item, 540, 600))
+            return WidgetDayGridRow(day, 9, timedItems = layoutWidgetDayTimedItems(items, 46f, 540, 600, 1f))
+                .toRemoteViews(context, context.packageName, palette, 320f)
+        }
+        val root = view("○").apply(context, FrameLayout(context))
+        for (glyph in listOf("◐", "✓", "○")) {
+            view(glyph).reapply(context, root)
+            val box = root.findViewById<CheckBox>(R.id.widget_native_status)
+            assertEquals(glyph == "✓", box.isChecked)
+            assertEquals(context.dpToPx(15), requireNotNull(box.buttonDrawable).intrinsicHeight)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_task_status).visibility)
+        }
+    }
+
+    @Test
+    fun widgetNestsOnlyBelowVisibleContentAndPreservesTapOrder() {
+        val parent = WidgetDayItem("Meeting", "", task.color, false, false, "e")
+        val child = WidgetDayItem("Call", "", task.color, false, true, "t", taskResourceHref = "/t")
+        val items = listOf(WidgetDayTimedItem(child, 600, 630), WidgetDayTimedItem(parent, 540, 660))
+        fun layout(first: Int, scale: Float = 46f) = layoutWidgetDayTimedItems(items, scale, first, 660, 1f)
+        val rows = layout(540)
+        val targets = WidgetDayGridRow(day, 9, 2, timedItems = rows).timedTouchTargets(320f)
+        assertEquals(listOf(parent, child), targets.map { it.item })
+        assertTrue(targets[0].leftDp < targets[1].leftDp)
+        assertEquals(targets[0].leftDp + targets[0].widthDp, targets[1].leftDp + targets[1].widthDp, 0.001f)
+        // The clipped meeting title starts again at 10:00. Both titles now need columns.
+        assertEquals(listOf(2, 2), layout(600).map { it.column.count })
+        val close = items.map { if (it.item.isTask) it.copy(startMinute = 570) else it }
+        assertEquals(listOf(2, 2), layoutWidgetDayTimedItems(close, 23f, 540, 660, 1f).map { it.column.count })
+        assertEquals(listOf(0, 1), layoutWidgetDayTimedItems(close, 92f, 540, 660, 1f).map { it.column.depth })
     }
 
     @Test
@@ -113,7 +162,7 @@ class WidgetCardStyleTest {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
         val items = (0..1).map { lane ->
             val event = WidgetDayItem("Long event name ".repeat(8), "9:00", task.color, false, false, "e$lane")
-            WidgetDayTimedLayout(event, 540, 660, lane, 2)
+            WidgetDayTimedLayout(event, 1f, 90f, TimelineLane(lane, 2))
         }
         val row = WidgetDayGridRow(day, hour = 9, hourCount = 2, timedItems = items)
         val root = row.toRemoteViews(context, context.packageName, palette, 360f)
@@ -138,19 +187,23 @@ class WidgetCardStyleTest {
     }
 
     @Test
-    fun dayCardsKeepTheCircleOnTheTitleWithAndWithoutTime() {
+    fun dayCardsKeepTheCircleOnTheTitleWithAndWithoutLocation() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Dark)
-        val item = WidgetDayItem(task.title, task.meta, task.color, false, true, "task", taskResourceHref = "/demo")
+        val item = WidgetDayItem(task.title, task.meta, task.color, false, true, "task", location = "Studio", taskResourceHref = "/demo")
         for (width in listOf(96, 320, 540)) {
             for (duration in listOf(30, 60, 120)) {
+                val items = listOf(WidgetDayTimedItem(item, 540, 540 + duration))
                 val row = WidgetDayGridRow(day, hour = 9, hourCount = 2,
-                    timedItems = listOf(WidgetDayTimedLayout(item, 540, 540 + duration, 0, 1)))
+                    timedItems = layoutWidgetDayTimedItems(items, 46f, 540, 660, 1f))
                 val view = row.toRemoteViews(context, context.packageName, palette, width.toFloat())
                     .apply(context, FrameLayout(context)) as ViewGroup
                 view.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(context.dpToPx(92), View.MeasureSpec.EXACTLY))
                 view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                assertAligned(view, 11f, 9.5f)
+                assertAligned(view)
+                val meta = view.findViewById<TextView>(R.id.widget_native_meta)
+                assertEquals(if (duration == 30) View.GONE else View.VISIBLE, meta.visibility)
+                if (duration > 30) assertEquals("Studio", meta.text.toString())
             }
         }
     }
@@ -246,8 +299,9 @@ class WidgetCardStyleTest {
                             .bindAllDay(it, context, context.packageName, palette, width.toFloat(), 42)
                     }
                 } else {
+                    val items = listOf(WidgetDayTimedItem(item, 540, 540 + duration))
                     WidgetDayGridRow(day, 9, hourCount = 3,
-                        timedItems = listOf(WidgetDayTimedLayout(item, 540, 540 + duration, 0, 1)))
+                        timedItems = layoutWidgetDayTimedItems(items, 46f, 540, 720, 1f))
                         .toRemoteViews(context, context.packageName, palette, width.toFloat())
                 }
                 val root = views.apply(context, FrameLayout(context)) as ViewGroup
@@ -256,7 +310,7 @@ class WidgetCardStyleTest {
                 root.layout(0, 0, root.measuredWidth, root.measuredHeight)
                 val row = root.findViewById<ViewGroup>(R.id.widget_native_row)
                 assertPeakFits(row, "Day, P$priority, ${duration}min, ${width}dp")
-                assertAligned(row, 11f, 9.5f)
+                assertAligned(row)
             }
         }
     }
@@ -288,12 +342,7 @@ class WidgetCardStyleTest {
         }
     }
 
-    private fun assertListAlignment(view: ViewGroup, kind: KgsWidgetKind) {
-        if (kind == KgsWidgetKind.Tasks) assertAligned(view, 13f, 11f, sidebar = true)
-        else assertAligned(view, 12f, 10f)
-    }
-
-    private fun assertAligned(root: ViewGroup, titleSp: Float, metaSp: Float, sidebar: Boolean = false) {
+    private fun assertAligned(root: ViewGroup, sidebar: Boolean = false) {
         val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(output))
         val status = root.findViewById<CheckBox>(if (sidebar) R.id.widget_task_status else R.id.widget_native_status)
@@ -302,10 +351,15 @@ class WidgetCardStyleTest {
             .map { root.findViewById<TextView>(it) }.single { it.visibility == View.VISIBLE }
         val meta = root.findViewById<TextView>(R.id.widget_native_meta)
         val density = context.resources.displayMetrics.density
-        assertEquals(titleSp, title.textSize / density, 0.3f)
-        assertEquals(metaSp, meta.textSize / density, 0.3f)
+        if (sidebar) assertEquals(13f, title.textSize / density, 0.3f)
+        else {
+            val body = root.findViewById<View>(R.id.widget_native_content).height / density
+            val expected = if (body >= 36f) 12f else 10.8f + 1.2f * ((body - 18f) / 18f).coerceIn(0f, 1f)
+            assertEquals(expected, title.textSize / density, 0.3f)
+        }
+        assertEquals(11f, meta.textSize / density, 0.3f)
         val circle = Rect(requireNotNull((status.buttonDrawable as InsetDrawable).drawable).bounds)
-        assertEquals(context.dpToPx(if (sidebar) 20 else 16), circle.width())
+        assertEquals(context.dpToPx(if (sidebar) 20 else 15), circle.width())
         assertTrue(status.width > circle.width())
         root.offsetDescendantRectToMyCoords(status, circle)
         val firstLine = Rect()

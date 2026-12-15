@@ -86,6 +86,24 @@ class TimedCalendarLayoutTest {
     }
 
     @Test
+    fun aLaterTaskUsesEmptySpaceOnlyWhenTheMeetingTextFits() {
+        val day = LocalDate.of(2026, 7, 7)
+        val start = millis(day, LocalTime.of(9, 0))
+        val meeting = event("Meeting", start, start + 120 * 60_000L)
+        val reminder = task(start + 40 * 60_000L, null, startHasTime = true, dueHasTime = false)
+        fun columns(event: EventEntity, zoom: Float = 60f, fontScale: Float = 1f) =
+            layoutTimedItemsForDay(day, zoom, listOf(event), listOf(reminder), fontScale).map { it.column }
+        val nested = listOf(TimelineLane(0, 1), TimelineLane(0, 1, 1))
+        val split = listOf(TimelineLane(0, 2), TimelineLane(1, 2))
+        assertEquals(nested, columns(meeting))
+        assertEquals(split, columns(meeting, zoom = 32f))
+        assertEquals(split, columns(meeting, fontScale = 1.5f))
+        assertEquals(split, columns(meeting.copy(location = "Conference center, north wing")))
+        assertEquals(split, columns(meeting.copy(attendeesJson = "[{}]")))
+        assertEquals(nested, columns(meeting.copy(location = "Conference center, north wing"), zoom = 150f))
+    }
+
+    @Test
     fun timedLayoutGroupsOverlappingItemsIntoLanes() {
         val day = LocalDate.of(2026, 7, 7)
         val eventA = event("a", millis(day, LocalTime.of(9, 0)), millis(day, LocalTime.of(10, 0)))

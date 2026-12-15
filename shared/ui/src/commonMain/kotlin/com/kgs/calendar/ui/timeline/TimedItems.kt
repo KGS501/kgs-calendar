@@ -103,6 +103,7 @@ import com.kgs.calendar.ui.editor.EditorSchedulePreview
 import com.kgs.calendar.ui.layout.TimedCalendarItem
 import com.kgs.calendar.ui.layout.TimedPlacement
 import com.kgs.calendar.ui.layout.layoutTimedItemsForDay
+import com.kgs.calendar.ui.layout.TimelineLane
 import com.kgs.calendar.ui.model.occurrenceStartForEdit
 import com.kgs.calendar.ui.timeline.TimelineDragBounds
 import com.kgs.calendar.ui.timeline.TimelineDragPoint
@@ -146,12 +147,16 @@ fun DayTimedColumn(
 ) {
     val hourCount = DayEndHour - DayStartHour + 1
     val gridColor = WarmGrid
-    val timedItems = remember(day, events, tasks, hourHeightDp) {
+    val fontScale = LocalDensity.current.fontScale
+    val priorityLabels = LocalViewOptions.current.priorityLabels
+    val timedItems = remember(day, events, tasks, hourHeightDp, fontScale, priorityLabels) {
         layoutTimedItemsForDay(
             day = day,
             hourHeightDp = hourHeightDp,
             events = events.filter { !it.allDay },
             tasks = tasks,
+            fontScale = fontScale,
+            priorityLabels = priorityLabels,
         )
     }
     Box(modifier = modifier) {
@@ -188,8 +193,7 @@ fun DayTimedColumn(
                     is TimedCalendarItem.EventItem -> TimedEventBlock(
                         event = item.event,
                         placement = layout.placement,
-                        lane = layout.lane,
-                        laneCount = layout.laneCount,
+                        column = layout.column,
                         day = day,
                         hourHeightDp = hourHeightDp,
                         color = item.event.displayColor(),
@@ -205,8 +209,7 @@ fun DayTimedColumn(
                     is TimedCalendarItem.TaskItem -> TimedTaskBlock(
                         task = item.task,
                         placement = layout.placement,
-                        lane = layout.lane,
-                        laneCount = layout.laneCount,
+                        column = layout.column,
                         day = day,
                         hourHeightDp = hourHeightDp,
                         color = item.task.displayColor(taskColorMode),
@@ -364,8 +367,7 @@ private data class ParticipantDisplayTarget(
 private fun TimedEventBlock(
     event: EventEntity,
     placement: TimedPlacement,
-    lane: Int,
-    laneCount: Int,
+    column: TimelineLane,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
@@ -553,14 +555,14 @@ private fun TimedEventBlock(
                     with(density) { (placement.topDp.dp.toPx() + animatedDragY).roundToInt() },
                 )
             }
-            .zIndex(if (isDragging) 20f else 1f)
+            .zIndex(if (isDragging) 20f else column.depth * 4f + 1f)
             .fillMaxWidth()
             .height(placement.heightDp.dp),
     ) {
         val shape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
-                .animatedLane(lane, laneCount)
+                .animatedLane(column)
                 .fillMaxHeight()
                 // Option B: morph this card out of / into its month-cell pill (matched by uid).
                 .morphBounds(
@@ -679,6 +681,7 @@ private fun TimedEventBlock(
                         when {
                             visuals.dashedBorder && visuals.borderColor != null -> Modifier.dashedBorder(visuals.borderColor, 10.dp)
                             visuals.borderColor != null -> Modifier.border(1.dp, visuals.borderColor, shape)
+                            column.depth > 0 -> Modifier.border(1.dp, textColor.copy(alpha = 0.48f), shape)
                             else -> Modifier
                         },
                     ),
@@ -695,8 +698,7 @@ private fun TimedEventBlock(
 private fun TimedTaskBlock(
     task: TaskEntity,
     placement: TimedPlacement,
-    lane: Int,
-    laneCount: Int,
+    column: TimelineLane,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
@@ -874,7 +876,7 @@ private fun TimedTaskBlock(
                     with(density) { (placement.topDp.dp.toPx() + animatedDragY).roundToInt() },
                 )
             }
-            .zIndex(if (isDragging) 20f else if (!inactive && taskPriorityIntensity(task.priority) > 0f) 3f else 1f)
+            .zIndex(if (isDragging) 20f else column.depth * 4f + if (!inactive && taskPriorityIntensity(task.priority) > 0f) 3f else 1f)
             .fillMaxWidth()
             .height(placement.heightDp.dp),
         verticalAlignment = Alignment.Top,
@@ -882,7 +884,7 @@ private fun TimedTaskBlock(
         val shape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
-                .animatedLane(lane, laneCount)
+                .animatedLane(column)
                 .fillMaxHeight()
                 // Option B: morph this task card out of / into its month-cell pill (matched by uid).
                 .morphBounds(
@@ -896,6 +898,7 @@ private fun TimedTaskBlock(
                 .padding(vertical = 1.dp)
                 .alpha(if (hiddenByOverlay) 0f else taskAlpha * pendingAlpha)
                 .background(background, shape)
+                .then(if (column.depth > 0) Modifier.border(1.dp, textColor.copy(alpha = 0.48f), shape) else Modifier)
                 .onGloballyPositioned { cardCoordinates = it }
                 .testTag("timeline-timed-task-${task.resourceHref}")
                 .itemContextMenu(task)
@@ -1045,9 +1048,9 @@ fun Modifier.taskPriorityMotion(
 
 /** Keep each occurrence alive across visibility changes and reflow it into its new lane. */
 @Composable
-private fun Modifier.animatedLane(lane: Int, count: Int): Modifier {
-    val left = animateFloatAsState(lane.toFloat() / count, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
-    val right = animateFloatAsState((lane + 1f) / count, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
+private fun Modifier.animatedLane(column: TimelineLane): Modifier {
+    val left = animateFloatAsState(column.left, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
+    val right = animateFloatAsState(column.right, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
     return layout { measurable, constraints ->
         val width = constraints.maxWidth
         val x = (width * left.value).roundToInt()

@@ -37,7 +37,6 @@ import com.kgs.calendar.widget.model.WidgetDayTimeline
 import com.kgs.calendar.widget.model.WidgetListRow
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.model.emptyText
-import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
 import com.kgs.calendar.widget.model.resolveSubtasksExpandedByDefault
 import com.kgs.calendar.widget.state.WidgetTaskExpansionState
 import com.kgs.calendar.widget.withWidgetLocale
@@ -172,11 +171,11 @@ internal class KgsWidgetDataSource(
                 }
             }
         }
-        val timedLayouts = layoutWidgetDayTimedItems(timedItems)
         return WidgetDayTimeline(
             day = day,
             allDayItems = allDayItems,
-            timedItems = timedLayouts,
+            timedItems = timedItems,
+            fontScale = context.resources.configuration.fontScale,
         )
     }
 
@@ -668,12 +667,7 @@ internal class KgsWidgetDataSource(
             date = date,
             completed = isCompleted,
             taskResourceHref = resourceHref,
-            statusGlyph = when (effectiveStatus()) {
-                "COMPLETED" -> "\u2713"
-                "IN-PROCESS" -> "\u25D0"
-                "CANCELLED" -> "\u00D7"
-                else -> "\u25CB"
-            },
+            statusGlyph = widgetStatusGlyph(),
             depth = 0,
             childCount = 0,
             continuationLevels = emptySet(),
@@ -734,12 +728,7 @@ internal class KgsWidgetDataSource(
             date = date,
             completed = isCompleted,
             taskResourceHref = resourceHref,
-            statusGlyph = when (effectiveStatus()) {
-                "COMPLETED" -> "\u2713"
-                "IN-PROCESS" -> "\u25D0"
-                "CANCELLED" -> "\u00D7"
-                else -> "\u25CB"
-            },
+            statusGlyph = widgetStatusGlyph(),
             depth = depth,
             childCount = childCount,
             continuationLevels = continuationLevels,

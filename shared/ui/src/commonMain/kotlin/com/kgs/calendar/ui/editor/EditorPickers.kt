@@ -87,7 +87,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import com.kgs.calendar.ui.platform.LocalPlatformContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.animateColorAsState
+import com.kgs.calendar.ui.AnimatedSlider
+import com.kgs.calendar.ui.SliderValue
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.testTag
 import com.kgs.calendar.ui.platform.PlatformFeatures
 import com.kgs.calendar.ui.res.stringResource
@@ -391,93 +394,43 @@ fun PrioritySlider(
     onPriorityChange: (Int) -> Unit,
     onPriorityChangeFinished: (Int) -> Unit = {},
 ) {
-    val trackColor = WarmLine
-    var widthPx by remember { mutableStateOf(0) }
-    val sliderInset = 8.dp
-    val density = LocalDensity.current
-    fun priorityFromX(x: Float): Int {
-        val insetPx = with(density) { sliderInset.toPx() }
-        val usable = (widthPx.toFloat() - insetPx * 2f).coerceAtLeast(1f)
-        val fraction = ((x - insetPx) / usable).coerceIn(0f, 1f)
-        return (9 - (fraction * 8f).roundToInt()).coerceIn(1, 9)
-    }
-    val thumbFraction = (9 - priority.coerceIn(1, 9)) / 8f
-    val stepHaptics = rememberSliderStepHaptics(priority)
-    fun change(next: Int) {
-        stepHaptics(next)
-        onPriorityChange(next)
-    }
+    val track = WarmLine
+    val current = priority.coerceIn(1, 9)
+    val color by animateColorAsState(priorityColor(current), tween(135))
+    val haptics = rememberSliderStepHaptics(current)
+    var pending by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         EditorRowTitle(Icons.Default.Flag, stringResource(Res.string.priority)) {
-            Text("$priority", color = priorityColor(priority), fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+            SliderValue(current, "$current", color)
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .onSizeChanged { widthPx = it.width }
-                .pointerInput(widthPx) {
-                    detectTapGestures { offset ->
-                        val next = priorityFromX(offset.x)
-                        change(next)
-                        onPriorityChangeFinished(next)
-                    }
-                }
-                .pointerInput(widthPx) {
-                    var dragPriority = priority.coerceIn(1, 9)
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            dragPriority = priorityFromX(offset.x)
-                            change(dragPriority)
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            dragPriority = priorityFromX(change.position.x)
-                            change(dragPriority)
-                        },
-                        onDragEnd = { onPriorityChangeFinished(dragPriority) },
-                    )
-                },
-        ) {
-            Canvas(Modifier.matchParentSize()) {
-                val barHeight = 14.dp.toPx()
-                val radius = barHeight / 2f
-                val centerY = size.height / 2f
-                val insetPx = sliderInset.toPx()
-                val trackWidth = (size.width - insetPx * 2f).coerceAtLeast(1f)
-                // Inset the dots (and the fill/thumb endpoints that align with them) by the bar's
-                // corner radius so the first and last dot sit centred inside the rounded caps
-                // instead of poking out past the ends of the grey bar.
-                val dotSpanStart = insetPx + radius
-                val dotSpanWidth = (trackWidth - radius * 2f).coerceAtLeast(1f)
-                val thumbX = dotSpanStart + dotSpanWidth * thumbFraction
-                drawRoundRect(
-                    color = trackColor.copy(alpha = 0.62f),
-                    topLeft = Offset(insetPx, centerY - barHeight / 2f),
-                    size = Size(trackWidth, barHeight),
-                    cornerRadius = CornerRadius(radius, radius),
-                )
-                (1..9).forEach { level ->
-                    val x = dotSpanStart + dotSpanWidth * ((9 - level) / 8f)
-                    drawCircle(
-                        color = priorityColor(level),
-                        radius = 4.dp.toPx(),
-                        center = Offset(x, centerY),
-                    )
-                }
-                drawRoundRect(
-                    color = priorityColor(priority),
-                    topLeft = Offset(insetPx, centerY - barHeight / 2f),
-                    size = Size((thumbX - insetPx).coerceAtLeast(0f), barHeight),
-                    cornerRadius = CornerRadius(radius, radius),
-                )
-                drawRoundRect(
-                    color = priorityColor(priority),
-                    topLeft = Offset(thumbX - 8.dp.toPx(), centerY - 10.dp.toPx()),
-                    size = Size(16.dp.toPx(), 20.dp.toPx()),
-                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                )
+        AnimatedSlider(
+            value = (10 - current).toFloat(),
+            range = 1f..9f,
+            steps = 7,
+            inset = 15.dp,
+            modifier = Modifier.fillMaxWidth().semantics { stateDescription = current.toString() },
+            onChange = {
+                val next = 10 - it.roundToInt()
+                haptics(next)
+                pending = next
+                onPriorityChange(next)
+            },
+            onFinished = { pending?.let(onPriorityChangeFinished); pending = null },
+        ) { fraction, held ->
+            val radius = 7.dp.toPx()
+            val x = fraction * size.width
+            val y = center.y
+            drawRoundRect(track.copy(alpha = 0.62f), Offset(-radius, y - radius),
+                Size(size.width + 2 * radius, 2 * radius), CornerRadius(radius))
+            for (level in 1..9) {
+                val at = size.width * ((9 - level) / 8f)
+                drawCircle(priorityColor(level), 4.dp.toPx(), Offset(at, y))
             }
+            drawRoundRect(color, Offset(-radius, y - radius), Size(x + radius, 2 * radius), CornerRadius(radius))
+            val halfWidth = (8f + held).dp.toPx()
+            val halfHeight = (10f + 3f * held).dp.toPx()
+            drawRoundRect(color, Offset(x - halfWidth, y - halfHeight),
+                Size(2 * halfWidth, 2 * halfHeight), CornerRadius(halfWidth))
         }
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(Res.string.low), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -492,85 +445,35 @@ fun ProgressSlider(
     onProgressChange: (Int) -> Unit,
     onProgressChangeFinished: (Int) -> Unit = {},
 ) {
-    val trackColor = WarmLine
-    val accentColor = WarmBrown
-    var widthPx by remember { mutableStateOf(0) }
-    val sliderInset = 12.dp
-    val density = LocalDensity.current
-    fun progressFromX(x: Float): Int {
-        val insetPx = with(density) { sliderInset.toPx() }
-        val usable = (widthPx.toFloat() - insetPx * 2f).coerceAtLeast(1f)
-        return (((x - insetPx) / usable).coerceIn(0f, 1f) * 100f).roundToInt().coerceIn(0, 100)
-    }
-    val normalized = progress.coerceIn(0, 100)
-    val fraction = normalized / 100f
-    val stepHaptics = rememberSliderStepHaptics(normalized)
-    fun change(next: Int) {
-        stepHaptics(next)
-        onProgressChange(next)
-    }
+    val track = WarmLine
+    val accent = WarmBrown
+    val current = progress.coerceIn(0, 100)
+    val haptics = rememberSliderStepHaptics(current)
+    var pending by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         EditorRowTitle(Icons.Default.Percent, stringResource(Res.string.progress)) {
-            Text("$normalized%", color = WarmBrown, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+            SliderValue(current, "$current%", accent)
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .onSizeChanged { widthPx = it.width }
-                .pointerInput(widthPx) {
-                    detectTapGestures { offset ->
-                        val next = progressFromX(offset.x)
-                        change(next)
-                        onProgressChangeFinished(next)
-                    }
-                }
-                .pointerInput(widthPx) {
-                    var dragProgress = progress.coerceIn(0, 100)
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            dragProgress = progressFromX(offset.x)
-                            change(dragProgress)
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            dragProgress = progressFromX(change.position.x)
-                            change(dragProgress)
-                        },
-                        onDragEnd = { onProgressChangeFinished(dragProgress) },
-                    )
-                },
-        ) {
-            Canvas(Modifier.matchParentSize()) {
-                val barHeight = 12.dp.toPx()
-                val radius = barHeight / 2f
-                val centerY = size.height / 2f
-                val insetPx = sliderInset.toPx()
-                val trackWidth = (size.width - insetPx * 2f).coerceAtLeast(1f)
-                drawRoundRect(
-                    color = trackColor.copy(alpha = 0.68f),
-                    topLeft = Offset(insetPx, centerY - barHeight / 2f),
-                    size = Size(trackWidth, barHeight),
-                    cornerRadius = CornerRadius(radius, radius),
-                )
-                drawRoundRect(
-                    color = accentColor.copy(alpha = 0.52f),
-                    topLeft = Offset(insetPx, centerY - barHeight / 2f),
-                    size = Size(trackWidth * fraction, barHeight),
-                    cornerRadius = CornerRadius(radius, radius),
-                )
-                val thumbX = insetPx + trackWidth * fraction
-                drawCircle(
-                    color = Color.White,
-                    radius = 12.dp.toPx(),
-                    center = Offset(thumbX, centerY),
-                )
-                drawCircle(
-                    color = accentColor,
-                    radius = 8.dp.toPx(),
-                    center = Offset(thumbX, centerY),
-                )
-            }
+        AnimatedSlider(
+            value = current.toFloat(),
+            range = 0f..100f,
+            inset = 14.dp,
+            modifier = Modifier.fillMaxWidth(),
+            onChange = {
+                val next = it.roundToInt()
+                haptics(next)
+                pending = next
+                onProgressChange(next)
+            },
+            onFinished = { pending?.let(onProgressChangeFinished); pending = null },
+        ) { fraction, held ->
+            val radius = 6.dp.toPx()
+            val start = Offset(0f, center.y - radius)
+            val thumb = Offset(size.width * fraction, center.y)
+            drawRoundRect(track.copy(alpha = 0.68f), start, Size(size.width, 2 * radius), CornerRadius(radius))
+            drawRoundRect(accent.copy(alpha = 0.52f), start, Size(thumb.x, 2 * radius), CornerRadius(radius))
+            drawCircle(Color.White, (12f + 2f * held).dp.toPx(), thumb)
+            drawCircle(accent, (8f + 2f * held).dp.toPx(), thumb)
         }
     }
 }
@@ -889,40 +792,18 @@ fun SaturationBrightnessPicker(
 
 @Composable
 fun HuePicker(hue: Float, onHueChanged: (Float) -> Unit) {
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    fun update(position: Offset) {
-        onHueChanged((position.x / widthPx * 360f).coerceIn(0f, 359.99f))
-    }
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(30.dp)
-            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(widthPx) {
-                detectTapGestures { update(it) }
-            }
-            .pointerInput(widthPx) {
-                detectDragGestures(
-                    onDragStart = ::update,
-                    onDrag = { change, _ ->
-                        change.consume()
-                        update(change.position)
-                    },
-                )
-            },
-    ) {
-        val trackHeight = 14.dp.toPx()
-        val centerY = size.height / 2f
-        val radius = trackHeight / 2f
-        drawRoundRect(
-            brush = Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) }),
-            topLeft = Offset(0f, centerY - trackHeight / 2f),
-            size = Size(size.width, trackHeight),
-            cornerRadius = CornerRadius(radius, radius),
-        )
-        val thumbX = (hue / 360f * size.width).coerceIn(0f, size.width)
-        drawCircle(Color.White, radius = 10.dp.toPx(), center = Offset(thumbX, centerY))
-        drawCircle(Color.hsv(hue, 1f, 1f), radius = 7.dp.toPx(), center = Offset(thumbX, centerY))
+    val spectrum = remember { Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) }) }
+    AnimatedSlider(
+        value = hue.coerceIn(0f, 359.99f),
+        range = 0f..359.99f,
+        modifier = Modifier.fillMaxWidth(),
+        onChange = onHueChanged,
+    ) { fraction, held ->
+        val radius = 7.dp.toPx()
+        drawRoundRect(spectrum, Offset(0f, center.y - radius), Size(size.width, 2 * radius), CornerRadius(radius))
+        val thumb = Offset(fraction * size.width, center.y)
+        drawCircle(Color.White, (10f + held * 2f).dp.toPx(), thumb)
+        drawCircle(Color.hsv(fraction * 359.99f, 1f, 1f), (7f + held * 2f).dp.toPx(), thumb)
     }
 }
 

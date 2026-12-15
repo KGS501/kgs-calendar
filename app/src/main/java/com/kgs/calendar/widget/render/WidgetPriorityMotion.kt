@@ -15,19 +15,13 @@ internal enum class WidgetPriorityMotion(val scaleY: Float, val liftDp: Float) {
     High(1.19f, 1.45f),
     Normal(1.10f, 0.8f);
 
-    fun listGutters(context: Context, sidebar: Boolean): Pair<Int, Int> {
+    fun listGutters(context: Context): Pair<Int, Int> {
         val metrics = context.resources.displayMetrics
         fun sp(value: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, metrics)
         // Two title lines plus an optional time, with line spacing and the label padding.
         // Leave room for reflow on rotation without measuring each task in the provider.
-        val height = if (sidebar) {
-            2 * sp(16f) + sp(14f) + 15f * metrics.density
-        } else {
-            maxOf(38f * metrics.density, (2 * sp(12f) + sp(10f)) * 1.3f + 10f * metrics.density)
-        }
+        val height = 2 * sp(16f) + sp(14f) + 15f * metrics.density
         val (above, below) = gutters(height, metrics.density)
-        if (sidebar) return maxOf(above, ceil(11 * metrics.density).toInt()) to
-            maxOf(below, ceil(7 * metrics.density).toInt())
         return maxOf(above, context.resources.getDimensionPixelSize(R.dimen.widget_row_above)) to
             maxOf(below, context.resources.getDimensionPixelSize(R.dimen.widget_row_below))
     }

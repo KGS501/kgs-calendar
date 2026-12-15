@@ -674,7 +674,9 @@ fun TimelineView(
             // single frame when the tapped day was not the leftmost 3-day column.
             val targetDate = ctx.targetAnchorDate
             programmaticTargetPage = targetDate.toDayPage()
-            pagerState.scrollToPage(targetDate.toDayPage())
+            // The column count is still being applied. Forcing a synchronous remeasure
+            // here can re-enter pager composition before its new pages are ready.
+            pagerState.requestScrollToPage(targetDate.toDayPage())
             if (state.selectedDate != targetDate) {
                 // Commit the selected date only after the visual morph has reached its target.
                 // Updating it at tap-time makes middle/right columns relocate to the pager's

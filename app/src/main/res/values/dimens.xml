@@ -3,10 +3,8 @@
     <dimen name="widget_list_fade_height">14dp</dimen>
     <dimen name="widget_padding">12dp</dimen>
     <!-- Rows share transparent space so their glow can cross the gap while the host clips
-         each adapter item. 10 dp above + 6 dp below - 10 dp overlap = 6 dp at rest. -->
-    <dimen name="widget_row_overlap">-10dp</dimen>
-    <dimen name="widget_row_above">10dp</dimen>
-    <dimen name="widget_row_below">6dp</dimen>
-    <!-- Sidebar-size task rows need 11 dp above and 7 dp below the pulse. -->
-    <dimen name="widget_task_row_overlap">-12dp</dimen>
+         each adapter item. 11 dp above + 7 dp below - 12 dp overlap = 6 dp at rest. -->
+    <dimen name="widget_row_overlap">-12dp</dimen>
+    <dimen name="widget_row_above">11dp</dimen>
+    <dimen name="widget_row_below">7dp</dimen>
 </resources>

@@ -105,7 +105,7 @@ private fun dayGridRowsForTimeline(
             hour = startHour,
             hourCount = hourCount,
             hourRowHeightDp = hourRowHeightDp,
-            timedItems = allTimedItems.filter { it.startMinute < endMinute && it.endMinute > startMinute },
+            timedItems = layoutWidgetDayTimedItems(allTimedItems, hourRowHeightDp, startMinute, endMinute, timeline.fontScale),
             nowMinute = if (
                 timeline.day == today &&
                 now.hour in startHour until (startHour + hourCount)

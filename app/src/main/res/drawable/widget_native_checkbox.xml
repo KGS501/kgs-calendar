@@ -1,42 +1,13 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The native button draws from the top of its touch area. Align its centre with the title. -->
+<!-- Keep the list glyphs, sized for the first line of the timeline. -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:insetLeft="6dp"
-    android:insetRight="6dp"
-    android:insetTop="4dp">
-    <selector>
-        <item android:state_checked="true">
-            <vector
-                android:width="16dp"
-                android:height="16dp"
-                android:viewportWidth="24"
-                android:viewportHeight="24">
-                <path
-                    android:fillColor="#00000000"
-                    android:pathData="M12,3a9,9 0,1 0,0 18a9,9 0,1 0,0 -18z"
-                    android:strokeWidth="1.9"
-                    android:strokeColor="#FFFFFFFF" />
-                <path
-                    android:fillColor="#00000000"
-                    android:pathData="M8.2,12.2l2.6,2.6l5.2,-5.6"
-                    android:strokeWidth="2.0"
-                    android:strokeColor="#FFFFFFFF"
-                    android:strokeLineCap="round"
-                    android:strokeLineJoin="round" />
-            </vector>
+    android:insetLeft="1.5dp"
+    android:insetRight="1.5dp">
+    <layer-list>
+        <item android:width="15dp" android:height="15dp">
+            <selector>
+                <item android:state_checked="true" android:drawable="@drawable/widget_task_done" />
+                <item android:drawable="@drawable/widget_task_open" />
+            </selector>
         </item>
-        <item>
-            <vector
-                android:width="16dp"
-                android:height="16dp"
-                android:viewportWidth="24"
-                android:viewportHeight="24">
-                <path
-                    android:fillColor="#00000000"
-                    android:pathData="M12,3a9,9 0,1 0,0 18a9,9 0,1 0,0 -18z"
-                    android:strokeWidth="1.9"
-                    android:strokeColor="#FFFFFFFF" />
-            </vector>
-        </item>
-    </selector>
+    </layer-list>
 </inset>

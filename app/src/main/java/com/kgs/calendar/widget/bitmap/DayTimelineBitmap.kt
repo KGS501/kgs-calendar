@@ -17,6 +17,7 @@ import com.kgs.calendar.widget.WIDGET_DAY_START_HOUR
 import com.kgs.calendar.widget.WIDGET_DAY_TIMELINE_TOP_MARGIN_DP
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.WidgetDayTimedLayout
+import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
 import com.kgs.calendar.widget.model.WidgetDayTimeline
 import com.kgs.calendar.widget.model.WidgetSize
 import com.kgs.calendar.widget.theme.WidgetPalette
@@ -125,7 +126,10 @@ internal fun dayTimelineBitmap(
         }
     }
 
-    timeline.timedItems.forEach { layout ->
+    layoutWidgetDayTimedItems(
+        timeline.timedItems, rowHeight, 0, hourCount * 60, timeline.fontScale,
+        minimumHeight = if (rowHeight < 13f) 10f else 16f,
+    ).forEach { layout ->
         drawDayTimedItem(
             canvas = canvas,
             palette = palette,
@@ -200,13 +204,11 @@ private fun drawDayTimedItem(
     timelineTop: Float,
     rowHeight: Float,
 ) {
-    val laneGap = 1f
-    val laneWidth = ((gridWidth - laneGap * (layout.laneCount - 1)) / layout.laneCount).coerceAtLeast(14f)
-    val left = gridLeft + layout.lane * (laneWidth + laneGap)
-    val top = timelineTop + layout.startMinute / 60f * rowHeight + 1f
-    val rawHeight = (layout.endMinute - layout.startMinute).coerceAtLeast(1) / 60f * rowHeight
-    val height = rawHeight.coerceAtLeast(if (rowHeight < 13f) 10f else 16f)
-    val rect = RectF(left, top, (left + laneWidth).coerceAtMost(gridLeft + gridWidth), top + height - 1f)
+    val left = gridLeft + gridWidth * layout.column.left + 0.5f
+    val right = gridLeft + gridWidth * layout.column.right - 0.5f
+    val top = timelineTop + layout.topDp
+    val rect = RectF(left, top, right, top + layout.heightDp)
+    if (rect.isEmpty) return
     val titleSize = when {
         rowHeight < 10f -> 7.5f
         rowHeight < 15f -> 8.8f
@@ -257,7 +259,23 @@ private fun drawDayChip(
             strokeWidth = 1.25f
         }
         val titleCenter = titleBaseline + (titlePaint.ascent() + titlePaint.descent()) / 2f
-        canvas.drawCircle(rect.left + 8f, titleCenter, (titleSize * 0.42f).coerceAtLeast(3f), statusPaint)
+        val cx = rect.left + 5f + titleSize * 0.6f
+        val r = min(titleSize * 0.5f, rect.height() / 2f - 1f)
+        canvas.save()
+        canvas.clipRect(rect)
+        canvas.drawCircle(cx, titleCenter, r, statusPaint)
+        if (item.completed) {
+            statusPaint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, titleCenter, r, statusPaint)
+            statusPaint.style = Paint.Style.STROKE
+            statusPaint.color = color
+            canvas.drawLine(cx - r * 0.6f, titleCenter, cx - r * 0.15f, titleCenter + r * 0.4f, statusPaint)
+            canvas.drawLine(cx - r * 0.15f, titleCenter + r * 0.4f, cx + r * 0.65f, titleCenter - r * 0.4f, statusPaint)
+        } else if (item.statusGlyph == "◐") {
+            statusPaint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, titleCenter, r * 0.4f, statusPaint)
+        }
+        canvas.restore()
     }
     val textStart = rect.left + 7f + statusSpace
     val textEnd = rect.right - 7f
@@ -275,10 +293,10 @@ private fun drawDayChip(
     canvas.save()
     canvas.clipRect(textStart, rect.top, textEnd, rect.bottom)
     drawLine(item.title, titlePaint, titleBaseline)
-    if (showMeta && item.meta.isNotBlank()) {
+    if (showMeta && !item.location.isNullOrBlank()) {
         val metaBaseline = titleBaseline + titleSize + 1f
         if (metaBaseline < rect.bottom - 3f) {
-            drawLine(item.meta, metaPaint, metaBaseline)
+            drawLine(item.location, metaPaint, metaBaseline)
         }
     }
     canvas.restore()

@@ -65,7 +65,7 @@ class WidgetHostTest {
         shell.bindDirectCollectionItems(context, context.packageName, palette, listOf(row), KgsWidgetKind.Agenda, 42)
         val host = FrameLayout(context)
         val card = row.toRemoteViews(context, context.packageName, palette, KgsWidgetKind.Agenda, 42).apply(context, host)
-        val status = card.findViewById<View>(R.id.widget_native_status)
+        val status = card.findViewById<View>(R.id.widget_task_status)
         assertEquals(Build.VERSION.SDK_INT >= 31, status is CheckBox)
         assertEquals("Review report", card.findViewById<TextView>(R.id.widget_native_title).text.toString())
         val parent = if (Build.VERSION.SDK_INT >= 32) AppWidgetHostView(context) else host
@@ -91,7 +91,7 @@ class WidgetHostTest {
         for (layout in layouts) {
             val rowView = RemoteViews(context.packageName, layout).apply(context, FrameLayout(context))
             val card = rowView.findViewById<View>(R.id.widget_native_card)
-            val status = card.findViewById<View>(R.id.widget_native_status)
+            val status = card.findViewById<View>(R.id.widget_task_status)
             val flipper = card.parent as ViewFlipper
             assertEquals(1, flipper.childCount)
             assertNotNull(flipper.inAnimation)
@@ -125,7 +125,7 @@ class WidgetHostTest {
                     ClassParameter.from(Int::class.javaPrimitiveType!!, flipper.displayedChild + 1),
                 )
                 assertSame(card, flipper.currentView)
-                assertSame(status, flipper.currentView.findViewById<View>(R.id.widget_native_status))
+                assertSame(status, flipper.currentView.findViewById<View>(R.id.widget_task_status))
                 assertSame(flipper.inAnimation, card.animation)
             }
         }

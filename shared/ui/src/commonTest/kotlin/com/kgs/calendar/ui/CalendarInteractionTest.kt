@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.source.CalendarSourceGroup
 import com.kgs.calendar.domain.source.CalendarSourceGroupKind
 import com.kgs.calendar.domain.source.CollectionVisibility
@@ -83,6 +84,27 @@ class CalendarInteractionTest {
         assertEquals(date, firstFrame.selectedDate)
         assertNull(firstFrame.loadedDataRange)
         assertSame(opening, opening.timelineForTransition(opening))
+    }
+
+    @Test
+    fun tappingANonLeadingDateKeepsCardsThroughBothRangeChanges() {
+        val window = CalendarRange(LocalDate(2026, 12, 14), LocalDate(2026, 12, 21))
+        val week = CalendarUiState(
+            selectedView = CalendarViewMode.ThreeDay, selectedDate = window.startDate,
+            loadedDataRange = window, requestedDataRange = window, datedTasks = listOf(task),
+        )
+        val switching = week.copy(selectedView = CalendarViewMode.Day, loadedDataRange = null, datedTasks = emptyList())
+        for (day in 14..20) {
+            val opening = switching.copy(selectedDate = LocalDate(2026, 12, day))
+            val frame = opening.timelineForTransition(week)
+            assertEquals(opening.selectedDate, frame.selectedDate)
+            assertEquals(CalendarViewMode.Day, frame.selectedView)
+            assertSame(week.datedTasks, frame.datedTasks)
+            assertEquals(window, frame.loadedDataRange)
+        }
+        assertNull(switching.copy(selectedDate = window.endExclusiveDate).timelineForTransition(week).loadedDataRange)
+        val hidden = switching.copy(collectionVisibility = CollectionVisibility(focus = setOf("work")))
+        assertTrue(hidden.timelineForTransition(week).datedTasks.isEmpty())
     }
 
     @Test

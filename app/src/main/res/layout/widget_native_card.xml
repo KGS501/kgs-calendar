@@ -21,7 +21,7 @@
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
 
-        <!-- Sidebar tasks center the larger button on both lines. Compact agenda and day rows align to the title. -->
+        <!-- List rows center the button on the whole text block. Day cards align to the first line. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

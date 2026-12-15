@@ -80,7 +80,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ViewWeek
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1434,7 +1434,14 @@ fun SettingsPage(
                         title = stringResource(Res.string.tasks_widget_display),
                         options = listOf(WidgetTaskDisplayMode.Planned, WidgetTaskDisplayMode.Unplanned, WidgetTaskDisplayMode.Today),
                         selected = state.widgetSettings.tasksWidgetDisplayMode,
-                        label = { it.localizedLabel() },
+                        singleLineValue = true,
+                        label = {
+                            stringResource(when (it) {
+                                WidgetTaskDisplayMode.Planned -> Res.string.tasks_widget_planned
+                                WidgetTaskDisplayMode.Unplanned -> Res.string.tasks_widget_unplanned
+                                WidgetTaskDisplayMode.Today -> Res.string.today
+                            })
+                        },
                         onSelected = onTasksWidgetDisplayModeSelected,
                     )
                     SettingsReveal(visible = state.widgetSettings.tasksWidgetDisplayMode == WidgetTaskDisplayMode.Today) {
@@ -2063,7 +2070,7 @@ fun ProblemsPage(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Icon(
-                                    Icons.Default.WarningAmber,
+                                    Icons.Default.ErrorOutline,
                                     contentDescription = null,
                                     tint = SyncPendingOrange,
                                     modifier = Modifier.size(22.dp),
@@ -2320,7 +2327,7 @@ private fun AndroidProviderDiagnosticsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    Icons.Default.WarningAmber,
+                    Icons.Default.ErrorOutline,
                     contentDescription = null,
                     tint = SyncPendingOrange,
                     modifier = Modifier.size(22.dp),

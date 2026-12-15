@@ -77,7 +77,7 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -837,7 +837,7 @@ private fun SyncIssueDetailBanner(syncError: String) {
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     stringResource(Res.string.sync_issue_title),
@@ -1150,7 +1150,7 @@ private fun PendingSyncDetailBanner(mutation: PendingMutationEntity) {
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     stringResource(Res.string.not_synced_yet),
@@ -1544,7 +1544,7 @@ private fun EventMetadata(
                 "reminders" -> event.remindersCsv.localizedReminderSummary()?.let { DetailLine(stringResource(Res.string.reminders), it, Icons.Default.Notifications) }
             }
         }
-        event.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.WarningAmber, showLabel = true) }
+        event.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.ErrorOutline, showLabel = true) }
     }
 }
 
@@ -1634,7 +1634,7 @@ private fun TaskMetadata(
             }
         }
         task.completedAtMillis?.let { DetailLine(stringResource(Res.string.completed_on), it.toDate().toString(), Icons.Default.CheckCircle, showLabel = true) }
-        task.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.WarningAmber, showLabel = true) }
+        task.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.ErrorOutline, showLabel = true) }
     }
 }
 

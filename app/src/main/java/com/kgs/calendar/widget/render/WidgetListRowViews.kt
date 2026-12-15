@@ -69,8 +69,7 @@ internal fun WidgetListRow.toRemoteViews(
     }
     val locale = context.resources.configuration.locales[0]
     val agenda = sourceKind.usesAgendaCollectionStyle()
-    val sidebar = sourceKind == KgsWidgetKind.Tasks
-    val statusId = if (sidebar) R.id.widget_task_status else R.id.widget_native_status
+    val statusId = R.id.widget_task_status
     val animated = priorityMotionEnabled && !completed && android.animation.ValueAnimator.areAnimatorsEnabled()
     val layout = nativeCardLayout(priority, animated, stableId)
     val views = RemoteViews(packageName, layout)
@@ -78,20 +77,21 @@ internal fun WidgetListRow.toRemoteViews(
     val narrow = widthDp < 160
     // Every card reserves the same horizontal fraction in XML, including static cards.
     val inset = 2
-    val padding = context.dpToPx(if (narrow) 2 else if (sidebar) 9 else 8)
-    if (sidebar) {
-        views.setImageViewResource(R.id.widget_native_bg, R.drawable.widget_task_card)
-        val vertical = context.dpToPx(7)
-        views.setViewPadding(R.id.widget_native_labels, 0, vertical, 0, vertical)
-        views.setViewPadding(R.id.widget_native_meta, 0, context.dpToPx(1), 0, 0)
-        views.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 13f)
-        views.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 11f)
-    }
+    val padding = context.dpToPx(if (narrow) 2 else 9)
+    // All list hosts use the same label block. A recycled Agenda row can switch between
+    // events and tasks, so apply the background and status visibility on every bind.
+    views.setImageViewResource(R.id.widget_native_bg,
+        if (taskResourceHref != null) R.drawable.widget_task_card else R.drawable.widget_native_card)
+    val vertical = context.dpToPx(7)
+    views.setViewPadding(R.id.widget_native_labels, 0, vertical, 0, vertical)
+    views.setViewPadding(R.id.widget_native_meta, 0, context.dpToPx(1), 0, 0)
+    views.setTextViewTextSize(R.id.widget_native_title, TypedValue.COMPLEX_UNIT_SP, 13f)
+    views.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 11f)
     views.setViewPadding(R.id.widget_native_content, padding, 0, padding, 0)
     if (agenda) {
         views.setViewVisibility(R.id.widget_native_date, View.VISIBLE)
-        views.setInt(R.id.widget_native_date, "setWidth", context.dpToPx(if (narrow) 30 else 46))
-        views.setTextViewTextSize(R.id.widget_native_date, TypedValue.COMPLEX_UNIT_SP, if (narrow) 10f else 12f)
+        views.setInt(R.id.widget_native_date, "setWidth", context.dpToPx(if (narrow) 22 else 46))
+        views.setTextViewTextSize(R.id.widget_native_date, TypedValue.COMPLEX_UNIT_SP, if (narrow) 9f else 12f)
         val format = DateTimeFormatter.ofPattern(if (spanEndDate == null) "EEE\nd" else "MMM\nd", locale)
         val dates = listOfNotNull(date, spanEndDate).joinToString("\n–\n") { it.format(format) }
         views.setTextViewText(R.id.widget_native_date, if (showAgendaDate) dates else "")
@@ -103,15 +103,15 @@ internal fun WidgetListRow.toRemoteViews(
     ).distinct().joinToString(" · ")
     // The launcher clips each item. Overlap only the transparent margins in the list,
     // keeping full space for the first and last glow and a compact gap between cards.
-    val (above, below) = WidgetPriorityMotion.Highest.listGutters(context, sidebar)
+    val (above, below) = WidgetPriorityMotion.Highest.listGutters(context)
     views.setViewPadding(
         R.id.widget_native_row,
-        context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else if (sidebar) 18 else 14)),
+        context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 18)),
         above, context.dpToPx(inset), below,
     )
     val shade = if (completed) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
     val cardTitle = if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title
-    views.bindNativeCard(layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph, sidebar = sidebar)
+    views.bindNativeCard(layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph)
     views.setContentDescription(R.id.widget_native_labels, accessibilityLabel(context, locale))
     views.setOnClickFillInIntent(R.id.widget_native_card, openFillInIntent())
     if (taskResourceHref != null) {
@@ -144,7 +144,6 @@ internal fun nativeCardLayout(priority: Int?, animated: Boolean, identity: Long 
 internal fun RemoteViews.bindNativeCard(
     layout: Int, shade: Int, title: String, detail: String, task: Boolean, completed: Boolean, glyph: String,
     dayGrid: Boolean = false,
-    sidebar: Boolean = false,
 ) {
     val ink = if (shade.isDarkColor()) android.graphics.Color.WHITE else 0xFF1C1A18.toInt()
     setInt(R.id.widget_native_bg, "setColorFilter", shade)
@@ -159,25 +158,28 @@ internal fun RemoteViews.bindNativeCard(
     setTextViewText(titleId, title)
     setTextColor(titleId, ink)
     setTextViewText(R.id.widget_native_meta, detail)
-    setTextColor(R.id.widget_native_meta, ink.withAlpha(if (sidebar) 0.74f else 0.82f))
+    setTextColor(R.id.widget_native_meta, ink.withAlpha(if (dayGrid) 0.82f else 0.74f))
     setViewVisibility(R.id.widget_native_meta, if (detail.isBlank()) View.GONE else View.VISIBLE)
     setTextColor(R.id.widget_native_children, ink)
-    val statusId = if (sidebar) R.id.widget_task_status else R.id.widget_native_status
-    if (sidebar) setViewVisibility(R.id.widget_native_status, View.GONE)
+    val statusId = if (dayGrid) R.id.widget_native_status else R.id.widget_task_status
+    setViewVisibility(if (dayGrid) R.id.widget_task_status else R.id.widget_native_status, View.GONE)
     setViewVisibility(statusId, if (task) View.VISIBLE else View.GONE)
     if (task) {
         setContentDescription(statusId, title)
         if (Build.VERSION.SDK_INT >= 31) {
-            if (sidebar) {
-                setInt(statusId, "setButtonDrawable", when (glyph) {
-                    "◐" -> R.drawable.widget_task_checkbox_progress
-                    "×" -> R.drawable.widget_task_checkbox_cancelled
-                    else -> R.drawable.widget_task_checkbox
-                })
+            val button = if (dayGrid) when (glyph) {
+                "◐" -> R.drawable.widget_native_checkbox_progress
+                "×" -> R.drawable.widget_native_checkbox_cancelled
+                else -> R.drawable.widget_native_checkbox
+            } else when (glyph) {
+                "◐" -> R.drawable.widget_task_checkbox_progress
+                "×" -> R.drawable.widget_task_checkbox_cancelled
+                else -> R.drawable.widget_task_checkbox
             }
+            setInt(statusId, "setButtonDrawable", button)
             setCompoundButtonChecked(statusId, completed)
             setColorStateList(statusId, "setButtonTintList", android.content.res.ColorStateList.valueOf(ink))
-        } else if (sidebar) {
+        } else {
             setImageViewResource(statusId, when {
                 completed -> R.drawable.widget_task_done
                 glyph == "◐" -> R.drawable.widget_task_progress
@@ -185,9 +187,6 @@ internal fun RemoteViews.bindNativeCard(
                 else -> R.drawable.widget_task_open
             })
             setInt(statusId, "setColorFilter", ink)
-        } else {
-            setTextViewText(statusId, glyph)
-            setTextColor(statusId, ink)
         }
     }
 }

@@ -40,6 +40,7 @@ import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.hasDayPriorityMotion
 import com.kgs.calendar.widget.model.widgetRequestCode
 import com.kgs.calendar.widget.theme.WidgetPalette
+import com.kgs.calendar.widget.theme.isDarkColor
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
 
@@ -114,7 +115,7 @@ private fun WidgetDayGridRow.bindTouchTargets(
     parent.removeAllViews(overlayId)
     val targets = when (hour) {
         null -> allDayTouchTargets(widthDp)
-        else -> timedTouchTargets(widthDp, hour)
+        else -> timedTouchTargets(widthDp)
     }
     targets.forEach { target ->
         val item = target.item
@@ -126,7 +127,7 @@ private fun WidgetDayGridRow.bindTouchTargets(
         val card = RemoteViews(packageName, layout)
         val height = target.heightDp.coerceAtMost(rowHeightDp)
         val top = target.topDp.coerceAtMost(rowHeightDp - height)
-        val detail = if (height >= 40f) item.meta else ""
+        val detail = if (height >= (if (item.isTask) 42f else 40f)) item.location.orEmpty() else ""
         card.bindNativeCard(layout, item.color, item.title, detail, item.isTask, item.completed, item.statusGlyph, dayGrid = true)
         val dip = TypedValue.COMPLEX_UNIT_DIP
         card.setViewLayoutWidth(R.id.widget_native_row, target.widthDp, dip)
@@ -142,15 +143,28 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewPadding(R.id.widget_native_row, side, above, side, below)
         val body = (heightPx - above - below).coerceAtLeast(1)
         card.setViewLayoutHeight(R.id.widget_native_content, body.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-        // In a half-hour block reclaim the checkbox drawable's transparent 4 dp top inset
-        // and centre the title alongside the circle, without shortening the tap target.
-        val compact = body < context.dpToPx(20)
-        val labelPadding = context.dpToPx(if (compact) 1 else 4)
-        card.setViewLayoutMargin(R.id.widget_native_status, RemoteViews.MARGIN_TOP, if (compact) -4f else 0f, dip)
+        // Match TimedTaskBlock's 18 dp slot, 15 dp icon and 3 dp label gap. A compact
+        // priority pulse can leave less than a line, so center the first line in that body.
+        val density = context.resources.displayMetrics.density
+        val compactness = ((body / density - 18f) / 18f).coerceIn(0f, 1f)
+        val titleSp = 12f * (0.9f + 0.1f * compactness)
+        val lineHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, titleSp, context.resources.displayMetrics) * 1.17f
+        val labelPadding = minOf(context.dpToPx(1.5f + compactness * 1.5f), (body - lineHeight) / 2f)
+            .roundToInt().coerceAtLeast(0)
+        val iconTop = (labelPadding + (lineHeight - context.dpToPx(15)) / 2f)
+            .coerceIn(0f, (body - context.dpToPx(15)).coerceAtLeast(0).toFloat())
+        card.setViewLayoutMargin(R.id.widget_native_status, RemoteViews.MARGIN_TOP, iconTop, TypedValue.COMPLEX_UNIT_PX)
         card.setViewPadding(R.id.widget_native_labels, 0, labelPadding, 0, labelPadding)
-        card.setViewPadding(R.id.widget_native_content, context.dpToPx(6), 0, context.dpToPx(4), 0)
-        card.setViewLayoutWidth(R.id.widget_native_status, 25f, dip)
-        card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 9.5f)
+        // Keep two nested cards distinct even when they share the same calendar color.
+        val outline = when {
+            !target.nested -> 0
+            item.color.isDarkColor() -> R.drawable.widget_day_outline_light
+            else -> R.drawable.widget_day_outline_dark
+        }
+        card.setInt(R.id.widget_native_content, "setBackgroundResource", outline)
+        card.setViewPadding(R.id.widget_native_content, context.dpToPx(5), 0, context.dpToPx(4), 0)
+        card.setTextViewTextSize(R.id.widget_day_card_title, TypedValue.COMPLEX_UNIT_SP, titleSp)
+        card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 11f)
         card.setInt(R.id.widget_native_content, "setGravity", android.view.Gravity.TOP)
         card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
         val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
