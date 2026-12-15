@@ -441,7 +441,7 @@ private fun CreateButton(onCreateEvent: () -> Unit, onCreateTask: () -> Unit, sh
         buttonColor = WarmBrown,
         alignEnd = true,
         onClick = { open = true },
-        onClickLabel = stringResource(Res.string.create),
+        onClickLabel = stringResource(Res.string.settings_new_items),
         role = androidx.compose.ui.semantics.Role.Button,
         menuMinWidth = 180.dp,
         button = {

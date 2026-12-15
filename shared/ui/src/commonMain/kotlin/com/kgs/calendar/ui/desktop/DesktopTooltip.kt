@@ -30,13 +30,13 @@ import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.delay
 
 internal class DesktopTooltips {
-    class Target(val label: String, val coordinates: LayoutCoordinates)
+    class Target(val label: String, val coordinates: LayoutCoordinates, val preferAbove: Boolean)
     var target by mutableStateOf<Target?>(null)
 }
 
 internal val LocalDesktopTooltips = staticCompositionLocalOf<DesktopTooltips?> { null }
 
-internal fun Modifier.desktopTooltip(label: String): Modifier = composed {
+internal fun Modifier.desktopTooltip(label: String, preferAbove: Boolean = false): Modifier = composed {
     val tips = LocalDesktopTooltips.current ?: return@composed Modifier
     if (label.isBlank()) return@composed Modifier
     val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -44,13 +44,13 @@ internal fun Modifier.desktopTooltip(label: String): Modifier = composed {
         if (tips.target?.coordinates === holder[0]) tips.target = null
     }
     DisposableEffect(tips, label) { onDispose { clear() } }
-    Modifier.onGloballyPositioned { holder[0] = it }.pointerInput(tips, label) {
+    Modifier.onGloballyPositioned { holder[0] = it }.pointerInput(tips, label, preferAbove) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 when (event.type) {
                     PointerEventType.Enter -> if (event.changes.any { it.type == PointerType.Mouse && !it.pressed }) {
-                        holder[0]?.let { tips.target = DesktopTooltips.Target(label, it) }
+                        holder[0]?.let { tips.target = DesktopTooltips.Target(label, it, preferAbove) }
                     }
                     PointerEventType.Exit, PointerEventType.Press, PointerEventType.Scroll -> clear()
                 }
@@ -59,10 +59,13 @@ internal fun Modifier.desktopTooltip(label: String): Modifier = composed {
     }
 }
 
-internal fun tooltipPosition(anchor: IntRect, window: IntSize, tip: IntSize, gap: Int): IntOffset {
+internal fun tooltipPosition(
+    anchor: IntRect, window: IntSize, tip: IntSize, gap: Int, preferAbove: Boolean = false,
+): IntOffset {
     val x = anchor.center.x - tip.width / 2
     val below = anchor.bottom + gap
-    val y = if (below + tip.height <= window.height) below else anchor.top - gap - tip.height
+    val above = anchor.top - gap - tip.height
+    val y = if ((preferAbove && above >= 0) || below + tip.height > window.height) above else below
     return IntOffset(x.coerceIn(0, (window.width - tip.width).coerceAtLeast(0)),
         y.coerceIn(0, (window.height - tip.height).coerceAtLeast(0)))
 }
@@ -84,11 +87,11 @@ internal fun DesktopTooltipHost(tips: DesktopTooltips) {
     if (!visible || !focused || !target.coordinates.isAttached) return
     val anchor = target.coordinates.boundsInWindow().roundToIntRect()
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-    val provider = remember(anchor, gap) {
+    val provider = remember(anchor, gap, target.preferAbove) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
-            ) = tooltipPosition(anchor, windowSize, popupContentSize, gap)
+            ) = tooltipPosition(anchor, windowSize, popupContentSize, gap, target.preferAbove)
         }
     }
     Popup(popupPositionProvider = provider) {

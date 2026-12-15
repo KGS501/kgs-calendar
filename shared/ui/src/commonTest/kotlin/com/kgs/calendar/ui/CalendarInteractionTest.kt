@@ -20,6 +20,8 @@ class CalendarInteractionTest {
         val window = IntSize(900, 600)
         val tip = IntSize(100, 40)
         assertEquals(IntOffset(370, 54), tooltipPosition(IntRect(400, 10, 440, 50), window, tip, 4))
+        assertEquals(IntOffset(370, 56), tooltipPosition(IntRect(400, 100, 440, 118), window, tip, 4, preferAbove = true))
+        assertEquals(IntOffset(370, 32), tooltipPosition(IntRect(400, 10, 440, 28), window, tip, 4, preferAbove = true))
         assertEquals(IntOffset(800, 506), tooltipPosition(IntRect(852, 550, 892, 590), window, tip, 4))
     }
 

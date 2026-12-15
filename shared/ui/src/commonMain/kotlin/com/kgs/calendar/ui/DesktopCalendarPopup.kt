@@ -206,7 +206,9 @@ internal fun DesktopCalendarPopup(
                 LocalOnPopupSurface provides true,
             ) {
                 Column(Modifier.fillMaxSize()) {
-                    KgsSheetHandle(dragHandle.desktopTooltip(stringResource(Res.string.desktop_move_window)))
+                    KgsSheetHandle(dragHandle.desktopTooltip(
+                        stringResource(Res.string.desktop_move_window), preferAbove = true,
+                    ))
                     content()
                 }
             }
