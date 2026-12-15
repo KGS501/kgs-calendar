@@ -12,9 +12,33 @@ import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.source.CalendarSourceGroup
 import com.kgs.calendar.domain.source.CalendarSourceGroupKind
 import com.kgs.calendar.domain.source.CollectionVisibility
+import kotlinx.datetime.LocalDate
 import kotlin.test.*
 
 class CalendarInteractionTest {
+    @Test
+    fun openingAgendaPinsTheRequestedDayAndKeepsLaterDatesAligned() {
+        val today = LocalDate(2026, 12, 15)
+        val days = listOf(13, 15, 20).mapIndexed { index, day ->
+            AgendaHeaderSignal(index * 2, "day-$day", LocalDate(2026, 12, day))
+        }
+        fun viewport(offset: Int) = agendaStickyHeaderViewport(
+            signals = AgendaHeaderSignals(days, emptyList(), emptyList(), emptyList()),
+            visibleItems = listOf(
+                AgendaVisibleHeaderItem("divider", offset - 75, 1),
+                AgendaVisibleHeaderItem("day-15", offset, 2),
+                AgendaVisibleHeaderItem("day-20", offset + 150, 4),
+            ),
+            firstVisibleItemIndex = 1, viewportStartOffset = -34, dayPinInset = 34,
+            informationContentTopInset = 5, dayElementHeight = 50, informationElementHeight = 22,
+        ).day.elements
+        val landed = viewport(0)
+        assertEquals(listOf(today, LocalDate(2026, 12, 20)), landed.map { it.date })
+        assertEquals(listOf(0, 184), landed.map { it.offset })
+        val motion = (0..60).map { offset -> viewport(offset).single { it.date == today }.offset }
+        assertTrue(motion.zipWithNext().all { (a, b) -> b - a in 1..2 })
+    }
+
     @Test
     fun tooltipCentersAndFlipsAboveControlsAtTheBottom() {
         val window = IntSize(900, 600)

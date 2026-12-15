@@ -204,9 +204,20 @@ private fun agendaStickyFieldViewport(
     viewportStartOffset: Int,
     contentTopInset: Int,
     elementHeight: Int,
+    pinInset: Int = 0,
 ): AgendaStickyFieldViewport {
     if (signals.isEmpty()) {
         return AgendaStickyFieldViewport(emptyList())
+    }
+    // The date sits beside the month band. Pin it as its first card reaches the
+    // bottom of that band, then blend back to the row position over one date stack.
+    fun offsetOf(signal: AgendaHeaderSignal): Int {
+        val y = agendaSignalNaturalOffset(
+            signal, visibleItemsByKey, firstVisibleItemIndex, viewportStartOffset, contentTopInset,
+        )
+        if (pinInset == 0 || y >= pinInset + elementHeight) return y
+        if (y <= pinInset) return 0
+        return y - pinInset * (pinInset + elementHeight - y) / elementHeight
     }
     var low = 0
     var high = signals.size
@@ -226,15 +237,7 @@ private fun agendaStickyFieldViewport(
         signals[visibleSignalEndExclusive].lazyIndex <= lastVisibleItemIndex
     ) {
         val signal = signals[visibleSignalEndExclusive]
-        if (
-            agendaSignalNaturalOffset(
-                signal = signal,
-                visibleItemsByKey = visibleItemsByKey,
-                firstVisibleItemIndex = firstVisibleItemIndex,
-                viewportStartOffset = viewportStartOffset,
-                contentTopInset = contentTopInset,
-            ) <= 0
-        ) {
+        if (offsetOf(signal) <= 0) {
             crossedIndex = visibleSignalEndExclusive
         }
         visibleSignalEndExclusive++
@@ -243,15 +246,7 @@ private fun agendaStickyFieldViewport(
         elements = buildList {
             if (crossedIndex >= 0) {
                 val current = signals[crossedIndex]
-                val incomingOffset = signals.getOrNull(crossedIndex + 1)?.let { signal ->
-                    agendaSignalNaturalOffset(
-                        signal = signal,
-                        visibleItemsByKey = visibleItemsByKey,
-                        firstVisibleItemIndex = firstVisibleItemIndex,
-                        viewportStartOffset = viewportStartOffset,
-                        contentTopInset = contentTopInset,
-                    )
-                } ?: Int.MAX_VALUE
+                val incomingOffset = signals.getOrNull(crossedIndex + 1)?.let(::offsetOf) ?: Int.MAX_VALUE
                 add(
                     AgendaStickyFieldElement(
                         key = current.key,
@@ -266,16 +261,12 @@ private fun agendaStickyFieldViewport(
             val firstNaturalIndex = maxOf(crossedIndex + 1, firstVisibleSignalIndex)
             for (index in firstNaturalIndex until visibleSignalEndExclusive) {
                 val signal = signals[index]
-                val visibleItem = visibleItemsByKey[signal.key] ?: continue
+                if (signal.key !in visibleItemsByKey) continue
                 add(
                     AgendaStickyFieldElement(
                         key = signal.key,
                         date = signal.date,
-                        offset = agendaOverlayNaturalOffset(
-                            lazyItemOffset = visibleItem.offset,
-                            viewportStartOffset = viewportStartOffset,
-                            contentTopInset = contentTopInset,
-                        ),
+                        offset = offsetOf(signal),
                     ),
                 )
             }
@@ -291,6 +282,7 @@ fun agendaStickyHeaderViewport(
     informationContentTopInset: Int,
     dayElementHeight: Int,
     informationElementHeight: Int,
+    dayPinInset: Int = 0,
 ): AgendaStickyHeaderViewport {
     val visibleItemsByKey = visibleItems.associateBy(AgendaVisibleHeaderItem::key)
     val lastVisibleItemIndex = visibleItems.maxOfOrNull(AgendaVisibleHeaderItem::lazyIndex)
@@ -304,6 +296,7 @@ fun agendaStickyHeaderViewport(
             viewportStartOffset = viewportStartOffset,
             contentTopInset = 0,
             elementHeight = dayElementHeight,
+            pinInset = dayPinInset,
         ),
         month = agendaStickyFieldViewport(
             signals = signals.months,

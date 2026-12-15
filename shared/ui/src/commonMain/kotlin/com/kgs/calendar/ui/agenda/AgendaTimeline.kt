@@ -60,6 +60,7 @@ import com.kgs.calendar.ui.CalendarSearchResultRow
 import com.kgs.calendar.ui.DetailSheet
 import com.kgs.calendar.ui.SearchPastFutureDivider
 import com.kgs.calendar.ui.agendaStickyHeaderViewport
+import com.kgs.calendar.ui.agendaChronologyPresentation
 import com.kgs.calendar.ui.buildAgendaEventResults
 import com.kgs.calendar.ui.rememberTaskHierarchyPresentation
 import com.kgs.calendar.ui.resolvedAgendaDateStackHeight
@@ -270,6 +271,7 @@ fun AgendaTimeline(
                 },
                 firstVisibleItemIndex = layout.visibleItemsInfo.firstOrNull()?.index ?: 0,
                 viewportStartOffset = layout.viewportStartOffset,
+                dayPinInset = (-layout.viewportStartOffset).coerceAtLeast(0),
                 informationContentTopInset = with(density) { 5.dp.roundToPx() },
                 dayElementHeight = with(density) {
                     resolvedAgendaDatePushDistance(density.fontScale).roundToPx()
@@ -300,7 +302,9 @@ fun AgendaTimeline(
                 .testTag("agenda-timeline-list"),
             contentPadding = PaddingValues(
                 start = listSidePadding,
-                top = agendaDateStackHeight + 16.dp + headerTopSpacing,
+                // scrollToItem places the target after this padding. Keep the
+                // previous divider entirely behind the opaque month band.
+                top = agendaChronologyPresentation.topHeaderHeight + 6.dp + headerTopSpacing,
                 end = listSidePadding,
                 bottom = 20.dp,
             ),
