@@ -39,7 +39,7 @@ android {
         applicationId = "com.kgs501.kgscalendar"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = 36
-        versionCode = 57
+        versionCode = 58
         versionName = providers.gradleProperty("kgsAppVersion").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
