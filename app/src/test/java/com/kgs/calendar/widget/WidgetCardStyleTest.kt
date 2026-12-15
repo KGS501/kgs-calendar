@@ -52,7 +52,7 @@ class WidgetCardStyleTest {
     )
 
     @Test
-    fun circleTracksFirstLineWithShortAndWrappedTitles() {
+    fun sidebarCircleCentersOnTextBlockAndCompactRowsKeepFirstLineAlignment() {
         val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
         for (kind in listOf(KgsWidgetKind.Tasks, KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
             for (width in listOf(220, 320, 360, 540)) {
@@ -61,7 +61,7 @@ class WidgetCardStyleTest {
                         .apply(context, FrameLayout(context)) as ViewGroup
                     view.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
                     view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    assertAligned(view, 12f, 10f)
+                    assertListAlignment(view, kind)
                     val title = view.findViewById<TextView>(R.id.widget_native_title)
                     assertEquals(if (row.title == task.title) 1 else 2, title.lineCount)
                 }
@@ -78,9 +78,33 @@ class WidgetCardStyleTest {
                 .apply(context, FrameLayout(context)) as ViewGroup
             view.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(width), View.MeasureSpec.EXACTLY), 0)
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-            if (android.os.Build.VERSION.SDK_INT >= 31) assertAligned(view, 12f, 10f)
+            if (android.os.Build.VERSION.SDK_INT >= 31) assertListAlignment(view, kind)
             val title = view.findViewById<TextView>(R.id.widget_native_title)
             assertTrue("$kind title width: ${title.width}", title.width >= context.dpToPx(26))
+        }
+    }
+
+    @Test
+    @Config(sdk = [26, 30, 31, 34], qualifiers = "xhdpi")
+    fun taskControlKeepsItsSizeAndStateWhenTheLauncherReusesARow() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        val parent = FrameLayout(context)
+        fun views(glyph: String) = task.copy(statusGlyph = glyph, completed = glyph == "✓")
+            .toRemoteViews(context, context.packageName, palette, KgsWidgetKind.Tasks, 42, 320)
+        val root = views("○").apply(context, parent)
+        for (glyph in listOf("◐", "×", "✓", "○")) {
+            views(glyph).reapply(context, root)
+            val button = root.findViewById<View>(R.id.widget_task_status)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_native_status).visibility)
+            assertEquals(View.VISIBLE, button.visibility)
+            val icon = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                assertEquals(glyph == "✓", (button as CheckBox).isChecked)
+                (button.buttonDrawable as InsetDrawable).drawable!!
+            } else {
+                (button as android.widget.ImageView).drawable
+            }
+            assertEquals(context.dpToPx(20), icon.intrinsicHeight)
+            assertEquals(context.dpToPx(20), icon.intrinsicWidth)
         }
     }
 
@@ -264,10 +288,16 @@ class WidgetCardStyleTest {
         }
     }
 
-    private fun assertAligned(root: ViewGroup, titleSp: Float, metaSp: Float) {
+    private fun assertListAlignment(view: ViewGroup, kind: KgsWidgetKind) {
+        if (kind == KgsWidgetKind.Tasks) assertAligned(view, 13f, 11f, sidebar = true)
+        else assertAligned(view, 12f, 10f)
+    }
+
+    private fun assertAligned(root: ViewGroup, titleSp: Float, metaSp: Float, sidebar: Boolean = false) {
         val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(output))
-        val status = root.findViewById<CheckBox>(R.id.widget_native_status)
+        val status = root.findViewById<CheckBox>(if (sidebar) R.id.widget_task_status else R.id.widget_native_status)
+        assertEquals(View.VISIBLE, status.visibility)
         val title = listOf(R.id.widget_native_title, R.id.widget_day_card_title)
             .map { root.findViewById<TextView>(it) }.single { it.visibility == View.VISIBLE }
         val meta = root.findViewById<TextView>(R.id.widget_native_meta)
@@ -275,13 +305,24 @@ class WidgetCardStyleTest {
         assertEquals(titleSp, title.textSize / density, 0.3f)
         assertEquals(metaSp, meta.textSize / density, 0.3f)
         val circle = Rect(requireNotNull((status.buttonDrawable as InsetDrawable).drawable).bounds)
-        assertEquals(context.dpToPx(16), circle.width())
+        assertEquals(context.dpToPx(if (sidebar) 20 else 16), circle.width())
         assertTrue(status.width > circle.width())
         root.offsetDescendantRectToMyCoords(status, circle)
         val firstLine = Rect()
         title.getLineBounds(0, firstLine)
         root.offsetDescendantRectToMyCoords(title, firstLine)
-        assertEquals(firstLine.exactCenterY(), circle.exactCenterY(), density * 2f)
+        if (sidebar) {
+            val labels = root.findViewById<View>(R.id.widget_native_labels)
+            val block = Rect(0, labels.paddingTop, labels.width, labels.height - labels.paddingBottom)
+            root.offsetDescendantRectToMyCoords(labels, block)
+            assertEquals(block.exactCenterY(), circle.exactCenterY(), 1f)
+            assertEquals(context.dpToPx(30), status.width)
+            assertEquals(context.dpToPx(11), block.left - circle.right)
+            assertEquals(context.dpToPx(7), labels.paddingTop)
+            assertEquals(context.dpToPx(7), labels.paddingBottom)
+        } else {
+            assertEquals(firstLine.exactCenterY(), circle.exactCenterY(), density * 2f)
+        }
         assertTrue(circle.right < firstLine.left)
         output.recycle()
     }

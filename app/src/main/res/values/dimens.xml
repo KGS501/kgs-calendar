@@ -7,4 +7,6 @@
     <dimen name="widget_row_overlap">-10dp</dimen>
     <dimen name="widget_row_above">10dp</dimen>
     <dimen name="widget_row_below">6dp</dimen>
+    <!-- Sidebar-size task rows need 11 dp above and 7 dp below the pulse. -->
+    <dimen name="widget_task_row_overlap">-12dp</dimen>
 </resources>

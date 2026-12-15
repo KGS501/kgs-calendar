@@ -440,12 +440,12 @@ class WidgetKindRenderingTest {
                         val body = view.height - padding
                         assertTrue(
                             "Body ${body}px at density $density, title ${title.height}px, meta ${meta.height}px",
-                            body / density <= 42f,
+                            body / density in 42f..47f,
                         )
-                        val gap = padding + host.resources.getDimensionPixelSize(R.dimen.widget_row_overlap)
+                        val gap = padding + host.resources.getDimensionPixelSize(R.dimen.widget_task_row_overlap)
                         assertTrue("Card gap $gap", gap / density in 5f..8f)
                     }
-                    assertTrue(view.findViewById<View>(R.id.widget_native_status) is android.widget.CheckBox)
+                    assertTrue(view.findViewById<View>(R.id.widget_task_status) is android.widget.CheckBox)
                 }
             }
         }

@@ -1,0 +1,9 @@
+<!-- Center the sidebar's 20 dp icon in a 30 dp slot. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="5dp"
+    android:insetRight="5dp">
+    <selector>
+        <item android:state_checked="true" android:drawable="@drawable/widget_task_done" />
+        <item android:drawable="@drawable/widget_task_cancelled" />
+    </selector>
+</inset>

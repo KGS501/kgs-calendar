@@ -21,7 +21,7 @@
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
 
-        <!-- Centre the group, keeping the checkbox at the first line even when the title wraps. -->
+        <!-- Sidebar tasks center the larger button on both lines. Compact agenda and day rows align to the title. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -29,6 +29,7 @@
             android:orientation="horizontal">
 
             <include layout="@layout/widget_native_status" />
+            <include layout="@layout/widget_task_status" />
 
             <LinearLayout
                 android:id="@+id/widget_native_labels"

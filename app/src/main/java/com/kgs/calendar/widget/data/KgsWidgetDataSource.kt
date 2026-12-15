@@ -721,15 +721,11 @@ internal class KgsWidgetDataSource(
         val labels = textContext(settings)
         val millis = startAtMillis ?: dueAtMillis
         val date = widgetTaskDate(zoneId) ?: snapshotDate
-        val time = millis?.let { Instant.ofEpochMilli(it).atZone(zoneId).toLocalTime() }
-        val hasTime = if (startAtMillis != null) startHasTime else dueHasTime
-        val dateText = if (millis == null) labels.getString(R.string.no_date) else date.relativeDateLabel(settings.locale)
-        val timeText = if (time != null && hasTime) " - ${time.timeText()}" else ""
-        val statusText = statusText(labels)
+        val timeLabel = localizedWidgetTaskTimeLabel(settings.locale, labels)
         val metaText = listOfNotNull(
-            "$dateText$timeText",
-            statusText.takeUnless { it == labels.getString(R.string.status_open) },
-        ).joinToString(" - ")
+            timeLabel,
+            statusText(labels).takeUnless { it == labels.getString(R.string.status_open) },
+        ).joinToString(" · ")
         return WidgetListRow.task(
             title = title.ifBlank { labels.getString(R.string.no_title) },
             meta = metaText,

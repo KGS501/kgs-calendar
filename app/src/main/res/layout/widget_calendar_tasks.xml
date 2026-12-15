@@ -140,7 +140,7 @@
             android:clipChildren="false"
             android:clipToPadding="false"
             android:divider="@android:color/transparent"
-            android:dividerHeight="@dimen/widget_row_overlap"
+            android:dividerHeight="@dimen/widget_task_row_overlap"
             android:fadingEdge="none"
             android:fastScrollEnabled="false"
             android:listSelector="@android:color/transparent"
