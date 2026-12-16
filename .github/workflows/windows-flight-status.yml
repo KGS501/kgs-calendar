@@ -1,0 +1,110 @@
+name: Windows internal flight status
+
+on:
+  workflow_dispatch:
+    inputs:
+      submission_id:
+        description: Optional numeric submission ID to check alongside the current flight
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  status:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: store-flight
+    timeout-minutes: 5
+    steps:
+      # No checkout, external actions or publishing CLI. Only authentication uses POST.
+      - name: Read Partner Center submission status
+        shell: python
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SUBMISSION: ${{ inputs.submission_id }}
+        run: |
+          import json, os, re, sys
+          from http.client import HTTPSConnection
+          from urllib.parse import urlencode
+
+          def request(host, path, *, auth=None, form=None):
+              conn = HTTPSConnection(host, timeout=40)
+              headers = {"Accept": "application/json"}
+              if auth:
+                  headers["Authorization"] = "Bearer " + auth
+              if form:
+                  headers["Content-Type"] = "application/x-www-form-urlencoded"
+              try:
+                  conn.request("POST" if form else "GET", path, urlencode(form) if form else None, headers)
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      sys.exit(f"{host} {path.rsplit('/', 1)[-1]} returned HTTP {response.status}")
+                  return json.load(response)
+              finally:
+                  conn.close()
+
+          def numeric(value):
+              if not re.fullmatch(r"[0-9]{1,20}", str(value)):
+                  sys.exit("Invalid submission ID")
+              return str(value)
+
+          def field(value):
+              # Never print raw API responses, URLs, report text or arbitrary messages.
+              return str(value) if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(value)) else "unknown"
+
+          requested = os.environ.get("SUBMISSION", "").strip()
+          if requested:
+              numeric(requested)
+          tenant = os.environ["TENANT"]
+          if not re.fullmatch(r"[A-Za-z0-9.-]+", tenant):
+              sys.exit("Invalid tenant")
+          token = request("login.microsoftonline.com", f"/{tenant}/oauth2/token", form={
+              "grant_type": "client_credentials",
+              "client_id": os.environ["CLIENT"],
+              "client_secret": os.environ["SECRET"],
+              "resource": "https://manage.devcenter.microsoft.com",
+          })["access_token"]
+
+          def get(path=""):
+              base = "/v1.0/my/applications/9P0NZM3HSQ92/flights/8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b"
+              return request("manage.devcenter.microsoft.com", base + path, auth=token)
+
+          flight = get()
+          if flight.get("flightId") != "8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b":
+              sys.exit("Unexpected flight")
+          records = {}
+          for label, key in [("Published", "lastPublishedFlightSubmission"), ("Pending", "pendingFlightSubmission")]:
+              ref = flight.get(key)
+              if ref:
+                  records.setdefault(numeric(ref["id"]), []).append(label)
+              else:
+                  print(f"{label}: none")
+          if requested:
+              records.setdefault(requested, []).append("Requested")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              def report(line):
+                  print(line)
+                  print(line, file=summary, flush=True)
+
+              report("### KGS Calendar · Internal testing")
+              report("| Record | Submission | MSIX versions | Status | Errors | Warnings |")
+              report("|---|---|---|---|---|---|")
+              for sid, labels in records.items():
+                  path = f"/submissions/{sid}"
+                  submission = get(path)
+                  versions = {field(p.get("version", "")) for p in submission.get("flightPackages") or []}
+                  status = get(path + "/status")
+                  details = status.get("statusDetails") or {}
+                  def codes(key):
+                      return ", ".join(sorted({field(x.get("code", "")) for x in details.get(key) or []})) or "—"
+                  state = field(status.get("status", ""))
+                  report(f"| {', '.join(labels)} | {sid} | {', '.join(sorted(versions)) or '—'} | "
+                         f"{state} | {codes('errors')} | {codes('warnings')} |")
+              if not flight.get("pendingFlightSubmission"):
+                  report("\nNo pending submission reported.")
+              else:
+                  report("\nA submission is still listed as pending. Check its state before publishing.")
