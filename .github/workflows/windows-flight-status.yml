@@ -102,6 +102,18 @@ jobs:
                   def codes(key):
                       return ", ".join(sorted({field(x.get("code", "")) for x in details.get(key) or []})) or "—"
                   state = field(status.get("status", ""))
+                  # Release can include a hold. Report only status, never dates or rollout percentages.
+                  if state == "Release":
+                      hold = {
+                          "Immediate": "no publishing hold",
+                          "Manual": "manual release",
+                          "SpecificDate": "scheduled release",
+                      }.get(submission.get("targetPublishMode"), "hold status unknown")
+                      state += f" ({hold})"
+                  delivery = submission.get("packageDeliveryOptions") or {}
+                  rollout = delivery.get("packageRollout") or {}
+                  if rollout.get("isPackageRollout") is True:
+                      state += " / " + field(rollout.get("packageRolloutStatus", ""))
                   report(f"| {', '.join(labels)} | {sid} | {', '.join(sorted(versions)) or '—'} | "
                          f"{state} | {codes('errors')} | {codes('warnings')} |")
               if not flight.get("pendingFlightSubmission"):
