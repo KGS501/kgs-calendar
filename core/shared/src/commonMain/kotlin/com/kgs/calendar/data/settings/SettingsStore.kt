@@ -139,7 +139,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     val selectedView: Flow<CalendarViewMode> = dataStore.data.map { prefs ->
-        if (prefs[KEY_VIEW] == "Week") return@map CalendarViewMode.ThreeDay
+        // Week was replaced by ThreeDay. Tasks was stored by task widget taps but has no view picker entry.
+        if (prefs[KEY_VIEW] == "Week" || prefs[KEY_VIEW] == CalendarViewMode.Tasks.name) return@map CalendarViewMode.ThreeDay
         runCatching {
             CalendarViewMode.valueOf(prefs[KEY_VIEW] ?: CalendarViewMode.ThreeDay.name)
         }.getOrDefault(CalendarViewMode.ThreeDay)

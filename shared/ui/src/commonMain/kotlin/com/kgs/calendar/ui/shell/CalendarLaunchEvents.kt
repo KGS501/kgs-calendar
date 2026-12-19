@@ -15,6 +15,7 @@ fun CalendarLaunchEventsEffect(
     onCreateSharedEvent: (SharedEventDraft) -> Unit,
     onCreateTask: (date: LocalDate, scheduledForDay: Boolean) -> Unit,
     onOpenDetail: (DetailSheet) -> Unit,
+    onOpenTaskList: () -> Unit,
     onForegroundRecentered: () -> Unit,
 ) {
     CollectCalendarUiEvents(events) { event ->
@@ -24,6 +25,7 @@ fun CalendarLaunchEventsEffect(
             is CalendarUiEvent.CreateTask -> onCreateTask(event.date, event.scheduledForDay)
             is CalendarUiEvent.OpenEvent -> onOpenDetail(DetailSheet.Event(event.event))
             is CalendarUiEvent.OpenTask -> onOpenDetail(DetailSheet.Task(event.task))
+            CalendarUiEvent.OpenTaskList -> onOpenTaskList()
             CalendarUiEvent.ForegroundRecentered -> onForegroundRecentered()
         }
     }

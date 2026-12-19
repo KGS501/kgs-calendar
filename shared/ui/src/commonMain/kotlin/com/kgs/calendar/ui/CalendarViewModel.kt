@@ -63,13 +63,15 @@ import com.kgs.calendar.data.settings.AppThemeMode
 
 data class CalendarWidgetLaunchTarget(
     val date: LocalDate,
-    val viewMode: CalendarViewMode,
+    /** Null keeps the current view and date, as for task taps: tasks open above any view. */
+    val viewMode: CalendarViewMode?,
     val createEvent: Boolean = false,
     val createTaskScheduled: Boolean? = null,
     val openEventUid: String? = null,
     val openTaskUid: String? = null,
     /** Which occurrence of the item to open; null for single items and older widgets. */
     val openOccurrenceMillis: Long? = null,
+    val openTaskList: Boolean = false,
 )
 
 private data class TimelinePolicySettings(
@@ -128,9 +130,10 @@ class CalendarViewModel(
 ) : ViewModel() {
     private val zoneId: ZoneId get() = fixedZoneId.orDeviceZone()
 
-    private val initialSelectedDate = initialCalendarLaunchTarget?.date ?: initialWidgetLaunchTarget?.date ?: LocalDate.now()
+    private val initialViewWidgetLaunch = initialWidgetLaunchTarget?.takeIf { it.viewMode != null }
+    private val initialSelectedDate = initialCalendarLaunchTarget?.date ?: initialViewWidgetLaunch?.date ?: LocalDate.now()
     private val initialSelectedView = initialCalendarLaunchTarget?.viewMode ?: initialWidgetLaunchTarget?.viewMode ?: CalendarViewMode.ThreeDay
-    private val initialDateNavigationSerial = if (initialWidgetLaunchTarget != null || initialCalendarLaunchTarget != null) 1 else 0
+    private val initialDateNavigationSerial = if (initialViewWidgetLaunch != null || initialCalendarLaunchTarget != null) 1 else 0
     private val transient = CalendarTransientState()
     private val message = transient.message
     private val uiEventChannel = Channel<CalendarUiEvent>(Channel.BUFFERED)
@@ -149,7 +152,7 @@ class CalendarViewModel(
         initialCalendarLaunchTarget?.viewMode ?: initialWidgetLaunchTarget?.viewMode,
     )
     private val selectedDateOverride = MutableStateFlow<LocalDate?>(
-        initialCalendarLaunchTarget?.date ?: initialWidgetLaunchTarget?.date,
+        initialCalendarLaunchTarget?.date ?: initialViewWidgetLaunch?.date,
     )
 
     /**
@@ -234,7 +237,7 @@ class CalendarViewModel(
                 }
             }
         }
-        if (initialWidgetLaunchTarget != null) {
+        if (initialWidgetLaunchTarget?.viewMode != null) {
             persistWidgetSelection(initialWidgetLaunchTarget.date, initialWidgetLaunchTarget.viewMode)
         }
         viewModelScope.launch {
@@ -514,13 +517,14 @@ class CalendarViewModel(
     init {
         if (initialWidgetLaunchTarget != null && deliverInitialLaunchEvents) {
             sendWidgetLaunchEvents(
-                date = initialSelectedDate,
+                date = initialWidgetLaunchTarget.date,
                 createEvent = initialWidgetLaunchTarget.createEvent,
                 createTaskScheduled = initialWidgetLaunchTarget.createTaskScheduled,
                 openEventUid = initialWidgetLaunchTarget.openEventUid,
                 openTaskUid = initialWidgetLaunchTarget.openTaskUid,
                 openOccurrenceMillis = initialWidgetLaunchTarget.openOccurrenceMillis,
             )
+            if (initialWidgetLaunchTarget.openTaskList) uiEventChannel.trySend(CalendarUiEvent.OpenTaskList)
         }
         if (initialSharedEvent != null && deliverInitialLaunchEvents) {
             openFromShare(initialSharedEvent)
@@ -550,14 +554,21 @@ class CalendarViewModel(
 
     fun openFromWidget(
         date: LocalDate,
-        viewMode: CalendarViewMode,
+        viewMode: CalendarViewMode?,
         createEvent: Boolean = false,
         createTaskScheduled: Boolean? = null,
         openEventUid: String? = null,
         openTaskUid: String? = null,
         openOccurrenceMillis: Long? = null,
+        openTaskList: Boolean = false,
     ) {
         suppressAutomaticRecenterForExplicitLaunch()
+        if (viewMode == null) {
+            // Tasks have no calendar view of their own. Keep the user's view and day.
+            sendWidgetLaunchEvents(date, createEvent, createTaskScheduled, openEventUid, openTaskUid, openOccurrenceMillis)
+            if (openTaskList) uiEventChannel.trySend(CalendarUiEvent.OpenTaskList)
+            return
+        }
         selectedViewOverride.value = viewMode
         if (viewMode == CalendarViewMode.Agenda) {
             agendaDataRange.update { AgendaWindowPolicy.recenterIfNeeded(it, date) }

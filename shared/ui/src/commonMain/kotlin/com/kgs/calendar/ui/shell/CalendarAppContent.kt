@@ -297,6 +297,7 @@ private fun CalendarAppBody(
         onCreateSharedEvent = { openSharedEventCreationAfterRestore(it) },
         onCreateTask = { date, scheduledForDay -> openTaskCreation(date, scheduledForDay) },
         onOpenDetail = shell::openLaunchedDetail,
+        onOpenTaskList = shell::openTaskDrawer,
         onForegroundRecentered = { foregroundRecenterRequest += 1 },
     )
     val paneLayout = com.kgs.calendar.ui.desktop.LocalPaneLayout.current

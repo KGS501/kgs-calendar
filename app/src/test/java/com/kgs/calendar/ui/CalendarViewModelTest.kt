@@ -224,7 +224,7 @@ class CalendarViewModelTest {
         val viewModel = viewModel()
 
         viewModel.uiEvents.test {
-            viewModel.openFromWidget(date = today, viewMode = CalendarViewMode.Tasks, createTaskScheduled = false)
+            viewModel.openFromWidget(date = today, viewMode = null, createTaskScheduled = false)
             assertEquals(CalendarUiEvent.CreateTask(today, scheduledForDay = false), awaitItem())
 
             viewModel.openFromWidget(date = today, viewMode = CalendarViewMode.Day, openEventUid = event.uid)
@@ -235,7 +235,9 @@ class CalendarViewModelTest {
         }
         advanceUntilIdle()
         viewModel.uiEvents.test { expectNoEvents() }
-        assertEquals(2, viewModel.uiState.value.dateNavigationSerial)
+        // A task launch keeps the current view and day. Only the event launch navigates.
+        assertEquals(1, viewModel.uiState.value.dateNavigationSerial)
+        assertTrue(viewModel.uiState.value.selectedView != CalendarViewMode.Tasks)
     }
 
     @Test
