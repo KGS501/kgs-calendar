@@ -301,8 +301,12 @@ class WidgetKindRenderingTest {
         val repository = harness.repository
         repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
         val renderer = widgets.renderer()
-        val row = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows.single { it.title == "Water plants" }
-        assertEquals(today, row.date)
+        val waterRows = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
+            .filter { it.title == "Water plants" }
+        // Like the app's planned list, each missed occurrence is listed beside the current one.
+        assertEquals(listOf(3L, 2L, 1L, 0L).map { today.minusDays(it) }, waterRows.map { it.date }.sorted())
+        assertEquals(waterRows.size, waterRows.map { it.stableId }.toSet().size)
+        val row = waterRows.single { it.date == today }
         val resourceHref = requireNotNull(row.taskResourceHref)
         val occurrenceMillis = requireNotNull(row.taskOccurrenceMillis)
 
@@ -369,7 +373,7 @@ class WidgetKindRenderingTest {
     }
 
     @Test
-    fun tasksWidgetLeavesOutCompletedSubtasksAndTheExpanderOfParentsWithOnlyCompletedOnes() = runBlocking {
+    fun tasksWidgetShowsClosedSubtasksOnlyWhenCompletedTasksAreShown() = runBlocking {
         val repository = harness.repository
         repository.createTask(taskPayload("Trip", dueDate = today))
         repository.createTask(taskPayload("Party", dueDate = today))
@@ -380,6 +384,18 @@ class WidgetKindRenderingTest {
         repository.createTask(taskPayload("Book hotel", parentUid = trip.uid, isCompleted = true))
         repository.createTask(taskPayload("Invite", parentUid = party.uid, isCompleted = true))
 
+        // As in the app, closed subtasks are listed (muted) while completed tasks are shown.
+        widgets.settingsStore.setShowCompletedTasksInCalendar(true)
+        val shown = requireNotNull(widgets.renderer().collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
+        assertEquals(
+            setOf("Party", "Invite", "Trip", "Pack", "Book hotel", "Write report"),
+            shown.map { it.title }.toSet(),
+        )
+        assertTrue(shown.single { it.title == "Book hotel" }.completed)
+        assertEquals(2, shown.single { it.title == "Trip" }.childCount)
+        assertEquals(1, shown.single { it.title == "Party" }.childCount)
+
+        widgets.settingsStore.setShowCompletedTasksInCalendar(false)
         val rows = requireNotNull(widgets.renderer().collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
 
         assertEquals(listOf("Party", "Trip", "Pack", "Write report"), rows.map { it.title })
