@@ -119,8 +119,21 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
 class KgsWidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        if (action !in REFRESH_ACTIONS) return
         val appContext = context.applicationContext
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED) {
+            // Keep the process alive until every widget shows this build's views.
+            val widgets = KgsCalendarApplication.graph(appContext).widgets
+            val pending = goAsync()
+            widgets.scheduler.launch {
+                try {
+                    widgets.scheduler.upgrade.renderIfBuildChanged()
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
+        if (action !in REFRESH_ACTIONS) return
         val graph = KgsCalendarApplication.graph(appContext)
         val widgets = graph.widgets
         widgets.state.dataGeneration.increment()

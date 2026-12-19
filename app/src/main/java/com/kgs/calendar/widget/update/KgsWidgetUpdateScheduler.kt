@@ -97,6 +97,7 @@ private data class DebouncedWidgetWork(
 internal class KgsWidgetUpdateScheduler(private val widgets: WidgetDependencies) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val refresh = WidgetRefresh(widgets, scope)
+    val upgrade = WidgetUpgradeRecovery(widgets)
     val navigation = OrderedWidgetActions(scope) {
         android.util.Log.e(com.kgs.calendar.widget.TAG, "Widget navigation failed", it)
         refresh.retry()

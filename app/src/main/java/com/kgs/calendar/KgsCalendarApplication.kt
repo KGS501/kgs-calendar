@@ -103,6 +103,8 @@ class KgsCalendarApplication : Application() {
         registerWidgetRefreshHooks()
         scope.launch {
             if (KgsWidgetKind.entries.any(appGraph.widgets.scheduler::installed)) WidgetDayRollover.schedule(this@KgsCalendarApplication)
+            // Some launchers keep showing an empty widget after an update until the app pushes new views.
+            appGraph.widgets.scheduler.upgrade.renderIfBuildChanged()
         }
         registerAndroidCalendarObserverIfPermitted()
         scope.launch {
