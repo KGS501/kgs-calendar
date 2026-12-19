@@ -62,6 +62,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -380,7 +382,14 @@ private fun TimedEventBlock(
     val visuals = remember(event.status, event.manualColor, event.color, color, darkPalette) {
         event.cardVisuals(darkPalette = darkPalette)
     }
-    val background = visuals.background
+    val pageBackground = MaterialTheme.colorScheme.background
+    // An overlay is always opaque: a see-through tentative, muted or cancelled card in front of
+    // another card would mix both. Tentative cards keep their dashed outline on a light tint.
+    val background = when {
+        column.depth == 0 || visuals.background.alpha >= 1f -> visuals.background
+        visuals.dashedBorder -> visuals.baseColor.copy(alpha = 0.18f).compositeOver(pageBackground)
+        else -> visuals.background.compositeOver(pageBackground)
+    }
     val textColor = visuals.contentColor
     val pendingAlpha = pendingDeleteAlpha(event)
     val attendees = remember(event.attendeesJson) { event.attendeesJson.toCalendarParticipants() }
@@ -677,11 +686,11 @@ private fun TimedEventBlock(
             Box(
                 Modifier
                     .matchParentSize()
+                    .overlayOutline(column, pageBackground, shape)
                     .then(
                         when {
                             visuals.dashedBorder && visuals.borderColor != null -> Modifier.dashedBorder(visuals.borderColor, 10.dp)
                             visuals.borderColor != null -> Modifier.border(1.dp, visuals.borderColor, shape)
-                            column.depth > 0 -> Modifier.border(1.dp, textColor.copy(alpha = 0.48f), shape)
                             else -> Modifier
                         },
                     ),
@@ -898,7 +907,7 @@ private fun TimedTaskBlock(
                 .padding(vertical = 1.dp)
                 .alpha(if (hiddenByOverlay) 0f else taskAlpha * pendingAlpha)
                 .background(background, shape)
-                .then(if (column.depth > 0) Modifier.border(1.dp, textColor.copy(alpha = 0.48f), shape) else Modifier)
+                .overlayOutline(column, MaterialTheme.colorScheme.background, shape, insetFollowing = false)
                 .onGloballyPositioned { cardCoordinates = it }
                 .testTag("timeline-timed-task-${task.resourceHref}")
                 .itemContextMenu(task)
@@ -1045,6 +1054,23 @@ fun Modifier.taskPriorityMotion(
             )
         }
 }
+
+/**
+ * Like Google Calendar: a card in front of another gets a thin outline in the page colour, so two
+ * cards of the same colour stay apart. Cards with their own outline draw it inside this one.
+ */
+private fun Modifier.overlayOutline(
+    column: TimelineLane,
+    pageBackground: Color,
+    shape: Shape,
+    insetFollowing: Boolean = true,
+): Modifier = when {
+    column.depth == 0 -> this
+    insetFollowing -> border(OverlayOutlineWidth, pageBackground, shape).padding(OverlayOutlineWidth)
+    else -> border(OverlayOutlineWidth, pageBackground, shape)
+}
+
+private val OverlayOutlineWidth = 1.5.dp
 
 /** Keep each occurrence alive across visibility changes and reflow it into its new lane. */
 @Composable

@@ -156,12 +156,11 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewLayoutMargin(R.id.widget_native_status, RemoteViews.MARGIN_TOP, iconTop, TypedValue.COMPLEX_UNIT_PX)
         card.setViewPadding(R.id.widget_native_labels, 0, labelPadding, 0, labelPadding)
         // Keep two nested cards distinct even when they share the same calendar color.
-        val outline = when {
-            !target.nested -> 0
-            item.color.isDarkColor() -> R.drawable.widget_day_outline_light
-            else -> R.drawable.widget_day_outline_dark
+        if (target.nested) {
+            card.widgetBackground(R.id.widget_native_content, palette, palette.overlayOutlineRes)
+        } else {
+            card.setInt(R.id.widget_native_content, "setBackgroundResource", 0)
         }
-        card.setInt(R.id.widget_native_content, "setBackgroundResource", outline)
         card.setViewPadding(R.id.widget_native_content, context.dpToPx(5), 0, context.dpToPx(4), 0)
         card.setTextViewTextSize(R.id.widget_day_card_title, TypedValue.COMPLEX_UNIT_SP, titleSp)
         card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 11f)

@@ -25,6 +25,8 @@ internal data class WidgetPalette(
     val badgeBackgroundRes: Int,
     val daySelectedBackgroundRes: Int,
     val monthTodayTextColor: Int,
+    /** Outline of a day card in front of another, in the widget background colour. */
+    val overlayOutlineRes: Int = R.drawable.widget_day_overlay_outline_light,
     val light: WidgetPalette? = null,
     val night: WidgetPalette? = null,
 ) {
@@ -65,6 +67,7 @@ internal data class WidgetPalette(
                     badgeBackgroundRes = R.drawable.widget_badge_background_dark,
                     daySelectedBackgroundRes = R.drawable.widget_month_day_selected_dark,
                     monthTodayTextColor = 0xFF9BCAFF.toInt(),
+                    overlayOutlineRes = R.drawable.widget_day_overlay_outline_dark,
                 )
             } else {
                 val root = when (themeMode) {
@@ -119,6 +122,11 @@ internal data class WidgetPalette(
                     badgeBackgroundRes = badge,
                     daySelectedBackgroundRes = selected,
                     monthTodayTextColor = 0xFF1E5F9F.toInt(),
+                    overlayOutlineRes = when (themeMode) {
+                        AppThemeMode.KgsWarm -> R.drawable.widget_day_overlay_outline_warm
+                        AppThemeMode.KgsFresh -> R.drawable.widget_day_overlay_outline_fresh
+                        else -> R.drawable.widget_day_overlay_outline_light
+                    },
                 )
             }
         }

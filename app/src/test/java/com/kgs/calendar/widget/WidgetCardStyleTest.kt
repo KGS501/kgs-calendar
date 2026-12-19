@@ -148,8 +148,10 @@ class WidgetCardStyleTest {
         val rows = layout(540)
         val targets = WidgetDayGridRow(day, 9, 2, timedItems = rows).timedTouchTargets(320f)
         assertEquals(listOf(parent, child), targets.map { it.item })
-        assertTrue(targets[0].leftDp < targets[1].leftDp)
-        assertEquals(targets[0].leftDp + targets[0].widthDp, targets[1].leftDp + targets[1].widthDp, 0.001f)
+        // The meeting continues below the call: the call keeps the left edge and leaves the
+        // meeting's right edge in view, as in the app.
+        assertEquals(targets[0].leftDp, targets[1].leftDp, 0.001f)
+        assertTrue(targets[1].leftDp + targets[1].widthDp < targets[0].leftDp + targets[0].widthDp)
         // The clipped meeting title starts again at 10:00. Both titles now need columns.
         assertEquals(listOf(2, 2), layout(600).map { it.column.count })
         val close = items.map { if (it.item.isTask) it.copy(startMinute = 570) else it }

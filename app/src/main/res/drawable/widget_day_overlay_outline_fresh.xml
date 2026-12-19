@@ -1,0 +1,5 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="11dp" />
+    <!-- The widget background colour: keeps a card in front of another apart, like the app. -->
+    <stroke android:width="1.5dp" android:color="#ECF8F4" />
+</shape>

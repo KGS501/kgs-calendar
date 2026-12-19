@@ -11,12 +11,20 @@ data class TimelineCard<T>(
     val contentBottom: Float get() = minOf(bottom, top + contentHeight)
 }
 
-data class TimelineLane(val index: Int, val count: Int, val depth: Int = 0) {
-    // Leave an exposed strip for the underlying card, and keep at least 64% for the innermost row.
-    private val inset: Float get() = depth * 0.12f
-    val left: Float get() = inset + (1f - inset) * index / count
-    val right: Float get() = inset + (1f - inset) * (index + 1) / count
-}
+/**
+ * Horizontal placement as fractions of the day column. [left] and [right] default to the plain
+ * lane; an overlay leaves a [TimelinePeek] strip of a card beneath it visible (see [placeTimelineCards]).
+ */
+data class TimelineLane(
+    val index: Int,
+    val count: Int,
+    val depth: Int = 0,
+    val left: Float = index.toFloat() / count,
+    val right: Float = (index + 1f) / count,
+)
+
+/** How much of a covered card stays visible beside an overlay, as a fraction of the column. */
+const val TimelinePeek = 0.08f
 
 /**
  * Split adjacent time ranges first. Within a range, only cards whose *content* intersects
@@ -40,7 +48,8 @@ fun <T> placeTimelineCards(cards: List<TimelineCard<T>>): List<Pair<TimelineCard
                 bottom = maxOf(bottom, sorted[limit++].bottom)
             }
             if (limit == first + 1) {
-                result += sorted[first] to TimelineLane(0, 1, depth)
+                val lane = TimelineLane(0, 1, depth)
+                result += sorted[first] to if (depth == 0) lane else lane.besideCovered(sorted[first], result)
                 first = limit
                 continue
             }
@@ -59,7 +68,8 @@ fun <T> placeTimelineCards(cards: List<TimelineCard<T>>): List<Pair<TimelineCard
                 columns[i - first] = lane
             }
             for (i in first until split) {
-                result += sorted[i] to TimelineLane(columns[i - first], ends.size, depth)
+                val lane = TimelineLane(columns[i - first], ends.size, depth)
+                result += sorted[i] to if (depth == 0) lane else lane.besideCovered(sorted[i], result)
             }
             if (split < limit) place(split, limit, depth + 1)
             first = limit
@@ -68,4 +78,38 @@ fun <T> placeTimelineCards(cards: List<TimelineCard<T>>): List<Pair<TimelineCard
 
     place(0, sorted.size, 0)
     return result
+}
+
+/**
+ * An overlay never hides a card beneath it completely. Where a covered card shows on neither side,
+ * the overlay pulls back a little from the right, so the covered card's right edge stays visible.
+ * Only a covered card that shares the overlay's left edge and also ends behind it gets a left
+ * indent instead, which keeps its bottom edge in view, as in Google Calendar. An overlay keeps
+ * at least half of its lane.
+ */
+private fun <T> TimelineLane.besideCovered(
+    card: TimelineCard<T>,
+    placed: List<Pair<TimelineCard<T>, TimelineLane>>,
+): TimelineLane {
+    val epsilon = 0.001f
+    val minimumWidth = (right - left) * 0.5f
+    var newLeft = left
+    var newRight = right
+    for ((under, lane) in placed) {
+        if (lane.depth >= depth || under.bottom <= card.top || under.top >= card.bottom) continue
+        if (lane.right <= newLeft + epsilon || lane.left >= newRight - epsilon) continue
+        val showsLeft = lane.left < newLeft - epsilon
+        val showsRight = lane.right > newRight + epsilon
+        if (showsLeft || showsRight) continue
+        val sharesLeftEdge = lane.left <= newLeft + epsilon
+        val endsBehind = under.bottom <= card.bottom
+        if (sharesLeftEdge && endsBehind) {
+            val indented = lane.left + TimelinePeek
+            if (newRight - indented >= minimumWidth) newLeft = indented
+        } else {
+            val pulledBack = lane.right - TimelinePeek
+            if (pulledBack - newLeft >= minimumWidth) newRight = pulledBack
+        }
+    }
+    return if (newLeft == left && newRight == right) this else copy(left = newLeft, right = newRight)
 }

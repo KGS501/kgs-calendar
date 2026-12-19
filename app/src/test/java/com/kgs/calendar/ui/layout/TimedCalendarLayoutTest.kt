@@ -93,7 +93,8 @@ class TimedCalendarLayoutTest {
         val reminder = task(start + 40 * 60_000L, null, startHasTime = true, dueHasTime = false)
         fun columns(event: EventEntity, zoom: Float = 60f, fontScale: Float = 1f) =
             layoutTimedItemsForDay(day, zoom, listOf(event), listOf(reminder), fontScale).map { it.column }
-        val nested = listOf(TimelineLane(0, 1), TimelineLane(0, 1, 1))
+        // The short task leaves the meeting's right edge in view.
+        val nested = listOf(TimelineLane(0, 1), TimelineLane(0, 1, 1, right = 1f - TimelinePeek))
         val split = listOf(TimelineLane(0, 2), TimelineLane(1, 2))
         assertEquals(nested, columns(meeting))
         assertEquals(split, columns(meeting, zoom = 32f))

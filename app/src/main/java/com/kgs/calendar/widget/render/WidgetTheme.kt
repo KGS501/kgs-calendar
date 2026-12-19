@@ -32,6 +32,7 @@ private fun WidgetPalette.resolve(value: Int, target: WidgetPalette) = when (val
     accent -> target.accent
     onAccent -> target.onAccent
     monthTodayTextColor -> target.monthTodayTextColor
+    overlayOutlineRes -> target.overlayOutlineRes
     rootBackgroundRes -> target.rootBackgroundRes
     itemBackgroundRes -> target.itemBackgroundRes
     compactItemBackgroundRes -> target.compactItemBackgroundRes

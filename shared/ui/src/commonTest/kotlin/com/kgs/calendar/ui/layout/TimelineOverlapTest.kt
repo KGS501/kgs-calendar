@@ -29,10 +29,21 @@ class TimelineOverlapTest {
             card("crossing", 130, 170), card("next", 170, 190),
         ))
         assertEquals(TimelineLane(0, 1), placed["meeting"])
-        for (key in listOf("one", "two", "crossing")) {
-            assertEquals(TimelineLane(0, 1, 1), placed[key])
+        // The meeting continues below both tasks: they leave its right edge in view.
+        for (key in listOf("one", "two")) {
+            assertEquals(TimelineLane(0, 1, 1, right = 1f - TimelinePeek), placed[key])
         }
+        // The meeting ends behind this one: an indent keeps its bottom edge in view.
+        assertEquals(TimelineLane(0, 1, 1, left = TimelinePeek), placed["crossing"])
         assertEquals(TimelineLane(0, 1), placed["next"])
+    }
+
+    @Test
+    fun anOverlayAboveARightLaneKeepsItsLeftEdgeAndPullsBackFromTheRight() {
+        val placed = layoutById(listOf(card("lesson", 0, 60), card("birthday", 20, 200), card("band", 150, 250)))
+        assertEquals(TimelineLane(1, 2), placed["birthday"])
+        // An indent would not reveal the birthday in the right lane. Its right edge stays in view.
+        assertEquals(TimelineLane(0, 1, 1, right = 1f - TimelinePeek), placed["band"])
     }
 
     @Test
