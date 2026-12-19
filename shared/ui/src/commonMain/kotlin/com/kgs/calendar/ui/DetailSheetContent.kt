@@ -97,6 +97,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -894,19 +896,38 @@ fun taskPriorityLayerZ(task: TaskEntity, animationsEnabled: Boolean): Float {
     return if (intensity > 0f) 1_000f + intensity * 100f else 0f
 }
 
+/**
+ * Which tasks the user expanded or collapsed in the task lists. Kept for the running app, so the
+ * task list and the completed tasks reopen as they were left, and completing a task keeps it.
+ */
+@Stable
+class TaskExpansionMemory {
+    internal val overrides = mutableStateMapOf<String, Boolean>()
+}
+
+/** One memory for the whole app unless a list provides its own. */
+val LocalTaskExpansionMemory = staticCompositionLocalOf { TaskExpansionMemory() }
+
+/**
+ * [memory] keeps the user's choices beyond this list's lifetime. Without it they last as long as
+ * the list is shown. Choices are kept per [expandedByDefault], so changing that setting shows its
+ * default again, and changing it back restores them.
+ */
 @Composable
 fun rememberTaskHierarchyPresentation(
     tasks: List<TaskEntity>,
     expandedByDefault: Boolean,
     defaultExpandedResourceHrefs: Set<String> = emptySet(),
     distinguishOccurrences: Boolean = false,
+    memory: TaskExpansionMemory? = null,
 ): TaskHierarchyPresentation {
     fun identity(task: TaskEntity): String =
         if (distinguishOccurrences) task.smoothRemovalKey() else task.resourceHref
 
-    val expansionOverrides = remember(tasks.map(::identity).toSet(), expandedByDefault, defaultExpandedResourceHrefs) {
-        mutableStateMapOf<String, Boolean>()
-    }
+    val localOverrides = remember(defaultExpandedResourceHrefs) { mutableStateMapOf<String, Boolean>() }
+    val expansionOverrides = memory?.overrides ?: localOverrides
+    // The remembered choice follows the task across lists, its completion and its occurrences.
+    fun overrideKey(task: TaskEntity) = "$expandedByDefault:${if (memory != null) task.resourceHref else identity(task)}"
     val entries = remember(tasks, expandedByDefault, defaultExpandedResourceHrefs, expansionOverrides.toMap()) {
         val distinctTasks = tasks.distinctBy(::identity)
         val position = distinctTasks.withIndex().associate { identity(it.value) to it.index }
@@ -929,7 +950,7 @@ fun rememberTaskHierarchyPresentation(
             val taskIdentity = identity(task)
             if (!emitted.add(taskIdentity)) return
             val children = childrenByParent[taskIdentity].orEmpty()
-            val expanded = expansionOverrides[taskIdentity]
+            val expanded = expansionOverrides[overrideKey(task)]
                 ?: if (task.resourceHref in defaultExpandedResourceHrefs) true else expandedByDefault
             out += TaskHierarchyEntry(
                 identityKey = taskIdentity,
@@ -970,10 +991,10 @@ fun rememberTaskHierarchyPresentation(
     return TaskHierarchyPresentation(
         entries = entries,
         toggle = { task ->
-            val taskIdentity = identity(task)
-            val current = expansionOverrides[taskIdentity]
+            val key = overrideKey(task)
+            val current = expansionOverrides[key]
                 ?: if (task.resourceHref in defaultExpandedResourceHrefs) true else expandedByDefault
-            expansionOverrides[taskIdentity] = !current
+            expansionOverrides[key] = !current
         },
     )
 }

@@ -431,8 +431,9 @@ fun TaskInbox(
         val overdueKeys = overdueTasks.mapTo(HashSet()) { it.overdueEntryKey() }
         scheduledTasks.filterNot { it.overdueEntryKey() in overdueKeys }
     }
-    val inboxHierarchy = rememberTaskHierarchyPresentation(inboxSectionTasks, state.subtasksExpandedByDefault)
-    val scheduledHierarchy = rememberTaskHierarchyPresentation(scheduledSectionTasks, state.subtasksExpandedByDefault)
+    val expansionMemory = LocalTaskExpansionMemory.current
+    val inboxHierarchy = rememberTaskHierarchyPresentation(inboxSectionTasks, state.subtasksExpandedByDefault, memory = expansionMemory)
+    val scheduledHierarchy = rememberTaskHierarchyPresentation(scheduledSectionTasks, state.subtasksExpandedByDefault, memory = expansionMemory)
     Box(
         modifier = Modifier
             .fillMaxSize(),
@@ -619,6 +620,7 @@ fun CompletedTasksView(
         tasks = filtered,
         expandedByDefault = subtasksExpandedByDefault,
         distinguishOccurrences = true,
+        memory = LocalTaskExpansionMemory.current,
     )
     Surface(
         modifier = Modifier.fillMaxSize(),
