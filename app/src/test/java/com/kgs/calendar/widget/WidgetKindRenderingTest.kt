@@ -335,8 +335,11 @@ class WidgetKindRenderingTest {
 
         assertEquals(listOf(CalendarOccurrenceId.Task(resourceHref, occurrenceMillis)), statusWrites)
         assertFalse(requireNotNull(harness.task(resourceHref)).isCompleted)
-        val next = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows.single { it.title == "Water plants" }
-        assertEquals(today.plusDays(1), next.date)
+        val after = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
+            .filter { it.title == "Water plants" }
+        // The series moves to its next occurrence; the missed ones stay listed until completed.
+        assertEquals(listOf(-3L, -2L, -1L, 1L).map { today.plusDays(it) }, after.map { it.date }.sorted())
+        val next = after.single { it.date == today.plusDays(1) }
         assertFalse(next.completed)
     }
 

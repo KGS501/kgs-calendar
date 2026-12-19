@@ -39,6 +39,8 @@ internal fun WidgetPreferences.forWidget(
     )
     return when (kind) {
         KgsWidgetKind.Tasks -> common.copy(
+            // The app's task list hides closed subtasks with the same setting.
+            showCompletedTasks = showCompletedTasksInCalendar,
             subtasksExpandedByDefault = subtasksExpandedByDefault,
             tasksWidgetDisplayMode = tasksWidgetDisplayMode,
             tasksWidgetIncludeOverdue = tasksWidgetIncludeOverdue,
