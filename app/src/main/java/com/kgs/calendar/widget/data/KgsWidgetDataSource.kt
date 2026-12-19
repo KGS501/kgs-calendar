@@ -13,18 +13,16 @@ import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.WidgetPreferences
 import com.kgs.calendar.data.settings.TaskColorMode
 import com.kgs.calendar.data.settings.WidgetTaskDisplayMode
+import com.kgs.calendar.domain.event.monthOccurrenceKey
 import com.kgs.calendar.domain.event.hasRecurrence
 import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.event.endDateInclusive
 import com.kgs.calendar.domain.event.isAllDayTopItemOn
-import com.kgs.calendar.domain.event.isCancelled
-import com.kgs.calendar.domain.model.TaskStatus
 import com.kgs.calendar.domain.task.TaskParentLookup
 import com.kgs.calendar.domain.task.displayColor
 import com.kgs.calendar.domain.task.effectiveStatus
 import com.kgs.calendar.domain.task.isOpen
 import com.kgs.calendar.domain.task.occurrenceIdOrNull
-import com.kgs.calendar.domain.task.taskStatus
 import com.kgs.calendar.domain.task.treeParents
 import com.kgs.calendar.domain.time.toDate
 import com.kgs.calendar.domain.time.toTimeText
@@ -40,6 +38,9 @@ import com.kgs.calendar.widget.model.emptyText
 import com.kgs.calendar.widget.model.resolveSubtasksExpandedByDefault
 import com.kgs.calendar.widget.state.WidgetTaskExpansionState
 import com.kgs.calendar.widget.withWidgetLocale
+import com.kgs.calendar.ui.cardLocationText
+import com.kgs.calendar.ui.cleanCalendarDisplayText
+import com.kgs.calendar.ui.model.isOngoingOn
 import com.kgs.calendar.ui.model.isOverdueTask
 import com.kgs.calendar.ui.model.orderedOverdueTasks
 import com.kgs.calendar.ui.model.agendaTasks
@@ -88,10 +89,8 @@ internal class KgsWidgetDataSource(
         val range = queries.range(start, end)
         val events = range.first
             .let(settings.collectionVisibility::visibleEvents)
-            .filterNot { it.isCancelled() }
         val tasks = range.second
             .let(settings.collectionVisibility::visibleTasks)
-            .filterNot { it.taskStatus == TaskStatus.Cancelled }
             .filter { settings.showCompletedTasks || !it.isCompleted }
         val allDayItems = buildList {
             events
@@ -106,7 +105,7 @@ internal class KgsWidgetDataSource(
                             completed = false,
                             isTask = false,
                             stableKey = "event:${event.resourceHref}:${event.startsAtMillis}",
-                            location = event.location,
+                            location = event.widgetLocation(),
                             eventStatus = event.status,
                             eventResourceHref = event.resourceHref,
                             eventOccurrenceMillis = event.startsAtMillis.takeIf { event.hasRecurrence() },
@@ -125,7 +124,7 @@ internal class KgsWidgetDataSource(
                             completed = task.isCompleted,
                             isTask = true,
                             stableKey = "task:${task.resourceHref}:${task.occurrenceIdOrNull()?.recurrenceIdMillis}",
-                            location = task.location,
+                            location = task.location?.cleanCalendarDisplayText()?.takeIf { it.isNotBlank() },
                             taskResourceHref = task.resourceHref,
                             statusGlyph = task.widgetStatusGlyph(),
                             priority = task.priority,
@@ -144,7 +143,7 @@ internal class KgsWidgetDataSource(
                         completed = false,
                         isTask = false,
                         stableKey = "event:${event.resourceHref}:${event.startsAtMillis}",
-                        location = event.location,
+                        location = event.widgetLocation(),
                         eventStatus = event.status,
                         eventResourceHref = event.resourceHref,
                         eventOccurrenceMillis = event.startsAtMillis.takeIf { event.hasRecurrence() },
@@ -161,7 +160,7 @@ internal class KgsWidgetDataSource(
                         completed = task.isCompleted,
                         isTask = true,
                         stableKey = "task:${task.resourceHref}:${task.occurrenceIdOrNull()?.recurrenceIdMillis}",
-                        location = task.location,
+                        location = task.location?.cleanCalendarDisplayText()?.takeIf { it.isNotBlank() },
                         taskResourceHref = task.resourceHref,
                         statusGlyph = task.widgetStatusGlyph(),
                         priority = task.priority,
@@ -269,7 +268,6 @@ internal class KgsWidgetDataSource(
         val range = queries.range(startMillis, endMillis)
         val eventSnapshot = range.first
             .let(settings.collectionVisibility::visibleEvents)
-            .filterNot { it.isCancelled() }
         val dated = settings.collectionVisibility.visibleTasks(range.second)
         val taskSnapshot = (if (launchKind == KgsWidgetKind.Agenda) {
             agendaTasks(
@@ -280,7 +278,6 @@ internal class KgsWidgetDataSource(
                 zoneId,
             )
         } else dated)
-            .filterNot { it.taskStatus == TaskStatus.Cancelled }
             .filter { settings.showCompletedTasks || !it.isCompleted }
         val events = if (launchKind == KgsWidgetKind.Agenda) {
             buildAgendaEventRows(
@@ -335,16 +332,19 @@ internal class KgsWidgetDataSource(
             WidgetTaskDisplayMode.Unplanned -> activeTasks.filter { it.widgetTaskDate(zoneId) == null }
             WidgetTaskDisplayMode.Today -> activeTasks.filter { task ->
                 val date = task.widgetTaskDate(zoneId) ?: return@filter false
-                date == today || task.dueAtMillis?.toDate(zoneId) == today ||
+                // Like the app's today list, a task running over several days is listed on each.
+                date == today || task.dueAtMillis?.toDate(zoneId) == today || task.isOngoingOn(today, zoneId) ||
                     (settings.tasksWidgetIncludeOverdue && task.isOverdueTask(today, zoneId))
             }
         }
-        val visibleActiveTasks = includeDescendantTasks(selectedTasks, allTasks)
+        val visibleActiveTasks = includeDescendantTasks(selectedTasks, allTasks, settings.showCompletedTasks)
         val visibleTasks = includeAncestorTasks(visibleActiveTasks, allTasks)
         // Like the app's overdue list, every missed occurrence of a recurring task is its own row
         // until it is completed; the series itself is listed as its next occurrence.
+        // The app's planned list always has an overdue section with these occurrences.
         val missedOccurrences = if (
-            settings.tasksWidgetDisplayMode == WidgetTaskDisplayMode.Today && settings.tasksWidgetIncludeOverdue
+            settings.tasksWidgetDisplayMode == WidgetTaskDisplayMode.Planned ||
+            (settings.tasksWidgetDisplayMode == WidgetTaskDisplayMode.Today && settings.tasksWidgetIncludeOverdue)
         ) {
             val listedOccurrences = selectedTasks.mapNotNullTo(mutableSetOf()) { it.occurrenceIdOrNull() }
             queries.missedTaskOccurrencesSnapshot(todayStart)
@@ -357,7 +357,12 @@ internal class KgsWidgetDataSource(
         return visibleTasks.toTaskHierarchy(settings, appWidgetId, missedOccurrences)
     }
 
-    private fun includeDescendantTasks(selectedTasks: List<TaskEntity>, allTasks: List<TaskEntity>): List<TaskEntity> {
+    /** Subtasks of [selectedTasks]; closed ones only with [showClosed], muted like the app's. */
+    private fun includeDescendantTasks(
+        selectedTasks: List<TaskEntity>,
+        allTasks: List<TaskEntity>,
+        showClosed: Boolean,
+    ): List<TaskEntity> {
         val selectedByResource = selectedTasks.associateBy { it.resourceHref }
         if (selectedByResource.isEmpty()) return emptyList()
         val included = LinkedHashMap(selectedByResource)
@@ -372,7 +377,7 @@ internal class KgsWidgetDataSource(
                 if (traversed.add(child.resourceHref)) {
                     queue.add(child)
                 }
-                if (child.isOpen()) {
+                if (showClosed || child.isOpen()) {
                     included.putIfAbsent(child.resourceHref, child)
                 }
             }
@@ -499,10 +504,10 @@ internal class KgsWidgetDataSource(
             completed = false,
             allDaySort = if (allDay) 0 else 1,
             launchKind = launchKind,
-            stableKey = "event:$resourceHref",
+            stableKey = "event:${monthOccurrenceKey(uidFallbackForBlankHref = true)}",
             eventResourceHref = resourceHref,
             eventOccurrenceMillis = startsAtMillis.takeIf { hasRecurrence() },
-            location = location?.takeIf { it.isNotBlank() },
+            location = widgetLocation(),
             eventStatus = status,
             endMillis = endsAtMillis,
         )
@@ -518,20 +523,22 @@ internal class KgsWidgetDataSource(
         val taskDates = tasks
             .mapNotNull { it.agendaDisplayMillis(rangeStart, zoneId)?.toDate(zoneId) }
             .toSet()
-        val eventDatesByResource = events.associate { event ->
-            event.resourceHref to event.visibleWidgetAgendaDates(rangeStart, rangeEndExclusive)
+        // Every occurrence of a recurring series shares the resource href, so key by occurrence.
+        val eventDatesByOccurrence = events.associate { event ->
+            event.monthOccurrenceKey(uidFallbackForBlankHref = true) to
+                event.visibleWidgetAgendaDates(rangeStart, rangeEndExclusive)
         }
         return events.flatMap { event ->
-            val dates = eventDatesByResource[event.resourceHref].orEmpty()
+            val key = event.monthOccurrenceKey(uidFallbackForBlankHref = true)
+            val dates = eventDatesByOccurrence[key].orEmpty()
             if (dates.size <= 1) {
                 dates.firstOrNull()?.let { date ->
                     listOf(event.toAgendaSpanRow(labels, date, date))
                 }.orEmpty()
             } else {
                 val interruptionDates = dates.filterTo(mutableSetOf()) { date ->
-                    date in taskDates || events.any { other ->
-                        other.resourceHref != event.resourceHref &&
-                            eventDatesByResource[other.resourceHref].orEmpty().contains(date)
+                    date in taskDates || eventDatesByOccurrence.any { (other, otherDates) ->
+                        other != key && date in otherDates
                     }
                 }
                 event.toAgendaSpanRows(labels, dates, interruptionDates)
@@ -627,7 +634,7 @@ internal class KgsWidgetDataSource(
             stableKey = "event:$resourceHref:$startsAtMillis:${startDate.toEpochDay()}:${endDate.toEpochDay()}",
             eventResourceHref = resourceHref,
             eventOccurrenceMillis = startsAtMillis.takeIf { hasRecurrence() },
-            location = location?.takeIf { it.isNotBlank() },
+            location = widgetLocation(),
             eventStatus = status,
             endMillis = endsAtMillis,
             spanEndDate = endDate.takeIf { spansDays },
@@ -757,10 +764,15 @@ internal class KgsWidgetDataSource(
         }
     }
 
+    // Same as the app's agenda span label, which names the year.
     private fun LocalDate.widgetSpanDateText(labels: Context): String {
         val locale = labels.resources.configuration.locales[0] ?: Locale.getDefault()
-        return format(dayMonthFormatter(locale))
+        return format(dayMonthFormatter(locale, year = true))
     }
+
+    /** The location as the app's cards show it: cleaned, and only the place name once verified. */
+    private fun EventEntity.widgetLocation(): String? =
+        location?.cardLocationText(locationMapVerified)?.takeIf { it.isNotBlank() }
 
     private fun LocalTime.timeText(): String =
         format(DateTimeFormatter.ofPattern("HH:mm"))

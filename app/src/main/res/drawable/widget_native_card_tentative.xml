@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A tentative event: no fill, a dashed outline tinted with the calendar colour (see
+     WidgetEventLook). The stroke is white so the ImageView colour filter recolours it. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#00FFFFFF" />
+    <stroke
+        android:width="1.5dp"
+        android:color="#F2FFFFFF"
+        android:dashWidth="5dp"
+        android:dashGap="3dp" />
+    <corners android:radius="11dp" />
+</shape>

@@ -39,7 +39,11 @@ import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.hasDayPriorityMotion
 import com.kgs.calendar.widget.model.widgetRequestCode
+import com.kgs.calendar.widget.theme.WIDGET_TENTATIVE_OVERLAY_TINT
+import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
+import com.kgs.calendar.widget.theme.blendWith
+import com.kgs.calendar.widget.theme.struckThrough
 import com.kgs.calendar.widget.theme.isDarkColor
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
@@ -128,7 +132,17 @@ private fun WidgetDayGridRow.bindTouchTargets(
         val height = target.heightDp.coerceAtMost(rowHeightDp)
         val top = target.topDp.coerceAtMost(rowHeightDp - height)
         val detail = if (height >= (if (item.isTask) 42f else 40f)) item.location.orEmpty() else ""
-        card.bindNativeCard(layout, item.color, item.title, detail, item.isTask, item.completed, item.statusGlyph, dayGrid = true)
+        val look = if (item.isTask) WidgetEventLook.Normal else WidgetEventLook.of(item.eventStatus)
+        // The app's timeline fades closed tasks to 48 % and strikes cancelled ones through.
+        val cancelledTask = item.isTask && item.statusGlyph == "×"
+        val shade = if (item.completed || cancelledTask) item.color.blendWith(palette.rootBackgroundColor, 0.48f) else item.color
+        // Stable views are reused when the same item is rebound, so reset what a status changes.
+        card.setImageViewResource(R.id.widget_native_bg, R.drawable.widget_native_card)
+        card.setColorStateList(R.id.widget_native_content, "setBackgroundTintList", null)
+        card.bindNativeCard(
+            layout, shade, item.title.struckThrough(cancelledTask), detail, item.isTask, item.completed, item.statusGlyph,
+            dayGrid = true, look = look, palette = palette,
+        )
         val dip = TypedValue.COMPLEX_UNIT_DIP
         card.setViewLayoutWidth(R.id.widget_native_row, target.widthDp, dip)
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_LEFT, target.leftDp, dip)
@@ -156,7 +170,20 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setViewLayoutMargin(R.id.widget_native_status, RemoteViews.MARGIN_TOP, iconTop, TypedValue.COMPLEX_UNIT_PX)
         card.setViewPadding(R.id.widget_native_labels, 0, labelPadding, 0, labelPadding)
         // Keep two nested cards distinct even when they share the same calendar color.
-        if (target.nested) {
+        if (target.nested && look == WidgetEventLook.Tentative) {
+            // Like the app's timeline: a tentative card in front of another is an opaque soft tint
+            // of its colour with the dashed border, so the card behind does not show through.
+            card.setImageViewResource(R.id.widget_native_bg, R.drawable.widget_native_card)
+            card.setInt(R.id.widget_native_bg, "setImageAlpha", 255)
+            card.widgetDerivedColor(R.id.widget_native_bg, "setColorFilter", palette) {
+                item.color.blendWith(it.rootBackgroundColor, 1f - WIDGET_TENTATIVE_OVERLAY_TINT)
+            }
+            card.setInt(R.id.widget_native_content, "setBackgroundResource", R.drawable.widget_native_card_tentative)
+            card.setColorStateList(
+                R.id.widget_native_content, "setBackgroundTintList",
+                android.content.res.ColorStateList.valueOf(item.color or 0xFF000000.toInt()),
+            )
+        } else if (target.nested) {
             card.widgetBackground(R.id.widget_native_content, palette, palette.overlayOutlineRes)
         } else {
             card.setInt(R.id.widget_native_content, "setBackgroundResource", 0)
@@ -165,7 +192,15 @@ private fun WidgetDayGridRow.bindTouchTargets(
         card.setTextViewTextSize(R.id.widget_day_card_title, TypedValue.COMPLEX_UNIT_SP, titleSp)
         card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 11f)
         card.setInt(R.id.widget_native_content, "setGravity", android.view.Gravity.TOP)
-        card.setContentDescription(R.id.widget_native_labels, listOfNotNull(item.title, item.meta, item.location).joinToString(", "))
+        val statusLabel = when (look) {
+            WidgetEventLook.Tentative -> context.getString(R.string.tentative)
+            WidgetEventLook.Cancelled -> context.getString(R.string.cancelled)
+            WidgetEventLook.Normal -> null
+        }
+        card.setContentDescription(
+            R.id.widget_native_labels,
+            listOfNotNull(item.title, item.meta, item.location, statusLabel).joinToString(", "),
+        )
         val inList = useFillInIntents || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
         if (inList) {
             card.setOnClickFillInIntent(R.id.widget_native_row, item.openFillInIntent(day))

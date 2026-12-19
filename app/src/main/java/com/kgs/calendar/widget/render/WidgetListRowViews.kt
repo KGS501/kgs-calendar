@@ -29,9 +29,15 @@ import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.widget.model.WidgetListRow
 import com.kgs.calendar.widget.model.WidgetListRowType
 import com.kgs.calendar.widget.model.usesAgendaCollectionStyle
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_GREY
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_TEXT_ALPHA
+import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
 import com.kgs.calendar.widget.theme.blendWith
+import com.kgs.calendar.widget.theme.greyedOut
 import com.kgs.calendar.widget.theme.isDarkColor
+import com.kgs.calendar.widget.theme.struckThrough
 import com.kgs.calendar.widget.theme.withAlpha
 import com.kgs.calendar.time.DateTimeFormatter
 import com.kgs.calendar.ui.time.dayMonthFormatter
@@ -70,7 +76,10 @@ internal fun WidgetListRow.toRemoteViews(
     val locale = context.resources.configuration.locales[0]
     val agenda = sourceKind.usesAgendaCollectionStyle()
     val statusId = R.id.widget_task_status
-    val animated = priorityMotionEnabled && !completed && android.animation.ValueAnimator.areAnimatorsEnabled()
+    // Like the app, a cancelled task is inactive: faded, struck through and without priority pulse.
+    val cancelledTask = taskResourceHref != null && statusGlyph == "×"
+    val inactive = completed || cancelledTask
+    val animated = priorityMotionEnabled && !inactive && android.animation.ValueAnimator.areAnimatorsEnabled()
     val layout = nativeCardLayout(priority, animated, stableId)
     val views = RemoteViews(packageName, layout)
     // At the minimum launcher width the date and status can otherwise consume the entire row.
@@ -95,7 +104,7 @@ internal fun WidgetListRow.toRemoteViews(
         val format = DateTimeFormatter.ofPattern(if (spanEndDate == null) "EEE\nd" else "MMM\nd", locale)
         val dates = listOfNotNull(date, spanEndDate).joinToString("\n–\n") { it.format(format) }
         views.setTextViewText(R.id.widget_native_date, if (showAgendaDate) dates else "")
-        views.widgetTextColor(R.id.widget_native_date, palette, if (completed) palette.muted else palette.text)
+        views.widgetTextColor(R.id.widget_native_date, palette, if (inactive) palette.muted else palette.text)
     }
     val detail = listOfNotNull(
         meta.takeIf { it.isNotBlank() }, location?.takeIf { it.isNotBlank() },
@@ -109,9 +118,13 @@ internal fun WidgetListRow.toRemoteViews(
         context.dpToPx(inset + depth.coerceIn(0, 5) * (if (narrow) 4 else 18)),
         above, context.dpToPx(inset), below,
     )
-    val shade = if (completed) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
-    val cardTitle = if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title
-    views.bindNativeCard(layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph)
+    val shade = if (inactive) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
+    val cardTitle = (if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title)
+        .struckThrough(cancelledTask)
+    views.bindNativeCard(
+        layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph,
+        look = WidgetEventLook.of(eventStatus), palette = palette,
+    )
     views.setContentDescription(R.id.widget_native_labels, accessibilityLabel(context, locale))
     views.setOnClickFillInIntent(R.id.widget_native_card, openFillInIntent())
     if (taskResourceHref != null) {
@@ -142,30 +155,54 @@ internal fun nativeCardLayout(priority: Int?, animated: Boolean, identity: Long 
 }
 
 internal fun RemoteViews.bindNativeCard(
-    layout: Int, shade: Int, title: String, detail: String, task: Boolean, completed: Boolean, glyph: String,
+    layout: Int, shade: Int, title: CharSequence, detail: String, task: Boolean, completed: Boolean, glyph: String,
     dayGrid: Boolean = false,
+    look: WidgetEventLook = WidgetEventLook.Normal,
+    palette: WidgetPalette? = null,
 ) {
-    val ink = if (shade.isDarkColor()) android.graphics.Color.WHITE else 0xFF1C1A18.toInt()
-    setInt(R.id.widget_native_bg, "setColorFilter", shade)
+    // Tasks have no event STATUS. Without a palette there is no surface colour to read against.
+    val effectiveLook = if (task || palette == null) WidgetEventLook.Normal else look
+    val fill = if (effectiveLook == WidgetEventLook.Cancelled) shade.greyedOut(WIDGET_CANCELLED_GREY) else shade
+    // A tentative card has no fill; the caller has already set the plain card for other rows.
+    if (effectiveLook == WidgetEventLook.Tentative) {
+        setImageViewResource(R.id.widget_native_bg, R.drawable.widget_native_card_tentative)
+    }
+    setInt(R.id.widget_native_bg, "setColorFilter", fill)
+    // Recycled list rows keep the last alpha, so set it on every bind.
+    setInt(R.id.widget_native_bg, "setImageAlpha",
+        if (effectiveLook == WidgetEventLook.Cancelled) WIDGET_CANCELLED_IMAGE_ALPHA else 255)
     if (WidgetPriorityMotion.forLayout(layout) != null) {
-        setInt(R.id.widget_native_glow, "setColorFilter", shade)
+        setInt(R.id.widget_native_glow, "setColorFilter", fill)
     }
     val titleId = if (dayGrid) R.id.widget_day_card_title else R.id.widget_native_title
     if (dayGrid) {
         setViewVisibility(R.id.widget_native_title, View.GONE)
         setViewVisibility(R.id.widget_day_card_title, View.VISIBLE)
     }
-    setTextViewText(titleId, title)
-    setTextColor(titleId, ink)
+    setTextViewText(titleId, title.struckThrough(effectiveLook == WidgetEventLook.Cancelled))
     setTextViewText(R.id.widget_native_meta, detail)
-    setTextColor(R.id.widget_native_meta, ink.withAlpha(if (dayGrid) 0.82f else 0.74f))
     setViewVisibility(R.id.widget_native_meta, if (detail.isBlank()) View.GONE else View.VISIBLE)
-    setTextColor(R.id.widget_native_children, ink)
+    val metaAlpha = if (dayGrid) 0.82f else 0.74f
+    // Tentative and cancelled cards are (partly) see-through, so their text follows the widget
+    // surface like the app's, instead of the calendar colour.
+    val ink = if (palette != null && effectiveLook != WidgetEventLook.Normal) {
+        val textAlpha = if (effectiveLook == WidgetEventLook.Cancelled) WIDGET_CANCELLED_TEXT_ALPHA else 1f
+        widgetDerivedColor(titleId, "setTextColor", palette) { it.text.withAlpha(textAlpha) }
+        widgetDerivedColor(R.id.widget_native_meta, "setTextColor", palette) { it.text.withAlpha(textAlpha * metaAlpha) }
+        widgetDerivedColor(R.id.widget_native_children, "setTextColor", palette) { it.text.withAlpha(textAlpha) }
+        palette.text.withAlpha(textAlpha)
+    } else {
+        val onCard = if (shade.isDarkColor()) android.graphics.Color.WHITE else 0xFF1C1A18.toInt()
+        setTextColor(titleId, onCard)
+        setTextColor(R.id.widget_native_meta, onCard.withAlpha(metaAlpha))
+        setTextColor(R.id.widget_native_children, onCard)
+        onCard
+    }
     val statusId = if (dayGrid) R.id.widget_native_status else R.id.widget_task_status
     setViewVisibility(if (dayGrid) R.id.widget_task_status else R.id.widget_native_status, View.GONE)
     setViewVisibility(statusId, if (task) View.VISIBLE else View.GONE)
     if (task) {
-        setContentDescription(statusId, title)
+        setContentDescription(statusId, title.toString())
         if (Build.VERSION.SDK_INT >= 31) {
             val button = if (dayGrid) when (glyph) {
                 "◐" -> R.drawable.widget_native_checkbox_progress

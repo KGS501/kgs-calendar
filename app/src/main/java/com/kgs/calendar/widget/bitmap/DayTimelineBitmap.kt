@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Shader
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -20,8 +21,14 @@ import com.kgs.calendar.widget.model.WidgetDayTimedLayout
 import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
 import com.kgs.calendar.widget.model.WidgetDayTimeline
 import com.kgs.calendar.widget.model.WidgetSize
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_GREY
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_TEXT_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_TENTATIVE_OVERLAY_TINT
+import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
 import com.kgs.calendar.widget.theme.blendWith
+import com.kgs.calendar.widget.theme.greyedOut
 import com.kgs.calendar.widget.theme.isDarkColor
 import com.kgs.calendar.widget.theme.withAlpha
 import kotlinx.datetime.LocalDate
@@ -232,21 +239,49 @@ private fun drawDayChip(
     titleSize: Float,
     showMeta: Boolean,
 ) {
-    val color = if (item.completed) item.color.blendWith(palette.rootBackgroundColor, 0.45f) else item.color
+    val look = if (item.isTask) WidgetEventLook.Normal else WidgetEventLook.of(item.eventStatus)
+    val color = when {
+        item.completed || (item.isTask && item.statusGlyph == "×") -> item.color.blendWith(palette.rootBackgroundColor, 0.45f)
+        // The bitmap cannot tell whether a card overlaps another, so a tentative card always gets
+        // the app's opaque overlay tint behind its dashed border.
+        look == WidgetEventLook.Tentative ->
+            item.color.blendWith(palette.rootBackgroundColor, 1f - WIDGET_TENTATIVE_OVERLAY_TINT)
+        look == WidgetEventLook.Cancelled ->
+            item.color.greyedOut(WIDGET_CANCELLED_GREY).withAlpha(WIDGET_CANCELLED_IMAGE_ALPHA / 255f)
+        else -> item.color
+    }
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         style = Paint.Style.FILL
     }
     val radius = min(9f, rect.height() / 2f).coerceAtLeast(4f)
     canvas.drawRoundRect(rect, radius, radius, fillPaint)
-    val contentColor = if (color.isDarkColor()) 0xFFFFFFFF.toInt() else 0xFF1C1A18.toInt()
+    if (look == WidgetEventLook.Tentative) {
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = item.color.withAlpha(0.95f)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 2.5f), 0f)
+        }
+        val inset = border.strokeWidth / 2f
+        val outline = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+        canvas.drawRoundRect(outline, radius - inset, radius - inset, border)
+    }
+    val contentColor = when {
+        look == WidgetEventLook.Tentative -> palette.text
+        look == WidgetEventLook.Cancelled -> palette.text.withAlpha(WIDGET_CANCELLED_TEXT_ALPHA)
+        color.isDarkColor() -> 0xFFFFFFFF.toInt()
+        else -> 0xFF1C1A18.toInt()
+    }
+    val contentAlpha = ((contentColor ushr 24) and 0xFF) / 255f
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = contentColor.withAlpha(if (item.completed) 0.68f else 1f)
+        this.color = contentColor.withAlpha(contentAlpha * if (item.completed) 0.68f else 1f)
         textSize = titleSize
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        isStrikeThruText = look == WidgetEventLook.Cancelled || (item.isTask && item.statusGlyph == "×")
     }
     val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = contentColor.withAlpha(if (item.completed) 0.55f else 0.84f)
+        this.color = contentColor.withAlpha(contentAlpha * if (item.completed) 0.55f else 0.84f)
         textSize = (titleSize - 1.5f).coerceAtLeast(6.5f)
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
     }

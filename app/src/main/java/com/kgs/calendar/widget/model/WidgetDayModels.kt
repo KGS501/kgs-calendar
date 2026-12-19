@@ -62,7 +62,7 @@ internal data class PreparedDayWidgetRender(
 )
 
 internal fun WidgetDayItem.hasDayPriorityMotion(): Boolean =
-    isTask && !completed && taskPriorityIntensity(priority) > 0f
+    isTask && !completed && statusGlyph != "×" && taskPriorityIntensity(priority) > 0f
 
 internal fun widgetStableId(value: String): Long =
     value.fold(1125899906842597L) { acc, char -> acc * 31 + char.code }

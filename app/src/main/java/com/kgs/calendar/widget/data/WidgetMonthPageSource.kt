@@ -6,7 +6,6 @@ import android.content.Context
 import com.kgs.calendar.R
 import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.event.endDateInclusive
-import com.kgs.calendar.domain.event.isCancelled
 import com.kgs.calendar.domain.event.monthOccurrenceKey
 import com.kgs.calendar.domain.model.isMonthSurfaceTaskVisible
 import com.kgs.calendar.domain.task.displayColor
@@ -59,7 +58,7 @@ internal class WidgetMonthPageSource(
         val (events, tasks) = queries.range(startMillis, endMillis)
         events
             .let(settings.collectionVisibility::visibleEvents)
-            .filterNot { it.isCancelled() }
+            // The app's month grid shows cancelled events greyed and struck through.
             .forEach { event ->
                 val itemStart = event.startsAtMillis.toDate(zoneId)
                 val itemEnd = event.endDateInclusive(zoneId).coerceAtLeast(itemStart)
@@ -72,6 +71,7 @@ internal class WidgetMonthPageSource(
                     start = itemStart,
                     end = itemEnd,
                     completed = false,
+                    eventStatus = event.status,
                 )
             }
         tasks

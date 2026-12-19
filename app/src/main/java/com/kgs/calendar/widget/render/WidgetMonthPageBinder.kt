@@ -24,7 +24,16 @@ import com.kgs.calendar.widget.model.WidgetMonthWeekSegment
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.model.monthBottomFadeSegments
 import com.kgs.calendar.widget.model.monthWeekSegments
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_GREY
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_TEXT_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_COMPLETED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
+import com.kgs.calendar.widget.theme.greyedOut
+import com.kgs.calendar.widget.theme.monthChipDashedRes
+import com.kgs.calendar.widget.theme.struckThrough
+import com.kgs.calendar.widget.theme.withAlpha
 import com.kgs.calendar.widget.theme.cellBottomFadeRes
 import com.kgs.calendar.widget.theme.monthBottomFadeSpanLayout
 import com.kgs.calendar.widget.theme.monthChipMaskRes
@@ -131,13 +140,36 @@ internal class WidgetMonthPageBinder(
                 val span = segment.columnSpan.coerceIn(1, 7)
                 val chip = RemoteViews(packageName, monthSpanChipLayout(span))
                 val style = segment.item.color.monthChipStyle()
+                // Match MonthPillChip: tentative is a dashed outline, cancelled and completed are
+                // faint and grey, and cancelled text is struck through.
+                val look = WidgetEventLook.of(segment.item.eventStatus)
+                val faded = look == WidgetEventLook.Cancelled || segment.item.completed
                 chip.setImageViewResource(
                     R.id.widget_month_span_chip_background,
-                    segment.item.monthChipMaskRes(),
+                    if (look == WidgetEventLook.Tentative) segment.item.monthChipDashedRes() else segment.item.monthChipMaskRes(),
                 )
-                chip.setInt(R.id.widget_month_span_chip_background, "setColorFilter", style.fillColor)
-                chip.setTextViewText(R.id.widget_month_span_chip_text, segment.title)
-                chip.setTextColor(R.id.widget_month_span_chip_text, style.textColor)
+                chip.setInt(
+                    R.id.widget_month_span_chip_background, "setColorFilter",
+                    if (faded) style.fillColor.greyedOut(WIDGET_CANCELLED_GREY) else style.fillColor,
+                )
+                if (faded) {
+                    chip.setInt(
+                        R.id.widget_month_span_chip_background, "setImageAlpha",
+                        if (look == WidgetEventLook.Cancelled) WIDGET_CANCELLED_IMAGE_ALPHA else WIDGET_COMPLETED_IMAGE_ALPHA,
+                    )
+                }
+                chip.setTextViewText(
+                    R.id.widget_month_span_chip_text,
+                    segment.title.struckThrough(look == WidgetEventLook.Cancelled),
+                )
+                when {
+                    look == WidgetEventLook.Cancelled -> chip.widgetDerivedColor(
+                        R.id.widget_month_span_chip_text, "setTextColor", palette,
+                    ) { it.text.withAlpha(WIDGET_CANCELLED_TEXT_ALPHA) }
+                    look == WidgetEventLook.Tentative || faded ->
+                        chip.widgetTextColor(R.id.widget_month_span_chip_text, palette, palette.text)
+                    else -> chip.setTextColor(R.id.widget_month_span_chip_text, style.textColor)
+                }
                 chip.setTextViewTextSize(
                     R.id.widget_month_span_chip_text,
                     TypedValue.COMPLEX_UNIT_SP,
@@ -344,14 +376,14 @@ internal class WidgetMonthPageBinder(
             val id = dotIds[index]
             val item = sortedItems[index]
             setViewVisibility(id, View.VISIBLE)
-            setImageViewBitmap(id, monthDotBitmap(context, item.color))
+            setImageViewBitmap(id, monthDotBitmap(context, item.color, WidgetEventLook.of(item.eventStatus), item.completed))
         }
         for (index in 0 until secondRowVisibleCount) {
             val id = dotIds[WIDGET_MONTH_DOTS_PER_ROW + index]
             val itemIndex = rowBreak + index
             val item = sortedItems[itemIndex]
             setViewVisibility(id, View.VISIBLE)
-            setImageViewBitmap(id, monthDotBitmap(context, item.color))
+            setImageViewBitmap(id, monthDotBitmap(context, item.color, WidgetEventLook.of(item.eventStatus), item.completed))
         }
         val hidden = (cell.totalItemCount - visibleCount).coerceAtLeast(0)
         if (rowBreak > 0) {

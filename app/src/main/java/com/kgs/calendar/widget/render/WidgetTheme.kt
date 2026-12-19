@@ -14,6 +14,17 @@ internal fun RemoteViews.widgetTextColor(id: Int, palette: WidgetPalette, value:
 internal fun RemoteViews.widgetBackground(id: Int, palette: WidgetPalette, value: Int) =
     themedInt(id, "setBackgroundResource", palette, value)
 
+/** A colour derived from the palette, e.g. dimmed text, resolved for both night modes. */
+internal fun RemoteViews.widgetDerivedColor(id: Int, method: String, palette: WidgetPalette, pick: (WidgetPalette) -> Int) {
+    val light = palette.light
+    val night = palette.night
+    if (Build.VERSION.SDK_INT >= 31 && light != null && night != null) {
+        setColorInt(id, method, pick(light), pick(night))
+    } else {
+        setInt(id, method, pick(palette))
+    }
+}
+
 private fun RemoteViews.themedInt(id: Int, method: String, palette: WidgetPalette, value: Int) {
     val light = palette.light
     val night = palette.night
