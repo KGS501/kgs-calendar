@@ -1326,7 +1326,7 @@ fun SettingsPage(
                     val controls = LocalViewControls.current
                     SettingsRow(
                         title = stringResource(Res.string.focus_mode),
-                        subtitle = stringResource(Res.string.focus_choose),
+                        subtitle = explanation(Res.string.focus_choose),
                         onClick = { controls?.configure(false) },
                     )
                     if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current != com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {

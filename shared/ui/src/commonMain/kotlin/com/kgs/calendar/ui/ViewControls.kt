@@ -77,13 +77,15 @@ internal fun FocusPicker(state: CalendarUiState, controls: ViewControls, options
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(Res.string.focus_mode), maxLines = 1)
-                Text(
-                    stringResource(Res.string.focus_choose_help),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Normal,
-                )
+                explanation(Res.string.focus_choose_help)?.let { help ->
+                    Text(
+                        help,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Normal,
+                    )
+                }
             }
         },
         text = {
