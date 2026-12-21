@@ -1,0 +1,110 @@
+name: Windows internal flight cancel
+
+# Deletes the pending submission of the "Internal testing" package flight, at the owner's request,
+# so a newer package can be submitted. Only the submission that the flight itself lists as pending
+# can be deleted, and the ID has to be typed twice. Partner Center may refuse (HTTP 409) once a
+# submission is too far along; nothing else is changed then.
+on:
+  workflow_dispatch:
+    inputs:
+      submission_id:
+        description: Numeric ID of the pending flight submission to delete
+        type: string
+        required: true
+      confirm:
+        description: The same submission ID again
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  cancel:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: store-flight
+    timeout-minutes: 5
+    steps:
+      # No checkout, external actions or publishing CLI.
+      - name: Delete the pending flight submission
+        shell: python
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SUBMISSION: ${{ inputs.submission_id }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          import json, os, re, sys
+          from http.client import HTTPSConnection
+          from urllib.parse import urlencode
+
+          APP = "9P0NZM3HSQ92"
+          FLIGHT = "8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b"
+
+          def call(method, host, path, *, auth=None, form=None):
+              conn = HTTPSConnection(host, timeout=40)
+              headers = {"Accept": "application/json"}
+              if auth:
+                  headers["Authorization"] = "Bearer " + auth
+              if form:
+                  headers["Content-Type"] = "application/x-www-form-urlencoded"
+              try:
+                  conn.request(method, path, urlencode(form) if form else None, headers)
+                  response = conn.getresponse()
+                  body = response.read()
+                  try:
+                      data = json.loads(body) if body else {}
+                  except ValueError:
+                      data = {}
+                  return response.status, data
+              finally:
+                  conn.close()
+
+          def field(value):
+              # Never print raw API responses, URLs or arbitrary messages.
+              return str(value) if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(value)) else "unknown"
+
+          sid = os.environ["SUBMISSION"].strip()
+          if not re.fullmatch(r"[0-9]{1,20}", sid) or sid != os.environ["CONFIRM"].strip():
+              sys.exit("The submission ID is not numeric or the two entries differ")
+          tenant = os.environ["TENANT"]
+          if not re.fullmatch(r"[A-Za-z0-9.-]+", tenant):
+              sys.exit("Invalid tenant")
+          status, token = call("POST", "login.microsoftonline.com", f"/{tenant}/oauth2/token", form={
+              "grant_type": "client_credentials",
+              "client_id": os.environ["CLIENT"],
+              "client_secret": os.environ["SECRET"],
+              "resource": "https://manage.devcenter.microsoft.com",
+          })
+          if status != 200:
+              sys.exit(f"Sign-in returned HTTP {status}")
+          token = token["access_token"]
+          base = f"/v1.0/my/applications/{APP}/flights/{FLIGHT}"
+
+          status, flight = call("GET", "manage.devcenter.microsoft.com", base, auth=token)
+          if status != 200 or flight.get("flightId") != FLIGHT:
+              sys.exit(f"Reading the flight returned HTTP {status}")
+          pending = (flight.get("pendingFlightSubmission") or {}).get("id")
+          if str(pending) != sid:
+              sys.exit(f"{sid} is not the flight's pending submission (pending: {field(pending) if pending else 'none'})")
+          status, before = call("GET", "manage.devcenter.microsoft.com", f"{base}/submissions/{sid}/status", auth=token)
+          state = field(before.get("status", "")) if status == 200 else f"HTTP {status}"
+
+          status, result = call("DELETE", "manage.devcenter.microsoft.com", f"{base}/submissions/{sid}", auth=token)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              def report(line):
+                  print(line)
+                  print(line, file=summary, flush=True)
+              report("### KGS Calendar · Internal testing · cancel")
+              report(f"Submission {sid} was in state {state}.")
+              if status in (200, 204):
+                  report("Partner Center deleted the submission.")
+              else:
+                  code = field(result.get("code", "")) if isinstance(result, dict) else "unknown"
+                  report(f"Partner Center refused the deletion: HTTP {status}, code {code}.")
+          _, after = call("GET", "manage.devcenter.microsoft.com", base, auth=token)
+          left = (after.get("pendingFlightSubmission") or {}).get("id")
+          print(f"Pending submission now: {field(left) if left else 'none'}")
+          if status not in (200, 204):
+              sys.exit(1)

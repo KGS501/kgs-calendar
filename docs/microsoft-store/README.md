@@ -127,6 +127,12 @@ listed there.
 3. Certification takes a few hours, at most three business days; the flight is then published to
    the group by itself. Partner Center shows the state under KGS Calendar > **Internal testing**.
    (A flight already in certification can't take a new package: wait for it, or cancel it there.)
+   A submission stuck before publishing can be deleted, at the owner's request, with the
+   **Windows internal flight cancel** workflow; Partner Center may refuse once it is too far along:
+
+   ```sh
+   gh workflow run windows-flight-cancel.yml --ref main -f submission_id=<id> -f confirm=<id>
+   ```
 4. On the laptop, signed in to the Store with the group's account, open KGS Calendar in the Store and
    check for updates: it installs the flight's version. Check **About** shows the beta's version.
 
