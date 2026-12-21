@@ -104,7 +104,7 @@ real Store install and its updates. Everyone else keeps the production package.
 | | Name in Partner Center |
 | --- | --- |
 | Flight group (a known user group, under Customer groups) | **KGS internal testers** |
-| Package flight (on the app's overview, under package flights) | **Internal testing** |
+| Package flight (on the app's overview, under package flights) | **Internal testing 2** (replaced **Internal testing** in December 2026, whose stuck 2.1.3.0 submission couldn't be deleted) |
 
 The group holds the Microsoft account the owner's laptop uses in the Store app. To add a tester, edit
 the group under Apps and games > Customer groups; each tester must sign in to the Store with the account
@@ -122,10 +122,10 @@ listed there.
    gh workflow run windows-store.yml --ref main -f source_ref=V.2.0.2-1 -f publish=flight
    ```
 
-   It builds and certifies the package as always, then uploads it to the **Internal testing** flight
+   It builds and certifies the package as always, then uploads it to the **Internal testing 2** flight
    and submits it to certification. Nobody has to upload anything by hand.
 3. Certification takes a few hours, at most three business days; the flight is then published to
-   the group by itself. Partner Center shows the state under KGS Calendar > **Internal testing**.
+   the group by itself. Partner Center shows the state under KGS Calendar > **Internal testing 2**.
    (A flight already in certification can't take a new package: wait for it, or cancel it there.)
    A submission stuck before publishing can be deleted, at the owner's request, with the
    **Windows internal flight cancel** workflow; Partner Center may refuse once it is too far along:
@@ -144,7 +144,7 @@ The owner decides when a beta is ready; nobody promotes it without them.
    The publish step waits in the `store-production` environment until the owner approves it on the
    run's page in GitHub; then it uploads the package as a production update and submits it. Change
    "What's new" in Partner Center first if it should say something new. Or, in Partner Center, open
-   **Internal testing** and make its package available to everyone (Partner Center calls this
+   **Internal testing 2** and make its package available to everyone (Partner Center calls this
    creating a submission from the flight).
 2. Or ship a final build of its own in a normal update submission (see above). Mind the numbers: a
    final V.2.0.2 maps to 2.0.200, *below* its betas (V.2.0.2-1 is 2.0.201), so it can't replace a

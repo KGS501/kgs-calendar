@@ -69,11 +69,11 @@ jobs:
           })["access_token"]
 
           def get(path=""):
-              base = "/v1.0/my/applications/9P0NZM3HSQ92/flights/8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b"
+              base = "/v1.0/my/applications/9P0NZM3HSQ92/flights/226c232d-8232-47e9-8fe1-61796970f476"
               return request("manage.devcenter.microsoft.com", base + path, auth=token)
 
           flight = get()
-          if flight.get("flightId") != "8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b":
+          if flight.get("flightId") != "226c232d-8232-47e9-8fe1-61796970f476":
               sys.exit("Unexpected flight")
           records = {}
           for label, key in [("Published", "lastPublishedFlightSubmission"), ("Pending", "pendingFlightSubmission")]:
@@ -90,7 +90,7 @@ jobs:
                   print(line)
                   print(line, file=summary, flush=True)
 
-              report("### KGS Calendar · Internal testing")
+              report("### KGS Calendar · Internal testing 2")
               report("| Record | Submission | MSIX versions | Status | Errors | Warnings |")
               report("|---|---|---|---|---|---|")
               for sid, labels in records.items():

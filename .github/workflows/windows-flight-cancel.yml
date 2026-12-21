@@ -1,6 +1,6 @@
 name: Windows internal flight cancel
 
-# Deletes the pending submission of the "Internal testing" package flight, at the owner's request,
+# Deletes the pending submission of the "Internal testing 2" package flight, at the owner's request,
 # so a newer package can be submitted. Only the submission that the flight itself lists as pending
 # can be deleted, and the ID has to be typed twice. Partner Center may refuse (HTTP 409) once a
 # submission is too far along; nothing else is changed then.
@@ -40,7 +40,7 @@ jobs:
           from urllib.parse import urlencode
 
           APP = "9P0NZM3HSQ92"
-          FLIGHT = "8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b"
+          FLIGHT = "226c232d-8232-47e9-8fe1-61796970f476"
 
           def call(method, host, path, *, auth=None, form=None):
               conn = HTTPSConnection(host, timeout=40)
@@ -96,7 +96,7 @@ jobs:
               def report(line):
                   print(line)
                   print(line, file=summary, flush=True)
-              report("### KGS Calendar · Internal testing · cancel")
+              report("### KGS Calendar · Internal testing 2 · cancel")
               report(f"Submission {sid} was in state {state}.")
               if status in (200, 204):
                   report("Partner Center deleted the submission.")
