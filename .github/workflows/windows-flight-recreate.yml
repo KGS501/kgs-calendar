@@ -1,0 +1,134 @@
+name: Windows internal flight recreate
+
+# At the owner's request: deletes a package flight whose pending submission can't be deleted any
+# more (Partner Center answers 409 InvalidState), then creates a flight with the same name, tester
+# groups and rank, so a newer package can be submitted. Prints the new flight ID, which the Store
+# workflows then need. The flight ID has to be typed twice. If Partner Center refuses the deletion,
+# nothing is changed.
+on:
+  workflow_dispatch:
+    inputs:
+      flight_id:
+        description: ID of the package flight to delete and recreate
+        type: string
+        required: true
+      confirm:
+        description: The same flight ID again
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  recreate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: store-flight
+    timeout-minutes: 5
+    steps:
+      # No checkout, external actions or publishing CLI.
+      - name: Delete and recreate the package flight
+        shell: python
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          FLIGHT: ${{ inputs.flight_id }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          import json, os, re, sys
+          from http.client import HTTPSConnection
+          from urllib.parse import urlencode
+
+          APP = "9P0NZM3HSQ92"
+          HOST = "manage.devcenter.microsoft.com"
+
+          def call(method, host, path, *, auth=None, form=None, body=None):
+              conn = HTTPSConnection(host, timeout=40)
+              headers = {"Accept": "application/json"}
+              payload = None
+              if auth:
+                  headers["Authorization"] = "Bearer " + auth
+              if form:
+                  headers["Content-Type"] = "application/x-www-form-urlencoded"
+                  payload = urlencode(form)
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+                  payload = json.dumps(body)
+              try:
+                  conn.request(method, path, payload, headers)
+                  response = conn.getresponse()
+                  raw = response.read()
+                  try:
+                      data = json.loads(raw) if raw else {}
+                  except ValueError:
+                      data = {}
+                  return response.status, data
+              finally:
+                  conn.close()
+
+          def field(value, pattern=r"[A-Za-z0-9_.-]{1,80}"):
+              # Never print raw API responses, URLs or arbitrary messages.
+              return str(value) if re.fullmatch(pattern, str(value)) else "unknown"
+
+          def name(value):
+              return field(value, r"[A-Za-z0-9 _().-]{1,60}")
+
+          def code(data):
+              return field(data.get("code", "")) if isinstance(data, dict) else "unknown"
+
+          flight_id = os.environ["FLIGHT"].strip()
+          uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+          if not re.fullmatch(uuid, flight_id) or flight_id != os.environ["CONFIRM"].strip():
+              sys.exit("The flight ID is not valid or the two entries differ")
+          tenant = os.environ["TENANT"]
+          if not re.fullmatch(r"[A-Za-z0-9.-]+", tenant):
+              sys.exit("Invalid tenant")
+          status, token = call("POST", "login.microsoftonline.com", f"/{tenant}/oauth2/token", form={
+              "grant_type": "client_credentials",
+              "client_id": os.environ["CLIENT"],
+              "client_secret": os.environ["SECRET"],
+              "resource": "https://manage.devcenter.microsoft.com",
+          })
+          if status != 200:
+              sys.exit(f"Sign-in returned HTTP {status}")
+          token = token["access_token"]
+          base = f"/v1.0/my/applications/{APP}/flights"
+
+          status, old = call("GET", HOST, f"{base}/{flight_id}", auth=token)
+          if status != 200 or old.get("flightId") != flight_id:
+              sys.exit(f"Reading the flight returned HTTP {status}")
+          config = {
+              "friendlyName": old.get("friendlyName"),
+              "groupIds": [str(g) for g in old.get("groupIds") or []],
+              "rankHigherThan": old.get("rankHigherThan"),
+          }
+          if not config["friendlyName"] or not config["groupIds"] or not config["rankHigherThan"]:
+              sys.exit("The flight is missing its name, groups or rank; nothing was changed")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              def report(line):
+                  print(line)
+                  print(line, file=summary, flush=True)
+
+              report("### KGS Calendar · package flight recreate")
+              report(f"Flight {flight_id}: name '{name(config['friendlyName'])}', "
+                     f"groups {', '.join(field(g) for g in config['groupIds'])}, "
+                     f"rank above '{name(config['rankHigherThan'])}'.")
+              pending = (old.get("pendingFlightSubmission") or {}).get("id")
+              report(f"Pending submission: {field(pending) if pending else 'none'}.")
+
+              status, result = call("DELETE", HOST, f"{base}/{flight_id}", auth=token)
+              if status not in (200, 204):
+                  report(f"Partner Center refused to delete the flight: HTTP {status}, code {code(result)}. Nothing was changed.")
+                  sys.exit(1)
+              report("Partner Center deleted the flight.")
+
+              status, created = call("POST", HOST, base, auth=token, body=config)
+              new_id = created.get("flightId") if isinstance(created, dict) else None
+              if status not in (200, 201) or not new_id or not re.fullmatch(uuid, str(new_id)):
+                  report(f"Creating the new flight failed: HTTP {status}, code {code(created)}. "
+                         "Create it again with the settings above.")
+                  sys.exit(1)
+              report(f"New flight: {new_id} ('{name(created.get('friendlyName'))}', "
+                     f"groups {', '.join(field(g) for g in created.get('groupIds') or [])}).")
