@@ -4,7 +4,8 @@ name: Windows internal flight recreate
 # more (Partner Center answers 409 InvalidState), then creates a flight with the same name, tester
 # groups and rank, so a newer package can be submitted. Prints the new flight ID, which the Store
 # workflows then need. The flight ID has to be typed twice. If Partner Center refuses the deletion,
-# nothing is changed.
+# nothing is changed. With "alongside", it instead creates a second flight for the same groups,
+# ranked above this one, and leaves this one alone.
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +17,13 @@ on:
         description: The same flight ID again
         type: string
         required: true
+      alongside:
+        description: >-
+          Name for a new flight next to this one (same groups, ranked above it) instead of deleting
+          it; for when Partner Center refuses the deletion
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -35,6 +43,7 @@ jobs:
           SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
           FLIGHT: ${{ inputs.flight_id }}
           CONFIRM: ${{ inputs.confirm }}
+          ALONGSIDE: ${{ inputs.alongside }}
         run: |
           import json, os, re, sys
           from http.client import HTTPSConnection
@@ -118,11 +127,19 @@ jobs:
               pending = (old.get("pendingFlightSubmission") or {}).get("id")
               report(f"Pending submission: {field(pending) if pending else 'none'}.")
 
-              status, result = call("DELETE", HOST, f"{base}/{flight_id}", auth=token)
-              if status not in (200, 204):
-                  report(f"Partner Center refused to delete the flight: HTTP {status}, code {code(result)}. Nothing was changed.")
-                  sys.exit(1)
-              report("Partner Center deleted the flight.")
+              alongside = os.environ.get("ALONGSIDE", "").strip()
+              if alongside:
+                  if name(alongside) != alongside or alongside == config["friendlyName"]:
+                      sys.exit("The new flight name is not valid")
+                  # rankHigherThan takes the friendly name of the flight ranked just below.
+                  config = dict(config, friendlyName=alongside, rankHigherThan=config["friendlyName"])
+                  report(f"Creating '{alongside}' next to it; the flight itself is left as it is.")
+              else:
+                  status, result = call("DELETE", HOST, f"{base}/{flight_id}", auth=token)
+                  if status not in (200, 204):
+                      report(f"Partner Center refused to delete the flight: HTTP {status}, code {code(result)}. Nothing was changed.")
+                      sys.exit(1)
+                  report("Partner Center deleted the flight.")
 
               status, created = call("POST", HOST, base, auth=token, body=config)
               new_id = created.get("flightId") if isinstance(created, dict) else None
