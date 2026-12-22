@@ -68,55 +68,63 @@ jobs:
               "resource": "https://manage.devcenter.microsoft.com",
           })["access_token"]
 
-          def get(path=""):
-              base = "/v1.0/my/applications/9P0NZM3HSQ92/flights/226c232d-8232-47e9-8fe1-61796970f476"
-              return request("manage.devcenter.microsoft.com", base + path, auth=token)
-
-          flight = get()
-          if flight.get("flightId") != "226c232d-8232-47e9-8fe1-61796970f476":
-              sys.exit("Unexpected flight")
-          records = {}
-          for label, key in [("Published", "lastPublishedFlightSubmission"), ("Pending", "pendingFlightSubmission")]:
-              ref = flight.get(key)
-              if ref:
-                  records.setdefault(numeric(ref["id"]), []).append(label)
-              else:
-                  print(f"{label}: none")
-          if requested:
-              records.setdefault(requested, []).append("Requested")
+          # The current beta flight first, then the old one whose 2.1.3.0 submission is stuck in Release.
+          FLIGHTS = [
+              ("Internal testing 2", "226c232d-8232-47e9-8fe1-61796970f476"),
+              ("Internal testing", "8dd058f0-91a3-4aab-86a1-3d7c36bb5c4b"),
+          ]
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               def report(line):
                   print(line)
                   print(line, file=summary, flush=True)
 
-              report("### KGS Calendar · Internal testing 2")
-              report("| Record | Submission | MSIX versions | Status | Errors | Warnings |")
-              report("|---|---|---|---|---|---|")
-              for sid, labels in records.items():
-                  path = f"/submissions/{sid}"
-                  submission = get(path)
-                  versions = {field(p.get("version", "")) for p in submission.get("flightPackages") or []}
-                  status = get(path + "/status")
-                  details = status.get("statusDetails") or {}
-                  def codes(key):
-                      return ", ".join(sorted({field(x.get("code", "")) for x in details.get(key) or []})) or "—"
-                  state = field(status.get("status", ""))
-                  # Release can include a hold. Report only status, never dates or rollout percentages.
-                  if state == "Release":
-                      hold = {
-                          "Immediate": "no publishing hold",
-                          "Manual": "manual release",
-                          "SpecificDate": "scheduled release",
-                      }.get(submission.get("targetPublishMode"), "hold status unknown")
-                      state += f" ({hold})"
-                  delivery = submission.get("packageDeliveryOptions") or {}
-                  rollout = delivery.get("packageRollout") or {}
-                  if rollout.get("isPackageRollout") is True:
-                      state += " / " + field(rollout.get("packageRolloutStatus", ""))
-                  report(f"| {', '.join(labels)} | {sid} | {', '.join(sorted(versions)) or '—'} | "
-                         f"{state} | {codes('errors')} | {codes('warnings')} |")
-              if not flight.get("pendingFlightSubmission"):
-                  report("\nNo pending submission reported.")
-              else:
-                  report("\nA submission is still listed as pending. Check its state before publishing.")
+              for index, (title, flight_id) in enumerate(FLIGHTS):
+                  def get(path=""):
+                      base = f"/v1.0/my/applications/9P0NZM3HSQ92/flights/{flight_id}"
+                      return request("manage.devcenter.microsoft.com", base + path, auth=token)
+
+                  flight = get()
+                  if flight.get("flightId") != flight_id:
+                      sys.exit("Unexpected flight")
+                  records = {}
+                  for label, key in [("Published", "lastPublishedFlightSubmission"), ("Pending", "pendingFlightSubmission")]:
+                      ref = flight.get(key)
+                      if ref:
+                          records.setdefault(numeric(ref["id"]), []).append(label)
+                      else:
+                          print(f"{title} · {label}: none")
+                  # A requested submission is looked up in the current flight.
+                  if requested and index == 0:
+                      records.setdefault(requested, []).append("Requested")
+
+                  report(f"### KGS Calendar · {title}")
+                  report("| Record | Submission | MSIX versions | Status | Errors | Warnings |")
+                  report("|---|---|---|---|---|---|")
+                  for sid, labels in records.items():
+                      path = f"/submissions/{sid}"
+                      submission = get(path)
+                      versions = {field(p.get("version", "")) for p in submission.get("flightPackages") or []}
+                      status = get(path + "/status")
+                      details = status.get("statusDetails") or {}
+                      def codes(key):
+                          return ", ".join(sorted({field(x.get("code", "")) for x in details.get(key) or []})) or "—"
+                      state = field(status.get("status", ""))
+                      # Release can include a hold. Report only status, never dates or rollout percentages.
+                      if state == "Release":
+                          hold = {
+                              "Immediate": "no publishing hold",
+                              "Manual": "manual release",
+                              "SpecificDate": "scheduled release",
+                          }.get(submission.get("targetPublishMode"), "hold status unknown")
+                          state += f" ({hold})"
+                      delivery = submission.get("packageDeliveryOptions") or {}
+                      rollout = delivery.get("packageRollout") or {}
+                      if rollout.get("isPackageRollout") is True:
+                          state += " / " + field(rollout.get("packageRolloutStatus", ""))
+                      report(f"| {', '.join(labels)} | {sid} | {', '.join(sorted(versions)) or '—'} | "
+                             f"{state} | {codes('errors')} | {codes('warnings')} |")
+                  if not flight.get("pendingFlightSubmission"):
+                      report("\nNo pending submission reported.\n")
+                  else:
+                      report("\nA submission is still listed as pending. Check its state before publishing.\n")
