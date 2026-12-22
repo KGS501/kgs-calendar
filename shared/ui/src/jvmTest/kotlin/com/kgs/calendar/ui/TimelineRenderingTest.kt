@@ -80,8 +80,12 @@ class TimelineRenderingTest {
                 var before = date(scene.frame())
                 repeat(45) { index ->
                     val now = date(scene.frame())
-                    assertTrue(inOrder(before.height, now.height) && abs(before.height - now.height) <= 2, "Frame $index goes from $before to $now")
-                    assertTrue(abs(before.top - now.top) <= 2, "The date jumps in frame $index from $before to $now")
+                    assertTrue(inOrder(before.height, now.height), "Frame $index goes from $before to $now")
+                    // Each edge for itself: text is drawn in whole pixels, and both can move in one frame.
+                    assertTrue(
+                        abs(before.top - now.top) <= 2 && abs(before.bottom - now.bottom) <= 2,
+                        "The date jumps in frame $index from $before to $now",
+                    )
                     before = now
                 }
             }
