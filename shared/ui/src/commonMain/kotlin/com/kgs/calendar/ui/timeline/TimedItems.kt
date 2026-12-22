@@ -10,7 +10,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -427,12 +426,12 @@ private fun TimedEventBlock(
     val snappedDragYPx = with(density) { ((snappedStart - placement.startMinute) / 60f * hourHeightDp).dp.toPx() }
     // Root-overlay drags tick in TimelineView, which owns their drop target.
     if (isDragging && !rootOverlayDrag) DragSnapHaptics(slot = snappedDayDelta to snappedStart)
-    val animatedDragX by animateFloatAsState(
+    val animatedDragX by steadyFloatAsState(
         targetValue = if (isDragging) snappedDayDelta * dayStepPx else 0f,
         animationSpec = tween(110, easing = MotionStandard),
         label = "eventDragX",
     )
-    val animatedDragY by animateFloatAsState(
+    val animatedDragY by steadyFloatAsState(
         targetValue = if (isDragging) snappedDragYPx else 0f,
         animationSpec = tween(110, easing = MotionStandard),
         label = "eventDragY",
@@ -629,7 +628,8 @@ private fun TimedEventBlock(
                     }
                 }
             }
-            AnimatedContent(
+            // Most events have no participants, and this is laid out in every frame of a morph.
+            if (attendees.isNotEmpty()) AnimatedContent(
                 targetState = participantTarget,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -728,7 +728,7 @@ private fun TimedTaskBlock(
     }
     val inactive = task.isInactive()
     val textDecoration = task.cardTextDecoration()
-    val taskAlpha by animateFloatAsState(
+    val taskAlpha by steadyFloatAsState(
         targetValue = if (inactive) 0.48f else 1f,
         animationSpec = tween(MotionMedium, easing = MotionStandard),
         label = "timedTaskAlpha",
@@ -763,12 +763,12 @@ private fun TimedTaskBlock(
     val snappedDragYPx = with(density) { ((snappedStart - placement.startMinute) / 60f * hourHeightDp).dp.toPx() }
     // Root-overlay drags tick in TimelineView, which owns their drop target.
     if (isDragging && !rootOverlayDrag) DragSnapHaptics(slot = snappedDayDelta to snappedStart)
-    val animatedDragX by animateFloatAsState(
+    val animatedDragX by steadyFloatAsState(
         targetValue = if (isDragging) snappedDayDelta * dayStepPx else 0f,
         animationSpec = tween(110, easing = MotionStandard),
         label = "taskDragX",
     )
-    val animatedDragY by animateFloatAsState(
+    val animatedDragY by steadyFloatAsState(
         targetValue = if (isDragging) snappedDragYPx else 0f,
         animationSpec = tween(110, easing = MotionStandard),
         label = "taskDragY",
@@ -1075,8 +1075,8 @@ private val OverlayOutlineWidth = 1.5.dp
 /** Keep each occurrence alive across visibility changes and reflow it into its new lane. */
 @Composable
 private fun Modifier.animatedLane(column: TimelineLane): Modifier {
-    val left = animateFloatAsState(column.left, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
-    val right = animateFloatAsState(column.right, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
+    val left = steadyFloatAsState(column.left, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
+    val right = steadyFloatAsState(column.right, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
     return layout { measurable, constraints ->
         val width = constraints.maxWidth
         val x = (width * left.value).roundToInt()

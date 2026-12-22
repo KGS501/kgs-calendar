@@ -9,8 +9,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -62,6 +60,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -280,7 +279,7 @@ fun AllDayViewportOverlay(
     val pageItemsByPage = scene.pageItemsByPage
     val collapsedVisibleItemLimit = scene.metrics.collapsedVisibleItemLimit
     val overflowLane = scene.metrics.overflowLane
-    val expansionProgress by animateFloatAsState(
+    val expansionProgress by steadyFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(MotionMedium, easing = MotionEmphasized),
         label = "allDayOverflowExpansionProgress",
@@ -321,16 +320,14 @@ fun AllDayViewportOverlay(
             .testTag("timeline-all-day-overlay")
             .zIndex(9f),
     ) {
+        val latestSlotTap by rememberUpdatedState<(Float) -> Unit>(newValue = { x ->
+            val pageDelta = floor((x - anchorOffsetPx) / dayStepPx).toInt()
+            onAllDaySlotSelected((anchorPage + pageDelta).coerceIn(0, DayPagerPageCount - 1).toDayDate())
+        })
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .pointerInput(anchorPage, anchorOffsetPx, dayStepPx) {
-                    detectTapGestures { offset ->
-                        val pageDelta = floor((offset.x - anchorOffsetPx) / dayStepPx).toInt()
-                        val tappedPage = (anchorPage + pageDelta).coerceIn(0, DayPagerPageCount - 1)
-                        onAllDaySlotSelected(tappedPage.toDayDate())
-                    }
-                },
+                .pointerInput(Unit) { detectTapGestures { offset -> latestSlotTap(offset.x) } },
         )
         scene.visualPieces.forEach { piece ->
                 key("all-day-piece:${piece.key}") {
@@ -408,12 +405,12 @@ fun AllDayViewportOverlay(
                         dayWidthPx = dayWidthPx,
                         fadeExitDistancePx = continuationFadeExitDistancePx,
                     )
-                    val animatedCollapsedLane by animateFloatAsState(
+                    val animatedCollapsedLane by steadyFloatAsState(
                         targetValue = (segment?.lane ?: overflowLane).toFloat(),
                         animationSpec = tween(MotionMedium, easing = MotionEmphasized),
                         label = "allDayPieceCollapsedLane",
                     )
-                    val animatedExpandedLane by animateFloatAsState(
+                    val animatedExpandedLane by steadyFloatAsState(
                         targetValue = item.lane.toFloat(),
                         animationSpec = tween(MotionMedium, easing = MotionEmphasized),
                         label = "allDayPieceExpandedLane",
@@ -518,7 +515,7 @@ fun AllDayViewportOverlay(
             val visibleLeft = left.coerceAtLeast(0f)
             val visibleRight = (left + dayWidthPx).coerceAtMost(viewportWidthPx)
             if (reservedPage in visibleStartPage..visibleEndPage && visibleRight - visibleLeft > 1f) {
-                val animatedLane by animateFloatAsState(
+                val animatedLane by steadyFloatAsState(
                     targetValue = reserved.lane.toFloat(),
                     animationSpec = tween(MotionMedium, easing = MotionEmphasized),
                     label = "allDayReservationLane",
@@ -564,7 +561,7 @@ fun AllDayViewportOverlay(
                 if (pageItems.size < visibleDraftSlots) pageItems.size else null
             }
             if (visibleRight - visibleLeft > 1f && draftLane != null) {
-                val animatedDraftLane by animateFloatAsState(
+                val animatedDraftLane by steadyFloatAsState(
                     targetValue = draftLane.toFloat(),
                     animationSpec = tween(MotionMedium, easing = MotionEmphasized),
                     label = "allDayDraftLane",
@@ -869,7 +866,7 @@ private fun AllDayViewportChip(
         topEnd = trailingRadius,
         bottomEnd = trailingRadius,
     )
-    val alpha by animateFloatAsState(
+    val alpha by steadyFloatAsState(
         targetValue = if (item.completed) 0.48f else 1f,
         animationSpec = tween(MotionMedium, easing = MotionStandard),
         label = "allDayViewportChipAlpha",
@@ -900,7 +897,7 @@ private fun AllDayViewportChip(
     val snappedLeftPx = allDayPageLeftX(snappedPage, anchorPage, anchorOffsetPx, dayStepPx)
     val draggedIntoTimedGrid = rawFingerY >= allDayHeightPxForDrag && hourHeightPxForDrag > 0f && dayStepPx > 0f
     val timedPreviewHeight = ((defaultDurationMinutes.coerceIn(DraftMinDurationMinutes, 24 * 60 - 1) / 60f) * hourHeightDp).dp
-    val displayHeight by animateDpAsState(
+    val displayHeight by steadyDpAsState(
         targetValue = if (isDragging && draggedIntoTimedGrid) timedPreviewHeight else 24.dp,
         animationSpec = tween(90, easing = MotionStandard),
         label = "allDayDraggedPreviewHeight",
@@ -923,39 +920,42 @@ private fun AllDayViewportChip(
     }
     // One light tick each time the dragged chip visibly snaps to another day, lane or time slot.
     if (isDragging) DragSnapHaptics(slot = snappedDragX.roundToInt() to snappedDragY.roundToInt())
-    val displayDragX by animateFloatAsState(
+    val displayDragX by steadyFloatAsState(
         targetValue = if (isDragging) snappedDragX else 0f,
         animationSpec = tween(90, easing = MotionStandard),
         label = "allDayDraggedSnapX",
     )
-    val displayDragY by animateFloatAsState(
+    val displayDragY by steadyFloatAsState(
         targetValue = if (isDragging) snappedDragY else 0f,
         animationSpec = tween(90, easing = MotionStandard),
         label = "allDayDraggedSnapY",
     )
-    val dragModifier = Modifier.pointerInput(
-        item.id,
-        chipLeftPx,
-        chipTopDp,
-        allDayHeight,
-        timedGridTopPadding,
-        hourHeightDp,
-        timeScrollPx,
-        anchorPage,
-        anchorOffsetPx,
-        dayStepPx,
-        defaultDurationMinutes,
-    ) {
-        val chipTopPx = chipTopDp.toPx()
-        val allDayHeightPx = allDayHeight.toPx()
-        val timedGridStartPx = allDayHeightPx + timedGridTopPadding.toPx()
-        val hourHeightPx = hourHeightDp.dp.toPx()
+    // Where the chip is changes in every frame of a swipe or a morph; the gesture asks for it when it ends.
+    val latestDrop by rememberUpdatedState<() -> Unit>(newValue = {
+        val hourHeightPx = with(density) { hourHeightDp.dp.toPx() }
+        val fingerX = chipLeftPx + dragPointerOffset.x + dragX
+        val fingerY = chipTopPxForDrag + dragPointerOffset.y + dragY
+        val pageDelta = if (dayStepPx > 0f) floor((fingerX - anchorOffsetPx) / dayStepPx).toInt() else 0
+        val targetDate = (anchorPage + pageDelta).coerceIn(0, DayPagerPageCount - 1).toDayDate()
+        if (fingerY >= allDayHeightPxForDrag && hourHeightPx > 0f && dayStepPx > 0f) {
+            val duration = defaultDurationMinutes.coerceIn(DraftMinDurationMinutes, 24 * 60 - 1)
+            val gridY = (fingerY - timedGridStartPxForDrag + timeScrollPx).coerceAtLeast(0f)
+            val minuteOffset = ((gridY / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
+            val startMinute = (DayStartHour * 60 + minuteOffset)
+                .coerceIn(DayStartHour * 60, (DayEndHour + 1) * 60 - duration)
+            onMoveToTimed(item, targetDate, startMinute.toDraftLocalTime(), (startMinute + duration).toDraftLocalTime())
+        } else {
+            onMoveToAllDay(item, targetDate)
+        }
+    })
+    val latestOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
+    val dragModifier = Modifier.pointerInput(item.id) {
         detectDragGesturesAfterLongPress(
             onDragStart = { offset ->
                 haptics.dragStart()
                 dragPointerOffset = offset
                 isDragging = true
-                onDragStateChanged(true)
+                latestOnDragStateChanged(true)
             },
             onDrag = { change, dragAmount ->
                 change.consume()
@@ -966,28 +966,15 @@ private fun AllDayViewportChip(
                 isDragging = false
                 dragX = 0f
                 dragY = 0f
-                onDragStateChanged(false)
+                latestOnDragStateChanged(false)
             },
             onDragEnd = {
                 haptics.drop()
-                val fingerX = chipLeftPx + dragPointerOffset.x + dragX
-                val fingerY = chipTopPx + dragPointerOffset.y + dragY
-                val pageDelta = if (dayStepPx > 0f) floor((fingerX - anchorOffsetPx) / dayStepPx).toInt() else 0
-                val targetDate = (anchorPage + pageDelta).coerceIn(0, DayPagerPageCount - 1).toDayDate()
-                if (fingerY >= allDayHeightPx && hourHeightPx > 0f && dayStepPx > 0f) {
-                    val duration = defaultDurationMinutes.coerceIn(DraftMinDurationMinutes, 24 * 60 - 1)
-                    val gridY = (fingerY - timedGridStartPx + timeScrollPx).coerceAtLeast(0f)
-                    val minuteOffset = ((gridY / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
-                    val startMinute = (DayStartHour * 60 + minuteOffset)
-                        .coerceIn(DayStartHour * 60, (DayEndHour + 1) * 60 - duration)
-                    onMoveToTimed(item, targetDate, startMinute.toDraftLocalTime(), (startMinute + duration).toDraftLocalTime())
-                } else {
-                    onMoveToAllDay(item, targetDate)
-                }
+                latestDrop()
                 isDragging = false
                 dragX = 0f
                 dragY = 0f
-                onDragStateChanged(false)
+                latestOnDragStateChanged(false)
             },
         )
     }
@@ -1279,7 +1266,7 @@ fun OverdueTasksBand(
     var draggingTaskHref by remember { mutableStateOf<String?>(null) }
     val expandedContentHeight = overdueTasksPanelContentHeight(tasks.size)
     val targetHeight = if (expanded) minOf(expandedContentHeight, maxExpandedHeight) else OverduePanelFooterHeight
-    val panelHeight by animateDpAsState(
+    val panelHeight by steadyDpAsState(
         targetValue = targetHeight,
         animationSpec = tween(
             durationMillis = if (expanded) 380 else 320,
@@ -1329,7 +1316,7 @@ fun OverdueTasksBand(
             ),
             label = "overdueTasksPanelColor",
         )
-        val shadowElevation by animateDpAsState(
+        val shadowElevation by steadyDpAsState(
             targetValue = if (expanded) 12.dp else 4.dp,
             animationSpec = tween(
                 durationMillis = if (expanded) 380 else 320,
@@ -1684,7 +1671,7 @@ private fun AllDayChip(
     val chipColor = visuals?.background ?: color
     val textColor = visuals?.contentColor ?: if (chipColor.isDark()) Color.White else Color(0xFF1C1A18)
     val shape = continuationShape(continuesFromPrevious, continuesToNext)
-    val leadingFadeProgress by animateFloatAsState(
+    val leadingFadeProgress by steadyFloatAsState(
         targetValue = if (continuesFromPrevious) 1f else 0f,
         animationSpec = tween(MotionMedium, easing = MotionEmphasized),
         label = "allDayChipLeadingContinuationFade",
@@ -1772,13 +1759,13 @@ private fun AllDayTaskChip(
         if (completed && !lastCompleted) burstKey++
         lastCompleted = completed
     }
-    val alpha by animateFloatAsState(
+    val alpha by steadyFloatAsState(
         targetValue = if (completed) 0.48f else 1f,
         animationSpec = tween(MotionMedium, easing = MotionStandard),
         label = "allDayTaskAlpha",
     )
     val shape = continuationShape(continuesFromPrevious, continuesToNext)
-    val leadingFadeProgress by animateFloatAsState(
+    val leadingFadeProgress by steadyFloatAsState(
         targetValue = if (continuesFromPrevious) 1f else 0f,
         animationSpec = tween(MotionMedium, easing = MotionEmphasized),
         label = "allDayTaskLeadingContinuationFade",
