@@ -116,8 +116,7 @@ kotlin {
     // The Windows app (desktopApp).
     jvm()
     iosArm64()
-    // Intel Mac simulators only; see settings.gradle.kts.
-    if (providers.gradleProperty("kgsIosX64").orNull == "true") iosX64()
+    iosX64()
     iosSimulatorArm64()
     jvmToolchain(libs.versions.jvmTarget.get().toInt())
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
