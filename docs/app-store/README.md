@@ -26,7 +26,8 @@ review contact is only shown to App Review, and it goes here because this repo i
 
 1. Raise `MARKETING_VERSION` in `iosApp/KgsCalendar.xcodeproj/project.pbxproj` and merge it.
 2. Run the TestFlight workflow on `main`: `gh workflow run testflight.yml --ref main`. Its title gives
-   the build number, for example `TestFlight build 7.1`.
+   the build number, for example `TestFlight build 7.1`. To deliver a tagged beta that isn't on `main`
+   yet, add `-f source_ref=<tag>` (for example `V.2.1.0-5`); the workflow itself still runs from `main`.
 3. Test that build, then:
 
    ```sh
