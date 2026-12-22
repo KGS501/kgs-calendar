@@ -30,13 +30,15 @@ kotlin {
             api(libs.kotlinx.datetime)
             api(libs.kotlinx.coroutines.core)
             api(libs.androidx.room.runtime)
-            api(libs.androidx.datastore.preferences.core)
+            api(libs.androidx.datastore.preferences.core.ios)
         }
         commonTest.dependencies { implementation(kotlin("test")) }
         // Android and the desktop JVM share ical4j, OkHttp's URL rules and java.time formatting.
         val jvmCommonMain by creating {
             dependsOn(commonMain.get())
             dependencies {
+                // Newer than iOS's: 1.2.1 can miss a setting that is saved while a flow starts (b/431787506).
+                api(libs.androidx.datastore.preferences.core)
                 implementation(libs.ical4j)
                 implementation(libs.okhttp)
             }
