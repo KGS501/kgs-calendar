@@ -222,21 +222,40 @@ class CalendarEditActions constructor(
         }
     }
 
+    /** Deletes a selection as [selectionDeletes] planned it. */
+    internal fun deleteSelection(deletes: List<SelectionDelete>, finished: (Set<String>) -> Unit) =
+        runBatch(deletes, { it.keys }, finished) { delete ->
+            val href = delete.resourceHref
+            val occurrence = delete.occurrenceStartMillis
+            when {
+                delete.isTask -> repository.deleteTask(href)
+                delete.scope == EventDeleteScope.This && occurrence != null -> repository.deleteEventOccurrence(href, occurrence)
+                delete.scope == EventDeleteScope.ThisAndFollowing && occurrence != null ->
+                    repository.deleteEventFollowing(href, occurrence)
+                else -> repository.deleteEvent(href)
+            }
+        }
+
+    /** Copies each selected item, and a series once however many of its occurrences are selected. */
+    internal fun copySelection(items: List<DetailSheet>, copyTo: String, finished: (Set<String>) -> Unit) =
+        runBatch(items.groupBy { it.resourceHref }.values.toList(), { copies -> copies.mapTo(mutableSetOf()) { it.selectionKey } }, finished) {
+            when (val item = it.first()) {
+                is DetailSheet.Task -> repository.copyTaskTo(item.task.resourceHref, copyTo)
+                is DetailSheet.Event -> repository.copyEventTo(item.event.resourceHref, copyTo)
+            }
+        }
+
     /** One sync and reminder pass for the batch. Keep failed items selected for retry. */
-    internal fun applySelection(items: List<DetailSheet>, copyTo: String?, finished: (Set<String>) -> Unit) {
+    private fun <T> runBatch(batch: List<T>, keys: (T) -> Set<String>, finished: (Set<String>) -> Unit, write: suspend (T) -> Unit) {
         var failure: Exception? = null
         runEdit(rescheduleReminders = true, afterLocalSave = {
             failure?.let { message.value = it.message ?: "Could not save changes." }
         }) {
             val saved = mutableSetOf<String>()
-            for (item in items) {
-                val href = item.selectionKey
+            for (entry in batch) {
                 try {
-                    when (item) {
-                        is DetailSheet.Task -> if (copyTo == null) repository.deleteTask(href) else repository.copyTaskTo(href, copyTo)
-                        is DetailSheet.Event -> if (copyTo == null) repository.deleteEvent(href) else repository.copyEventTo(href, copyTo)
-                    }
-                    saved += href
+                    write(entry)
+                    saved += keys(entry)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

@@ -21,10 +21,54 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.dp
+import com.kgs.calendar.data.local.entity.EventEntity
+import com.kgs.calendar.ui.model.occurrenceStartForEdit
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
 
+/** Each occurrence of a repeating event is selected on its own; a task always stands for all its repeats. */
 internal val DetailSheet.selectionKey: String
+    get() = when (this) {
+        is DetailSheet.Event -> if (event.repeats) "${event.resourceHref}@${event.startsAtMillis}" else event.resourceHref
+        is DetailSheet.Task -> task.resourceHref
+    }
+
+private val EventEntity.repeats: Boolean get() = isRecurring || !recurrenceRule.isNullOrBlank()
+
+/** One write of a bulk delete: [occurrenceStartMillis] is where [scope] applies in a repeating event. */
+internal data class SelectionDelete(
+    val resourceHref: String,
+    val isTask: Boolean,
+    val scope: EventDeleteScope,
+    val occurrenceStartMillis: Long?,
+    /** The selected items this write settles. */
+    val keys: Set<String>,
+)
+
+/**
+ * What deleting [items] writes. [scope] is the user's choice for the repeating events among them, each
+ * series on its own: only the selected occurrences, everything from its earliest selected one on, or all.
+ */
+internal fun selectionDeletes(items: List<DetailSheet>, scope: EventDeleteScope): List<SelectionDelete> {
+    val single = items.filterNot { it is DetailSheet.Event && it.event.repeats }.map {
+        SelectionDelete(it.resourceHref, it is DetailSheet.Task, EventDeleteScope.All, null, setOf(it.selectionKey))
+    }
+    val series = items.filterIsInstance<DetailSheet.Event>().filter { it.event.repeats }.groupBy { it.event.resourceHref }
+    return single + series.flatMap { (href, selected) ->
+        val occurrences = selected.sortedBy { it.event.occurrenceStartForEdit() }
+        val keys = selected.mapTo(mutableSetOf()) { it.selectionKey }
+        when (scope) {
+            EventDeleteScope.This -> occurrences.map {
+                SelectionDelete(href, false, scope, it.event.occurrenceStartForEdit(), setOf(it.selectionKey))
+            }
+            EventDeleteScope.ThisAndFollowing ->
+                listOf(SelectionDelete(href, false, scope, occurrences.first().event.occurrenceStartForEdit(), keys))
+            EventDeleteScope.All -> listOf(SelectionDelete(href, false, scope, null, keys))
+        }
+    }
+}
+
+internal val DetailSheet.resourceHref: String
     get() = when (this) {
         is DetailSheet.Event -> event.resourceHref
         is DetailSheet.Task -> task.resourceHref
@@ -123,12 +167,14 @@ internal fun SelectionBar(selection: CalendarSelection, state: CalendarUiState, 
     val canDelete = actions.all { it.canDelete }
     var copying by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    fun apply(target: String?) {
+    val finished: (Set<String>) -> Unit = { saved ->
+        saved.forEach { selection.items.remove(it) }
+        selection.saving = false
+    }
+    fun delete(scope: EventDeleteScope) {
+        deleting = false
         selection.saving = true
-        edits.applySelection(items, target) { saved ->
-            saved.forEach { selection.items.remove(it) }
-            selection.saving = false
-        }
+        edits.deleteSelection(selectionDeletes(items, scope), finished)
     }
     val count = stringResource(Res.string.selection_count, items.size)
     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
@@ -152,17 +198,36 @@ internal fun SelectionBar(selection: CalendarSelection, state: CalendarUiState, 
         copyTargets = targets,
         hiddenCollectionHrefs = actions.flatMap { it.hiddenCollectionHrefs }.toSet(),
         onDismiss = { copying = false },
-        onCopyTo = { copying = false; apply(it) },
-    )
-    if (deleting) KgsAlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text(count) },
-        text = { Text(stringResource(Res.string.bulk_delete_confirm)) },
-        confirmButton = {
-            TextButton(enabled = canDelete, onClick = { deleting = false; apply(null) }) {
-                Text(stringResource(Res.string.delete), color = MaterialTheme.colorScheme.error)
-            }
+        onCopyTo = { target ->
+            copying = false
+            selection.saving = true
+            edits.copySelection(items, target, finished)
         },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(Res.string.cancel)) } },
     )
+    if (deleting) {
+        val repeatingTasks = items.any { it is DetailSheet.Task && !it.task.recurrenceRule.isNullOrBlank() }
+        val taskNote = if (repeatingTasks) "\n\n" + stringResource(Res.string.bulk_delete_recurring_tasks) else ""
+        DeleteConfirmationDialog(
+            itemLabel = stringResource(if (items.first() is DetailSheet.Event) Res.string.event else Res.string.task),
+            recurringScopes = items.any { it is DetailSheet.Event && it.event.repeats },
+            trashRetentionDays = null,
+            // One selected item reads like deleting it from its own menu.
+            texts = if (items.size == 1) null else DeleteDialogTexts(
+                scopeTitle = stringResource(Res.string.bulk_delete_question, items.size),
+                scopeQuestion = stringResource(Res.string.bulk_delete_series_question) + taskNote,
+                onlyThis = stringResource(Res.string.only_selected_events),
+                thisAndFollowing = stringResource(Res.string.selected_and_following_events),
+                all = stringResource(Res.string.all_events_in_their_series),
+                onlyThisResult = stringResource(Res.string.only_selected_deleted),
+                thisAndFollowingResult = stringResource(Res.string.selected_and_following_deleted),
+                allResult = stringResource(Res.string.all_selected_series_deleted),
+                plainTitle = stringResource(Res.string.bulk_delete_question, items.size),
+                plainResult = stringResource(Res.string.bulk_delete_confirm) + taskNote,
+            ),
+            onDismiss = { deleting = false },
+            onDeleteThis = { delete(EventDeleteScope.This) },
+            onDeleteFollowing = { delete(EventDeleteScope.ThisAndFollowing) },
+            onDeleteAll = { delete(EventDeleteScope.All) },
+        )
+    }
 }

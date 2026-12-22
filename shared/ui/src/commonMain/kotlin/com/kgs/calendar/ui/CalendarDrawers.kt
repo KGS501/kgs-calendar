@@ -117,7 +117,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 
@@ -187,9 +186,6 @@ internal fun CalendarSourceList(
     val visibleGroups = remember(state.calendarGroups, order) { orderedSidebar(state.calendarGroups, order) }
     val focus = state.collectionVisibility.focus
     val controls = LocalViewControls.current
-    if (focus != null) {
-        DrawerActionRow(stringResource(Res.string.focus_mode), Icons.Default.Edit, { controls?.configure(false) })
-    }
     visibleGroups.forEachIndexed { index, (group, collections) ->
         if (index > 0) {
             Spacer(Modifier.height(10.dp))

@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,12 +43,10 @@ import com.kgs.calendar.ui.calendar.DayEndHour
 import com.kgs.calendar.ui.calendar.DayStartHour
 import com.kgs.calendar.ui.editor.EditorSchedulePreview
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.abs
 
 
 @Composable
@@ -103,16 +102,23 @@ fun DraftEventWireframe(
         val hourHeightPx = with(density) { hourHeightDp.dp.toPx() }
         val edgeThresholdPx = with(density) { 34.dp.toPx() }
         val dayStep = dayWidthPx + with(density) { DayColumnSpacing.toPx() }
+        // Half the grab area around a handle's circle, which reaches past the edge it moves.
+        val handleReachPx = with(density) { 20.dp.toPx() }
         var dragStartMinute = 0
         var dragEndMinute = 0
         var dragStartDate = currentDraft.date
-        var totalDragPx = 0f
+        // How far the pointer moved on the screen, where in the visible grid it started, and how far
+        // the grid was scrolled then. The time under the pointer changes with either movement.
+        var pointerDragPx = 0f
+        var pointerStartY = 0f
+        var dragStartScrollPx = 0
         var lastPublishedDraft: EditorSchedulePreview? = null
         var autoScrollDirection = 0f
         var autoScrollJob: Job? = null
 
         fun publishDraft(commitDate: Boolean = false) {
-            val deltaMinutes = ((totalDragPx / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
+            val contentDragPx = pointerDragPx + (timeScroll.value - dragStartScrollPx)
+            val deltaMinutes = ((contentDragPx / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
             val dayDelta = if (mode == DraftDragMode.Move && dayStep > 0f) {
                 (dragX / dayStep).roundToInt()
             } else {
@@ -140,27 +146,33 @@ fun DraftEventWireframe(
             }
             if (autoScrollJob?.isActive == true) return
             autoScrollJob = launch {
+                var last = withFrameNanos { it }
                 while (true) {
-                    val consumed = timeScroll.dispatchRawDelta(autoScrollDirection * 9f)
-                    if (abs(consumed) < 0.5f) {
-                        delay(28)
-                    } else {
-                        totalDragPx += consumed
-                        publishDraft()
-                        delay(16)
-                    }
+                    // At the same speed on every display.
+                    val now = withFrameNanos { it }
+                    val seconds = ((now - last) / 1e9f).coerceAtMost(0.05f)
+                    last = now
+                    val consumed = timeScroll.dispatchRawDelta(autoScrollDirection * AutoScrollPxPerSecond * seconds)
+                    if (consumed != 0f) publishDraft()
                 }
             }
         }
 
         detectDragGestures(
-            onDragStart = {
+            onDragStart = { grabbed ->
                 onInteraction()
                 val snapshot = currentDraft
                 dragStartDate = snapshot.date
                 dragStartMinute = snapshot.start.minuteOfDay()
                 dragEndMinute = snapshot.end.minuteOfDay()
-                totalDragPx = 0f
+                pointerDragPx = 0f
+                dragStartScrollPx = timeScroll.value
+                val grabTopPx = when (mode) {
+                    DraftDragMode.Move -> dragStartMinute.gridOffsetPx(hourHeightPx)
+                    DraftDragMode.Start -> dragStartMinute.gridOffsetPx(hourHeightPx) - handleReachPx
+                    DraftDragMode.End -> dragEndMinute.gridOffsetPx(hourHeightPx) - handleReachPx
+                }
+                pointerStartY = grabTopPx + grabbed.y - dragStartScrollPx
                 lastPublishedDraft = snapshot
                 dragX = 0f
                 draggingBody = mode == DraftDragMode.Move
@@ -168,11 +180,10 @@ fun DraftEventWireframe(
             },
             onDrag = { change, dragAmount ->
                 change.consume()
-                totalDragPx += dragAmount.y
+                pointerDragPx += dragAmount.y
                 if (mode == DraftDragMode.Move) dragX += dragAmount.x
                 publishDraft()
-                val originalTopPx = ((dragStartMinute - visibleStartMinute) / 60f) * hourHeightPx
-                val visiblePointerY = originalTopPx + change.position.y + totalDragPx - timeScroll.value
+                val visiblePointerY = pointerStartY + pointerDragPx
                 updateAutoScroll(
                     when {
                         visiblePointerY < edgeThresholdPx -> -1f
@@ -209,7 +220,11 @@ fun DraftEventWireframe(
             }
             .fillMaxWidth()
             .height(touchHeightDp.dp)
-            .reportDraftBounds()
+            .reportDraftBounds {
+                // Only the part of the grid on the screen counts, however tall the draft is.
+                val topPx = with(density) { (topDp - visualTopInsetDp).dp.toPx() }
+                (timeScroll.value - topPx)..(timeScroll.value - topPx + gridViewportHeightPx)
+            }
             .padding(horizontal = 2.dp),
     ) {
         Box(
@@ -270,3 +285,9 @@ fun DraftEventWireframe(
         }
     }
 }
+
+/** How fast the grid scrolls while a draft is held at its edge. */
+private const val AutoScrollPxPerSecond = 560f
+
+/** Where a minute of the day is in the hour grid, from its top. */
+private fun Int.gridOffsetPx(hourHeightPx: Float): Float = (this - DayStartHour * 60) / 60f * hourHeightPx

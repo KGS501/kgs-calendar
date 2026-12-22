@@ -39,6 +39,7 @@ import com.kgs.calendar.ui.platform.DesktopAppVersion
 import com.kgs.calendar.ui.platform.DesktopShortcuts
 import com.kgs.calendar.ui.platform.LocalDesktopShortcuts
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import com.kgs.calendar.ui.platform.LocalDesktopWindowBehaviour
 import com.kgs.calendar.ui.platform.LocalShortcutBindings
 import com.kgs.calendar.ui.platform.LocalWindowChrome
@@ -61,10 +62,12 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
@@ -315,12 +318,42 @@ fun main(args: Array<String>) {
                 ) {
                     // The app's own startup screen continues this one where it leaves off.
                     val app = loaded
+                    val density = LocalDensity.current
+                    if (app != null && windowSettled) LaunchedEffect(app) {
+                        val ready = app.viewModel.uiState.first { it.initialDataLoaded }
+                        delay(WarmUpDelayMs)
+                        // Only makes the first animations smoother, so nothing may depend on it.
+                        try {
+                            UserIdle().use { user ->
+                                warmUpAnimations(
+                                    state = ready,
+                                    density = density,
+                                    surroundings = { content ->
+                                        CompositionLocalProvider(
+                                            LocalCalendarChrome provides CalendarChrome.Desktop,
+                                            LocalAppFontFamily provides RobotoFontFamily,
+                                            LocalAppPlatformTextStyle provides DesktopPlatformTextStyle,
+                                            content = content,
+                                        )
+                                    },
+                                    isIdle = user::isIdle,
+                                )
+                            }
+                        } catch (stopped: CancellationException) {
+                            throw stopped
+                        } catch (failure: Exception) {
+                            System.err.println("Animation warm-up failed: $failure")
+                        }
+                    }
                     if (app == null || !windowSettled) KgsStartupScreen(startupTheme, startupColor) else KgsCalendarApp(app.viewModel)
                 }
             }
         }
     }
 }
+
+/** The startup screen has made way for the calendar by then. */
+private const val WarmUpDelayMs = 800L
 
 /** AWT's number for the mouse's back button. */
 private const val MouseBackButton = 4

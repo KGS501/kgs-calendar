@@ -1,0 +1,165 @@
+package com.kgs.calendar.ui
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.dp
+import com.kgs.calendar.data.local.entity.EventEntity
+import com.kgs.calendar.domain.model.CalendarRange
+import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.time.*
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.theme.KgsCalendarTheme
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
+import kotlinx.datetime.LocalDate
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ImageInfo
+
+/** The timeline drawn offscreen, frame by frame, with a clock the test moves. */
+internal class TimelineScene(
+    events: List<EventEntity>,
+    selectedDate: LocalDate,
+    view: CalendarViewMode = CalendarViewMode.ThreeDay,
+    draft: DraftEventSelection? = null,
+    chrome: CalendarChrome = CalendarChrome.Desktop,
+    private val width: Int = 1200,
+    private val height: Int = 800,
+    landscape: Boolean = true,
+) : AutoCloseable {
+    var state by mutableStateOf(
+        CalendarUiState(
+            events = events,
+            selectedDate = selectedDate,
+            selectedView = view,
+            weekViewEnabled = true,
+            fullWeekSwipeEnabled = true,
+            loadedDataRange = CalendarRange(selectedDate.minusDays(60), selectedDate.plusDays(60)),
+        ),
+    )
+    var draft by mutableStateOf(draft)
+    val menu = ItemContextMenuState()
+    val scroll = ScrollState(0)
+    private var time = 0L
+    private val dispatcher = QueueDispatcher()
+    private val scene = ImageComposeScene(width, height, coroutineContext = dispatcher) {
+        KgsCalendarTheme(darkTheme = false) {
+            CompositionLocalProvider(LocalCalendarChrome provides chrome, LocalItemContextMenu provides menu) {
+                TimelineView(
+                    state = state,
+                    selectedView = state.selectedView,
+                    onDateSelected = { state = state.copy(selectedDate = it) },
+                    onViewSelected = { state = state.copy(selectedView = it) },
+                    onMultiDayCountChanged = {},
+                    onTaskStatusChanged = { _, _ -> },
+                    onEventMoved = { _, _, _, _, _ -> },
+                    onTaskMoved = { _, _, _, _, _ -> },
+                    onEventMovedAllDay = { _, _, _ -> },
+                    onTaskMovedAllDay = { _, _, _ -> },
+                    onSlotSelected = { _, _ -> },
+                    onAllDaySlotSelected = {},
+                    draftEvent = this@TimelineScene.draft,
+                    onDraftEventChanged = { this@TimelineScene.draft = it },
+                    onDraftInteraction = {},
+                    onDraftTap = {},
+                    timelineBottomInset = 0.dp,
+                    onDetail = {},
+                    timeScroll = scroll,
+                    hourHeightDp = HourHeight,
+                    onHourHeightChange = {},
+                    initialTimeScrollApplied = true,
+                    onInitialTimeScrollApplied = {},
+                    monthMorphDay = selectedDate,
+                    isLandscape = landscape,
+                )
+            }
+        }
+    }
+
+    fun render() = draw().close()
+
+    private fun draw(): org.jetbrains.skia.Image {
+        dispatcher.runQueued()
+        return scene.render(nextTime()).also { dispatcher.runQueued() }
+    }
+
+    private fun nextTime(): Long {
+        time += 16_000_000L
+        return time
+    }
+
+    fun frame(): Bitmap {
+        val image = draw()
+        return Bitmap.makeFromImage(image).also { image.close() }
+    }
+
+    fun settle(frames: Int = 60): Bitmap {
+        repeat(frames - 1) { frame().close() }
+        return frame()
+    }
+
+    fun click(at: Offset) {
+        press(at)
+        release(at)
+    }
+
+    fun press(at: Offset) {
+        scene.sendPointerEvent(PointerEventType.Move, at)
+        scene.sendPointerEvent(PointerEventType.Press, at)
+    }
+
+    fun move(to: Offset) = scene.sendPointerEvent(PointerEventType.Move, to)
+
+    fun release(at: Offset) = scene.sendPointerEvent(PointerEventType.Release, at)
+
+    override fun close() = scene.close()
+
+    companion object {
+        const val HourHeight = 52f
+    }
+}
+
+/**
+ * Runs coroutines one after the other, as the app's main thread does. Compose's own default for
+ * offscreen scenes runs them on the spot, which hides mistakes that depend on their order.
+ */
+private class QueueDispatcher : CoroutineDispatcher() {
+    private val queue = ConcurrentLinkedQueue<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queue += block
+    }
+
+    fun runQueued() {
+        while (true) (queue.poll() ?: return).run()
+    }
+}
+
+internal fun timedEvent(id: String, date: LocalDate, start: Int, end: Int, color: Int, title: String = id, allDay: Boolean = false) = EventEntity(
+    uid = id, collectionHref = "mine", resourceHref = "mine/$id", title = title, description = null, location = null,
+    startsAtMillis = date.atTime(start, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+    endsAtMillis = date.atTime(end, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+    allDay = allDay, recurrenceRule = null, isRecurring = false, color = color,
+)
+
+/** Where [color] is, down to [untilY], to the exact shade: something see-through or fading has none of it. */
+internal fun Bitmap.boundsOf(color: Int, untilY: Int = height): androidx.compose.ui.unit.IntRect? {
+    val pixels = java.nio.ByteBuffer.wrap(checkNotNull(readPixels(ImageInfo.makeN32Premul(width, height))))
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+    var left = Int.MAX_VALUE; var top = Int.MAX_VALUE; var right = -1; var bottom = -1
+    for (y in 0 until untilY) for (x in 0 until width) if (pixels[y * width + x] == color) {
+        if (x < left) left = x
+        if (x > right) right = x
+        if (y < top) top = y
+        if (y > bottom) bottom = y
+    }
+    return if (right < 0) null else androidx.compose.ui.unit.IntRect(left, top, right + 1, bottom + 1)
+}

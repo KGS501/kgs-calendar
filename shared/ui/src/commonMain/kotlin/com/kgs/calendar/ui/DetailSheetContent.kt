@@ -1402,12 +1402,28 @@ fun RecurringSaveScopeDialog(
     )
 }
 
+/** The delete dialog's wording for several items at once. */
+internal class DeleteDialogTexts(
+    val scopeTitle: String,
+    val scopeQuestion: String,
+    val onlyThis: String,
+    val thisAndFollowing: String,
+    val all: String,
+    val onlyThisResult: String,
+    val thisAndFollowingResult: String,
+    val allResult: String,
+    val plainTitle: String,
+    val plainResult: String,
+)
+
 @Composable
 internal fun DeleteConfirmationDialog(
     itemLabel: String,
     recurringScopes: Boolean,
     /** How long the deleted item can be restored; null when that isn't known yet. */
     trashRetentionDays: Int?,
+    /** Null for the usual wording about one item. */
+    texts: DeleteDialogTexts? = null,
     onDismiss: () -> Unit,
     onDeleteThis: () -> Unit,
     onDeleteFollowing: () -> Unit,
@@ -1425,19 +1441,19 @@ internal fun DeleteConfirmationDialog(
                 onDismissRequest = onDismiss,
                 titleContentColor = WarmInk,
                 textContentColor = WarmInk,
-                title = { Text(appString(Res.string.delete_repeat_question), fontWeight = FontWeight.SemiBold) },
+                title = { Text(texts?.scopeTitle ?: appString(Res.string.delete_repeat_question), fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            appString(Res.string.event_belongs_to_series_delete),
+                            texts?.scopeQuestion ?: appString(Res.string.event_belongs_to_series_delete),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
                         )
                         Spacer(Modifier.height(2.dp))
-                        DeleteScopeButton(appString(Res.string.only_this_event), onClick = { pending = EventDeleteScope.This })
-                        DeleteScopeButton(appString(Res.string.this_and_following_events), onClick = { pending = EventDeleteScope.ThisAndFollowing })
-                        DeleteScopeButton(appString(Res.string.all_events_in_series), destructive = true, onClick = { pending = EventDeleteScope.All })
+                        DeleteScopeButton(texts?.onlyThis ?: appString(Res.string.only_this_event), onClick = { pending = EventDeleteScope.This })
+                        DeleteScopeButton(texts?.thisAndFollowing ?: appString(Res.string.this_and_following_events), onClick = { pending = EventDeleteScope.ThisAndFollowing })
+                        DeleteScopeButton(texts?.all ?: appString(Res.string.all_events_in_series), destructive = true, onClick = { pending = EventDeleteScope.All })
                     }
                 },
                 confirmButton = {},
@@ -1453,9 +1469,9 @@ internal fun DeleteConfirmationDialog(
                 text = {
                     Text(
                         when (pendingScope) {
-                            EventDeleteScope.This -> appString(Res.string.only_this_deleted)
-                            EventDeleteScope.ThisAndFollowing -> appString(Res.string.this_and_following_deleted)
-                            EventDeleteScope.All -> trashRetentionDays
+                            EventDeleteScope.This -> texts?.onlyThisResult ?: appString(Res.string.only_this_deleted)
+                            EventDeleteScope.ThisAndFollowing -> texts?.thisAndFollowingResult ?: appString(Res.string.this_and_following_deleted)
+                            EventDeleteScope.All -> texts?.allResult ?: trashRetentionDays
                                 ?.let { appPluralString(Res.plurals.all_series_deleted_recoverable_days, it, it) }
                                 ?: appString(Res.string.all_series_deleted_recoverable)
                         },
@@ -1483,10 +1499,10 @@ internal fun DeleteConfirmationDialog(
             onDismissRequest = onDismiss,
             titleContentColor = WarmInk,
             textContentColor = WarmInk,
-            title = { Text(appString(Res.string.delete_confirm_question, itemLabel), fontWeight = FontWeight.SemiBold) },
+            title = { Text(texts?.plainTitle ?: appString(Res.string.delete_confirm_question, itemLabel), fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    trashRetentionDays
+                    texts?.plainResult ?: trashRetentionDays
                         ?.let { appPluralString(Res.plurals.delete_recoverable_days, it, it) }
                         ?: appString(Res.string.delete_recoverable),
                 )

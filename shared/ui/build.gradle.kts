@@ -105,6 +105,10 @@ val generateKgsStrings by tasks.registering {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+}
+
 kotlin {
     android {
         namespace = "com.kgs.calendar.shared.ui"
@@ -161,6 +165,8 @@ kotlin {
             implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.jna.platform)
         }
+        // Draws the UI offscreen, frame by frame (TimelineScene).
+        jvmTest.dependencies { implementation(compose.desktop.currentOs) }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
         }

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgs.calendar.data.settings.ViewOptions
+import com.kgs.calendar.ui.platform.onSecondaryClick
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.sources.displayName
@@ -53,7 +54,8 @@ internal fun FocusButton() {
                 onClick = { controls.toggle(options) },
                 onLongClickLabel = stringResource(Res.string.focus_choose),
                 onLongClick = { controls.configure(false) },
-            ),
+            )
+            .onSecondaryClick { controls.configure(false) },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
