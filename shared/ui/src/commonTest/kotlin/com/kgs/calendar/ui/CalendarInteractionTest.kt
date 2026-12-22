@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import com.kgs.calendar.data.local.entity.CollectionEntity
+import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.CalendarRange
@@ -194,6 +195,88 @@ class CalendarInteractionTest {
         selection.saving = true
         selection.toggle(DetailSheet.Task(other))
         assertEquals(1, selection.items.size)
+    }
+
+    private fun event(href: String, start: Long, repeats: Boolean) = DetailSheet.Event(
+        EventEntity(
+            uid = href, collectionHref = "mine", resourceHref = href, title = href, description = null, location = null,
+            startsAtMillis = start, endsAtMillis = start + 1, allDay = false,
+            recurrenceRule = if (repeats) "FREQ=WEEKLY" else null, isRecurring = repeats, color = 0,
+        ),
+    )
+
+    @Test
+    fun occurrencesOfASeriesAreSelectedOnTheirOwn() {
+        val selection = CalendarSelection()
+        selection.toggle(event("weekly", 100, repeats = true))
+        selection.toggle(event("weekly", 200, repeats = true))
+        selection.toggle(event("single", 100, repeats = false))
+        assertEquals(3, selection.items.size)
+        selection.toggle(event("weekly", 100, repeats = true))
+        assertEquals(setOf("weekly@200", "single"), selection.items.keys.toSet())
+    }
+
+    @Test
+    fun deletingASelectionOnlyTakesWhatWasChosen() {
+        val items = listOf(
+            event("weekly", 300, repeats = true), event("weekly", 100, repeats = true), event("daily", 200, repeats = true),
+            event("single", 50, repeats = false), DetailSheet.Task(task),
+        )
+        fun writes(scope: EventDeleteScope) = selectionDeletes(items, scope).filter { it.resourceHref in setOf("weekly", "daily") }
+            .map { Triple(it.resourceHref, it.scope, it.occurrenceStartMillis) }
+
+        assertEquals(
+            listOf(
+                Triple("weekly", EventDeleteScope.This, 100L), Triple("weekly", EventDeleteScope.This, 300L),
+                Triple("daily", EventDeleteScope.This, 200L),
+            ),
+            writes(EventDeleteScope.This),
+        )
+        assertEquals(
+            listOf(
+                Triple("weekly", EventDeleteScope.ThisAndFollowing, 100L),
+                Triple("daily", EventDeleteScope.ThisAndFollowing, 200L),
+            ),
+            writes(EventDeleteScope.ThisAndFollowing),
+        )
+        assertEquals(
+            listOf<Triple<String, EventDeleteScope, Long?>>(
+                Triple("weekly", EventDeleteScope.All, null), Triple("daily", EventDeleteScope.All, null),
+            ),
+            writes(EventDeleteScope.All),
+        )
+        for (scope in EventDeleteScope.entries) {
+            val deletes = selectionDeletes(items, scope)
+            assertEquals(items.map { it.selectionKey }.toSet(), deletes.flatMap { it.keys }.toSet())
+            assertEquals(1, deletes.count { it.resourceHref == "single" })
+            assertEquals(1, deletes.count { it.isTask })
+        }
+    }
+
+    @Test
+    fun aDraggedEditorNeverCoversTheDraft() {
+        val window = Size(1440f, 900f)
+        val popup = Size(480f, 820f)
+        val draft = Rect(600f, 300f, 780f, 600f)
+        for (x in -100..1500 step 20) for (y in -100..900 step 100) {
+            val bounds = popupPlacement(window, popup, draft, 14f, preferred = Offset(x.toFloat(), y.toFloat()))
+            assertFalse(bounds.overlaps(draft), "$bounds covers the draft")
+            assertEquals(Size(480f, 820f), bounds.size)
+            assertTrue(bounds.left >= 14f && bounds.right <= 1426f && bounds.top >= 14f && bounds.bottom <= 886f)
+        }
+        // On either side it goes exactly where it is put.
+        assertEquals(Offset(40f, 50f), popupPlacement(window, popup, draft, 14f, preferred = Offset(40f, 50f)).topLeft)
+        assertEquals(Offset(900f, 20f), popupPlacement(window, popup, draft, 14f, preferred = Offset(900f, 20f)).topLeft)
+        // A little over the draft, it stays on the side it is nearer to.
+        assertEquals(106f, popupPlacement(window, popup, draft, 14f, preferred = Offset(200f, 50f)).left)
+        assertEquals(794f, popupPlacement(window, popup, draft, 14f, preferred = Offset(700f, 50f)).left)
+    }
+
+    @Test
+    fun aDraftThatFillsTheWindowLeavesTheEditorUsable() {
+        val bounds = popupPlacement(Size(1440f, 900f), Size(480f, 820f), Rect(330f, 90f, 1430f, 900f), 14f, preferred = Offset(700f, 50f))
+        assertEquals(Size(480f, 820f), bounds.size)
+        assertEquals(14f, bounds.left)
     }
 
     private fun calendar(href: String) = CollectionEntity(href, "source", href, 0, true, true, null, null)
