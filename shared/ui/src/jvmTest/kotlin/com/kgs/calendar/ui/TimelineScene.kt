@@ -33,6 +33,7 @@ internal class TimelineScene(
     chrome: CalendarChrome = CalendarChrome.Desktop,
     private val width: Int = 1200,
     private val height: Int = 800,
+    landscape: Boolean = true,
 ) : AutoCloseable {
     var state by mutableStateOf(
         CalendarUiState(
@@ -77,7 +78,7 @@ internal class TimelineScene(
                     initialTimeScrollApplied = true,
                     onInitialTimeScrollApplied = {},
                     monthMorphDay = selectedDate,
-                    isLandscape = true,
+                    isLandscape = landscape,
                 )
             }
         }
@@ -149,12 +150,12 @@ internal fun timedEvent(id: String, date: LocalDate, start: Int, end: Int, color
     allDay = allDay, recurrenceRule = null, isRecurring = false, color = color,
 )
 
-/** Where [color] is, to the exact shade: something see-through or fading has none of it. */
-internal fun Bitmap.boundsOf(color: Int): androidx.compose.ui.unit.IntRect? {
+/** Where [color] is, down to [untilY], to the exact shade: something see-through or fading has none of it. */
+internal fun Bitmap.boundsOf(color: Int, untilY: Int = height): androidx.compose.ui.unit.IntRect? {
     val pixels = java.nio.ByteBuffer.wrap(checkNotNull(readPixels(ImageInfo.makeN32Premul(width, height))))
         .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
     var left = Int.MAX_VALUE; var top = Int.MAX_VALUE; var right = -1; var bottom = -1
-    for (y in 0 until height) for (x in 0 until width) if (pixels[y * width + x] == color) {
+    for (y in 0 until untilY) for (x in 0 until width) if (pixels[y * width + x] == color) {
         if (x < left) left = x
         if (x > right) right = x
         if (y < top) top = y

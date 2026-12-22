@@ -16,6 +16,7 @@ class TimelineRenderingTest {
     private val thursday = LocalDate(2026, 11, 5)
     private val pink = 0xFFD81B60.toInt()
     private val teal = 0xFF00897B.toInt()
+    private val todayColor = 0xFF2563A8.toInt()
     private val events = listOf(
         timedEvent("thursday", thursday, 2, 5, pink, title = ""),
         timedEvent("friday", LocalDate(2026, 11, 6), 6, 9, teal, title = ""),
@@ -65,6 +66,31 @@ class TimelineRenderingTest {
         }
         assertEquals(week, scene.settle().boundsOf(pink))
         assertEquals(CalendarViewMode.ThreeDay, scene.state.selectedView)
+    }
+
+    /** On a phone the date is smaller in the week than in the day: it grows and shrinks with the columns. */
+    @Test
+    fun theDateChangesItsSizeSteadily() {
+        val today = java.time.LocalDate.now().let { LocalDate(it.year, it.monthValue, it.dayOfMonth) }
+        TimelineScene(emptyList(), today, chrome = CalendarChrome.Mobile, width = 360, landscape = false).use { scene ->
+            // The weekday and the circle, both in this colour.
+            fun date(bitmap: org.jetbrains.skia.Bitmap) = assertNotNull(bitmap.boundsOf(todayColor, untilY = 80))
+            fun assertSteady(view: CalendarViewMode, inOrder: (Int, Int) -> Boolean) {
+                scene.state = scene.state.copy(selectedView = view)
+                var before = date(scene.frame())
+                repeat(45) { index ->
+                    val now = date(scene.frame())
+                    assertTrue(inOrder(before.height, now.height) && abs(before.height - now.height) <= 2, "Frame $index goes from $before to $now")
+                    assertTrue(abs(before.top - now.top) <= 2, "The date jumps in frame $index from $before to $now")
+                    before = now
+                }
+            }
+            val week = date(scene.settle())
+            assertSteady(CalendarViewMode.Day) { before, now -> now >= before - 1 }
+            assertTrue(date(scene.settle()).height >= week.height + 8, "The date is as small in the day as in the week")
+            assertSteady(CalendarViewMode.ThreeDay) { before, now -> now <= before + 1 }
+            assertEquals(week, date(scene.settle()))
+        }
     }
 
     private fun TimelineScene.assertCardGrows(from: Int) = assertSteadyCard(from) { before, now -> now >= before - 1 }

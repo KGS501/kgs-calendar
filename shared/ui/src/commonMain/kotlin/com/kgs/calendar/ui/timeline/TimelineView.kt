@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -104,7 +105,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.ui.input.key.key
@@ -1175,6 +1178,13 @@ fun TimelineView(
                 LocalTimelineDraggedItem provides draggedItemKey,
             ) {
             val playingGeometry = morphGeometry.takeIf { playingMorph != null }
+            // Narrow columns have a smaller date. Zooming from or to them, the date's size goes along.
+            val headerCompactness: (() -> Float)? =
+                if (playingGeometry != null && isCompactDayHeader(with(density) { pagerDayWidthPx.toDp() })) {
+                    { 1f - morphProgress() }
+                } else {
+                    null
+                }
             val pagerFlingBehavior = if (fullWeekPagingEnabled) fullWeekFlingBehavior else fallbackPagerFlingBehavior
             HorizontalPager(
                 state = pagerState,
@@ -1252,6 +1262,7 @@ fun TimelineView(
                     dayHeaderHeight = animatedDayHeaderHeight,
                     weekLabelHeight = animatedWeekLabelHeight,
                     dayHeaderMode = headerPresentation.mode,
+                    dayHeaderCompactness = headerCompactness,
                 )
                 }
             }
@@ -1680,23 +1691,44 @@ private fun CalendarWeekHeaderBand(
     }
 }
 
+/** The sizes of a portrait day header: the weekday above the date in its circle. */
+private class DayHeaderSizes(
+    val circle: Dp,
+    val weekdayFont: TextUnit,
+    val weekdayLine: TextUnit,
+    val dayFont: TextUnit,
+    val dayLine: TextUnit,
+)
+
+private val RegularDayHeaderSizes = DayHeaderSizes(40.dp, 14.sp, 16.sp, 22.sp, 24.sp)
+private val CompactDayHeaderSizes = DayHeaderSizes(32.dp, 11.sp, 13.sp, 17.sp, 19.sp)
+
+private fun isCompactDayHeader(width: Dp): Boolean = width < 44.dp
+
+/**
+ * [morphCompactness] is set while the timeline zooms between the day and columns with a compact header:
+ * 0 draws the regular header, 1 exactly the compact one. Only drawing follows it, nothing is composed or
+ * laid out anew.
+ */
 @Composable
 private fun DayHeader(
     day: LocalDate,
     selected: Boolean,
     mode: TimelineDayHeaderMode,
     initialWidthPx: Float,
+    morphCompactness: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Only a change between the two sizes recomposes the header, not every width in between.
     val density = LocalDensity.current
-    var compact by remember { mutableStateOf(with(density) { initialWidthPx.toDp() } < 44.dp) }
+    var compactWidth by remember { mutableStateOf(isCompactDayHeader(with(density) { initialWidthPx.toDp() })) }
+    val compact = morphCompactness == null && compactWidth
     val locale = LocalAppLocale.current
     val weekday = remember(day, locale) {
         day.format(DateTimeFormatter.ofPattern("EE", locale)).replace(".", "")
     }
     Box(
-        modifier = modifier.onSizeChanged { compact = with(density) { it.width.toDp() } < 44.dp },
+        modifier = modifier.onSizeChanged { compactWidth = isCompactDayHeader(with(density) { it.width.toDp() }) },
         contentAlignment = Alignment.Center,
     ) {
         val selectedDayTextColor = if (MaterialTheme.colorScheme.background.isDark()) {
@@ -1704,34 +1736,62 @@ private fun DayHeader(
         } else {
             Color.White
         }
-        val circleSize = if (compact) 32.dp else 40.dp
-        val weekdayFont = if (compact) 11.sp else 14.sp
-        val weekdayLine = if (compact) 13.sp else 16.sp
-        val dayFont = if (compact) 17.sp else 22.sp
-        val dayLine = if (compact) 19.sp else 24.sp
+        val sizes = if (compact) CompactDayHeaderSizes else RegularDayHeaderSizes
         when (mode) {
             TimelineDayHeaderMode.Portrait -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     weekday,
                     color = if (selected) WarmBrown else WarmInk,
                     fontWeight = FontWeight.Bold,
-                    fontSize = weekdayFont,
-                    lineHeight = weekdayLine,
+                    modifier = if (morphCompactness == null) Modifier else Modifier.graphicsLayer {
+                        val regular = RegularDayHeaderSizes
+                        val target = CompactDayHeaderSizes
+                        val progress = morphCompactness()
+                        val scale = lerp(1f, target.weekdayFont.value / regular.weekdayFont.value, progress)
+                        scaleX = scale
+                        scaleY = scale
+                        // The header is centred, so the weekday's middle is half a circle above it.
+                        translationY = progress * (regular.circle - target.circle).toPx() / 2f
+                    },
+                    fontSize = sizes.weekdayFont,
+                    lineHeight = sizes.weekdayLine,
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                 )
                 Box(
                     modifier = Modifier
-                        .size(circleSize)
+                        .then(
+                            if (morphCompactness == null) Modifier else Modifier.graphicsLayer {
+                                val regular = RegularDayHeaderSizes
+                                val target = CompactDayHeaderSizes
+                                val progress = morphCompactness()
+                                val scale = lerp(1f, target.circle / regular.circle, progress)
+                                scaleX = scale
+                                scaleY = scale
+                                // And the circle's middle is half a weekday line below it.
+                                translationY = -progress * (regular.weekdayLine.toPx() - target.weekdayLine.toPx()) / 2f
+                            },
+                        )
+                        // The regular circle may be wider than a compact column.
+                        .requiredSize(sizes.circle)
                         .clip(CircleShape)
                         .background(if (selected) WarmBrown else Color.Transparent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         day.dayOfMonth.toString(),
+                        modifier = if (morphCompactness == null) Modifier else Modifier.graphicsLayer {
+                            val regular = RegularDayHeaderSizes
+                            val target = CompactDayHeaderSizes
+                            // On top of the circle's scale, for the exact font size at the end.
+                            val font = lerp(1f, target.dayFont.value / regular.dayFont.value, morphCompactness())
+                            val scale = font / lerp(1f, target.circle / regular.circle, morphCompactness())
+                            scaleX = scale
+                            scaleY = scale
+                        },
                         color = if (selected) selectedDayTextColor else WarmInk,
-                        fontSize = dayFont,
-                        lineHeight = dayLine,
+                        fontSize = sizes.dayFont,
+                        lineHeight = sizes.dayLine,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
@@ -1832,6 +1892,7 @@ private fun DayPagerColumn(
     dayHeaderHeight: Dp = DayHeaderHeight,
     weekLabelHeight: Dp = 0.dp,
     dayHeaderMode: TimelineDayHeaderMode = TimelineDayHeaderMode.Portrait,
+    dayHeaderCompactness: (() -> Float)? = null,
 ) {
     // Just the day's own content (header + timed grid + cards). The month-cell <-> day morph is
     // now applied one level up, on the whole timeline Row (so the time bar and all-day band scale
@@ -1851,6 +1912,7 @@ private fun DayPagerColumn(
             selected = day == LocalCalendarTimeSnapshot.current.today,
             mode = dayHeaderMode,
             initialWidthPx = dayWidthPx,
+            morphCompactness = dayHeaderCompactness,
             modifier = Modifier
                 .zIndex(4f)
                 .height(dayHeaderHeight)
