@@ -14,7 +14,8 @@ kotlin {
     }
     jvm()
     iosArm64()
-    iosX64()
+    // Intel Mac simulators only; see settings.gradle.kts.
+    if (providers.gradleProperty("kgsIosX64").orNull == "true") iosX64()
     iosSimulatorArm64()
     jvmToolchain(libs.versions.jvmTarget.get().toInt())
 
@@ -58,7 +59,8 @@ room {
 }
 
 dependencies {
-    listOf("kspAndroid", "kspJvm", "kspIosX64", "kspIosArm64", "kspIosSimulatorArm64").forEach { configuration ->
+    val iosX64 = if (providers.gradleProperty("kgsIosX64").orNull == "true") listOf("kspIosX64") else emptyList()
+    (listOf("kspAndroid", "kspJvm", "kspIosArm64", "kspIosSimulatorArm64") + iosX64).forEach { configuration ->
         add(configuration, libs.androidx.room.compiler)
     }
 }

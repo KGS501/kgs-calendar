@@ -98,7 +98,10 @@ builds need no development team; physical devices need your own signing configur
 
 Shared tests on an Apple Silicon simulator: `bash gradlew :core:shared:iosSimulatorArm64Test
 :shared:ui:iosSimulatorArm64Test --max-workers=1` (one command). Intel Macs use the `iosX64`
-target: build with `ARCHS=x86_64` for an Intel simulator. The `iOS device archive` job in the `CI` workflow builds an unsigned Release
+target: build with `ARCHS=x86_64` for an Intel simulator. That target is left out of other builds, because
+AndroidX DataStore stopped supporting it after 1.3.0-alpha03; `tools/build-apple-framework.sh` turns it on
+with `-PkgsIosX64=true` when Xcode builds for `x86_64`, which also selects that DataStore version. Add the
+property yourself when you run Gradle directly, for example for `iosX64Test`. The `iOS device archive` job in the `CI` workflow builds an unsigned Release
 archive for physical iPhone/iPad devices on an Apple Silicon macOS runner using Xcode 26.0.1.
 It validates the packaged icon, privacy manifest, device support and app identity. It is a build
 and packaging gate, not a visual or interaction test. Check that workflow before merging;
