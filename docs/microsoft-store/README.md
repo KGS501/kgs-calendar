@@ -90,7 +90,14 @@ panel pinned. The dark pair uses dark mode.
 
 1. Increment the preview suffix of `kgsAppVersion` in `gradle.properties` for every
    testing build. The Store only takes a higher version.
-   The package's version comes from it, and its last number is always 0.
+   The package's version comes from it, and its last number is always 0. Windows only takes
+   plain numbers, so the beta number goes into the third one: V.x.y.z-n is x.y.(z*100+n) and the
+   final V.x.y.z is x.y.(z*100+99), e.g. V.2.1.1-3 is 2.1.103.0 and V.2.1.1 is 2.1.199.0. The 2.1.0
+   betas are one higher (V.2.1.0-5 is 2.1.6.0), because two builds both carried V.2.1.0-1; V.2.1.0
+   itself is 2.1.99.0. The app's About page always shows the real name.
+   `desktopApp/windows-versions.txt` lists every version Windows already has. Packaging stops if a
+   version would be reused for another build or isn't higher; add a line whenever a Windows build is
+   uploaded to the Store or a GitHub release.
 2. Run the workflow and upload the new `.msix` in a new submission.
 
 Store users then get it automatically.

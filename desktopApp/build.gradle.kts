@@ -13,8 +13,10 @@ plugins {
 // Every testing build increments the visible suffix. Production drops it.
 val appVersionName = providers.gradleProperty("kgsAppVersion").get()
 
-// Reserve the last slot of each patch for production, after all its previews.
-// The first two 2.1.0 flights both displayed -1, so that series has one extra slot in use.
+// Windows needs MAJOR.MINOR.BUILD: V.x.y.z-n becomes x.y.(z*100+n), and the final V.x.y.z takes the
+// last slot, x.y.(z*100+99), above all its previews. The first two 2.1.0 flights both displayed -1,
+// so the 2.1.0 previews are one higher (V.2.1.0-5 is 2.1.6) until V.2.1.0. windows-versions.txt
+// lists every version Windows already has.
 val installerVersion: String = run {
     val match = Regex("""V\.(\d+)\.(\d+)\.(\d+)(?:-(\d+))?""").matchEntire(appVersionName)
         ?: error("Unexpected version name $appVersionName")
@@ -110,6 +112,42 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 // makeappx and makepri from the Windows SDK: the folder WINDOWS_SDK_BIN names, or an installed SDK.
 // `-PmsixTest` makes a package with a test identity, for signing with a test certificate and trying it
 // out (see docs/microsoft-store.md). The Store signs the real one itself and only takes one without it.
+/**
+ * Windows only ever takes a higher version, and a version once used belongs to that build: refuses
+ * a version listed in windows-versions.txt under another name, or an unlisted one that isn't higher
+ * than every listed version.
+ */
+abstract class CheckWindowsVersionTask : DefaultTask() {
+    @get:Input abstract val version: Property<String>
+    @get:Input abstract val versionName: Property<String>
+    @get:InputFile abstract val usedVersions: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val used = usedVersions.get().asFile.readLines()
+            .map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }
+            .map { line -> line.split(Regex("""\s+""")).let { it[0] to it[1] } }
+        fun parts(value: String) = value.split('.').map { it.toInt() }
+        val byVersion = compareBy<List<Int>>({ it[0] }, { it[1] }, { it[2] })
+        val current = version.get()
+        val name = versionName.get()
+        val sameVersion = used.filter { it.first == current }
+        if (sameVersion.isNotEmpty()) {
+            if (sameVersion.none { it.second == name }) {
+                throw GradleException("Windows version $current already belongs to ${sameVersion.first().second}, not $name")
+            }
+            return
+        }
+        val highest = used.maxWithOrNull(compareBy(byVersion) { parts(it.first) }) ?: return
+        if (byVersion.compare(parts(current), parts(highest.first)) <= 0) {
+            throw GradleException(
+                "Windows version $current ($name) is not above ${highest.first} (${highest.second}), " +
+                    "which Windows already has. See windows-versions.txt.",
+            )
+        }
+    }
+}
+
 abstract class PackageMsixTask : DefaultTask() {
     @get:InputDirectory abstract val app: DirectoryProperty
     @get:InputDirectory abstract val template: DirectoryProperty
@@ -235,6 +273,14 @@ abstract class PackageMsixTask : DefaultTask() {
     }
 }
 
+val checkWindowsVersion = tasks.register<CheckWindowsVersionTask>("checkWindowsVersion") {
+    group = "verification"
+    description = "Checks that the Windows version is new (see windows-versions.txt)."
+    version.set(installerVersion)
+    versionName.set(appVersionName)
+    usedVersions.set(layout.projectDirectory.file("windows-versions.txt"))
+}
+
 tasks.register<PackageMsixTask>("packageMsix") {
     group = "compose desktop"
     description = "Builds the Microsoft Store package (.msix)."
@@ -244,7 +290,12 @@ tasks.register<PackageMsixTask>("packageMsix") {
     version.set(installerVersion)
     testPackage.set(providers.gradleProperty("msixTest").isPresent)
     outputDir.set(layout.buildDirectory.dir("msix"))
-    dependsOn("createDistributable")
+    dependsOn("createDistributable", checkWindowsVersion)
+}
+
+// The installers carry the same version as the Store package.
+tasks.matching { it.name.matches(Regex("package(Release)?(Msi|Exe)")) }.configureEach {
+    dependsOn(checkWindowsVersion)
 }
 
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {

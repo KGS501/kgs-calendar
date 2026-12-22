@@ -1,0 +1,16 @@
+# Windows package versions already given to the Microsoft Store or a GitHub release, oldest first.
+# Windows needs plain numbers that only ever go up, so a version is never reused for another build.
+# The build refuses a version listed here under another name, and an unlisted one that isn't higher
+# than every version here. Add a line whenever a Windows build leaves this machine.
+#
+# Mapping (see installerVersion in build.gradle.kts): V.x.y.z-n -> x.y.(z*100+n), final V.x.y.z ->
+# x.y.(z*100+99). The 2.1.0 betas are one higher (2.1.0-n -> 2.1.(n+1)) because two builds both
+# carried V.2.1.0-1; that ends with V.2.1.0 (2.1.99).
+2.0.100 V.2.0.1
+2.0.201 V.2.0.2-1
+2.0.202 V.2.0.2
+2.1.1 V.2.1.0-1
+2.1.2 V.2.1.0-1
+2.1.3 V.2.1.0-2
+2.1.4 V.2.1.0-3
+2.1.6 V.2.1.0-5
