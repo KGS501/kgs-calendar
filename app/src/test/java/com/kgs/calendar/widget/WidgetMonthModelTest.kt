@@ -113,6 +113,22 @@ class WidgetMonthModelTest {
     }
 
     @Test
+    fun narrowMonthCellsKeepTheOverflowCountOffTheDayNumber() {
+        val narrow = WidgetMonthRenderSpec(WidgetSizeBucket.Tiny, weekCellHeightDp = 42, cellContentWidthDp = 23f)
+        assertTrue(narrow.showsOverflowBelow(3, fontScale = 1f))
+        assertFalse(narrow.copy(cellContentWidthDp = 44f).showsOverflowBelow(3, fontScale = 1f))
+        // The count needs a line of its own, so one row of dots makes way for it.
+        assertEquals(2 to 2, narrow.copy(weekCellHeightDp = 44).miniDotRowCountsFor(7, overflowBelow = true))
+        assertEquals(2 to 0, narrow.copy(weekCellHeightDp = 38).miniDotRowCountsFor(7, overflowBelow = true))
+        assertEquals(2 to 2, narrow.copy(weekCellHeightDp = 38).miniDotRowCountsFor(4, overflowBelow = true))
+
+        val text = WidgetMonthRenderSpec(WidgetSizeBucket.Compact, weekCellHeightDp = 50, cellContentWidthDp = 31f)
+        assertFalse(text.showsOverflowBelow(3, fontScale = 1f))
+        assertEquals(3.7f, text.dayRowPaddingDp(3, fontScale = 1f), 0.01f)
+        assertEquals(8f, text.copy(cellContentWidthDp = 45f).dayRowPaddingDp(3, fontScale = 1f), 0.01f)
+    }
+
+    @Test
     fun monthLayoutKeepsTenLanesAvailableForDotRendering() {
         val month = YearMonth.of(2026, 6)
         val start = WidgetMonthModel.gridStart(month, DayOfWeek.MONDAY)

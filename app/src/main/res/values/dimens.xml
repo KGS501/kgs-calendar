@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="widget_list_fade_height">14dp</dimen>
+    <dimen name="widget_corner_radius">22dp</dimen>
+    <!-- Android clips a widget to its rounded background from version 12 on. Before, the fade
+         has to round its own corners, and it needs their full height for that. -->
+    <dimen name="widget_bottom_fade_height">22dp</dimen>
+    <dimen name="widget_bottom_fade_corner_radius">@dimen/widget_corner_radius</dimen>
     <dimen name="widget_padding">12dp</dimen>
     <!-- Rows share transparent space so their glow can cross the gap while the host clips
          each adapter item. 11 dp above + 7 dp below - 12 dp overlap = 6 dp at rest. -->

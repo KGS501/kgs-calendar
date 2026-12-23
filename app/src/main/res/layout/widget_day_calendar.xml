@@ -132,17 +132,41 @@
                 android:textSize="24sp" />
         </FrameLayout>
 
-        <ImageView
-            android:id="@+id/widget_day_timeline_art"
+        <!-- Before Android 12. The negative margin lets the bitmap be taller than its viewport, so
+             it keeps its proportions; clipping to the padding cuts it off at the bottom. -->
+        <FrameLayout
+            android:id="@+id/widget_day_bitmap_viewport"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginStart="-12dp"
-            android:layout_marginTop="0dp"
+            android:layout_marginTop="6dp"
             android:layout_marginEnd="-12dp"
             android:layout_weight="1"
-            android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:visibility="gone" />
+            android:clipToPadding="true"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/widget_day_timeline_art"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top"
+                android:layout_marginBottom="-2000dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+
+            <TextView
+                android:id="@+id/widget_day_bitmap_fade"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/widget_list_fade_height"
+                android:layout_gravity="bottom"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_top_fade"
+                android:rotation="180"
+                android:text="" />
+        </FrameLayout>
 
         <FrameLayout
             android:id="@+id/widget_day_all_day_section"
@@ -209,7 +233,7 @@
     <TextView
         android:id="@+id/widget_bottom_fade"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/widget_list_fade_height"
+        android:layout_height="@dimen/widget_bottom_fade_height"
         android:layout_gravity="bottom"
         android:background="@drawable/widget_bottom_fade"
         android:clickable="false"

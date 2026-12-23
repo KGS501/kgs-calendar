@@ -5,7 +5,6 @@ import kotlinx.datetime.*
 import android.appwidget.AppWidgetManager
 import android.os.Bundle
 import android.os.SystemClock
-import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.WidgetDependencies
 import com.kgs.calendar.widget.WIDGET_MULTI_CONTENT_PADDING_DP
@@ -139,7 +138,7 @@ internal class WidgetSnapshotLoader(
         val today = dataSource.snapshotDate
         val size = WidgetSize.from(options, KgsWidgetKind.Multi)
         val contentHeightDp = (size.heightDp - WIDGET_MULTI_CONTENT_PADDING_DP).coerceAtLeast(2)
-        val monthPercent = SettingsStore.normalizeMultiWidgetMonthPercent(settings.multiWidgetMonthPercent)
+        val monthPercent = settings.multiMonthPercent()
         val monthPanelHeightDp = ((contentHeightDp * monthPercent) / 100f)
             .roundToInt()
             .coerceIn(1, contentHeightDp - 1)

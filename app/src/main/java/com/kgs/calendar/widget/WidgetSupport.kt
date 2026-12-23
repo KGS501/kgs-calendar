@@ -37,6 +37,9 @@ internal const val WIDGET_DAY_LIST_SIDE_BLEED_DP = 0f
 internal const val WIDGET_DAY_ROW_SIDE_INSET_DP = 0f
 internal const val WIDGET_DAY_HEADER_HEIGHT_DP = 38
 internal const val WIDGET_DAY_TIMELINE_TOP_MARGIN_DP = 6
+// Nothing clips a widget to its round corners before Android 12: these keep the bitmap out of them.
+internal const val WIDGET_DAY_BITMAP_BOTTOM_MARGIN_DP = 10
+internal const val WIDGET_DAY_BITMAP_RIGHT_INSET_DP = 4f
 internal const val WIDGET_DAY_HOUR_ROW_HEIGHT_DP = 46
 internal const val WIDGET_DAY_ALL_DAY_CARD_HEIGHT_DP = 24
 internal const val WIDGET_DAY_ALL_DAY_TOP_PADDING_DP = 7f

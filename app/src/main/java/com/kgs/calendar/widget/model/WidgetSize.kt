@@ -30,6 +30,13 @@ internal data class WidgetSize(
             return listOf(from(options, kind))
         }
 
+        /** The size in landscape, when it differs from the portrait size that [from] returns. */
+        fun landscape(options: Bundle, kind: KgsWidgetKind): WidgetSize? {
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            return WidgetSize(width, height).takeIf { width > 0 && height > 0 && it != from(options, kind) }
+        }
+
         fun from(options: Bundle, kind: KgsWidgetKind): WidgetSize {
             val fallback = when (kind) {
                 KgsWidgetKind.Month -> 320 to 320

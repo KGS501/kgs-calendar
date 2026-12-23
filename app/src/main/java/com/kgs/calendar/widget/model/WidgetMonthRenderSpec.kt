@@ -14,6 +14,13 @@ internal const val WIDGET_MONTH_DOTS_PER_ROW = 5
 private const val WIDGET_MONTH_MAX_DOTS = 10
 private const val WIDGET_MONTH_DOT_SLOT_WIDTH_DP = 10f
 private const val WIDGET_MONTH_CELL_HORIZONTAL_MARGIN_DP = 2f
+private const val WIDGET_MONTH_CELL_VERTICAL_MARGIN_DP = 2
+private const val WIDGET_MONTH_DOT_AREA_TOP_DP = 15
+private const val WIDGET_MONTH_OVERFLOW_ROW_HEIGHT_DP = 9
+private const val WIDGET_MONTH_MINI_OVERFLOW_TEXT_SP = 7f
+private const val WIDGET_MONTH_OVERFLOW_TEXT_SP = 8f
+private const val WIDGET_MONTH_DAY_ROW_PADDING_DP = 8f
+private const val WIDGET_MONTH_MIN_DAY_ROW_PADDING_DP = 3f
 
 internal enum class WidgetSizeBucket(
     val remoteSize: SizeF,
@@ -140,18 +147,25 @@ internal data class WidgetMonthRenderSpec(
         return candidateCapacity
     }
 
-    fun miniDotCapacityFor(totalItemCount: Int): Int {
+    fun miniDotCapacityFor(totalItemCount: Int): Int = miniDotCapacityFor(totalItemCount, miniDotRowsThatFit())
+
+    private fun miniDotCapacityFor(totalItemCount: Int, rows: Int): Int {
         if (!usesDotCells || totalItemCount <= 0) return 0
-        val rowsThatFit = miniDotRowsThatFit()
-        return minOf(WIDGET_MONTH_MAX_DOTS, rowsThatFit * miniDotsPerRow(), totalItemCount)
+        return minOf(WIDGET_MONTH_MAX_DOTS, rows * miniDotsPerRow(), totalItemCount)
     }
 
-    fun miniDotRowCountsFor(totalItemCount: Int): Pair<Int, Int> {
-        val visibleCount = miniDotCapacityFor(totalItemCount)
+    /** With [overflowBelow], leaves room for the "+N" line under the dots when some items stay hidden. */
+    fun miniDotRowCountsFor(totalItemCount: Int, overflowBelow: Boolean = false): Pair<Int, Int> {
+        var rows = miniDotRowsThatFit()
+        if (overflowBelow && miniDotCapacityFor(totalItemCount, rows) < totalItemCount) {
+            val room = weekCellHeightDp - WIDGET_MONTH_CELL_VERTICAL_MARGIN_DP -
+                WIDGET_MONTH_DOT_AREA_TOP_DP - WIDGET_MONTH_OVERFLOW_ROW_HEIGHT_DP
+            rows = minOf(rows, (room / WIDGET_MONTH_MINI_DOT_ROW_HEIGHT_DP).coerceAtLeast(0))
+        }
+        val visibleCount = miniDotCapacityFor(totalItemCount, rows)
         if (visibleCount <= 0) return 0 to 0
         val dotsPerRow = miniDotsPerRow()
-        if (dotsPerRow <= 0 || miniDotRowsThatFit() <= 0) return 0 to 0
-        if (miniDotRowsThatFit() == 1 || visibleCount <= dotsPerRow) {
+        if (rows == 1 || visibleCount <= dotsPerRow) {
             return visibleCount to 0
         }
         val secondRow = (visibleCount / 2).coerceAtMost(dotsPerRow)
@@ -166,6 +180,20 @@ internal data class WidgetMonthRenderSpec(
 
     fun spanChipWidthDp(span: Int): Float =
         (weekContentWidthDp / 7f * span.coerceIn(1, 7)).coerceAtLeast(1f)
+
+    /** Side padding of the day number and "+[hiddenItemCount]", reduced in narrow cells to keep them apart. */
+    fun dayRowPaddingDp(hiddenItemCount: Int, fontScale: Float): Float {
+        val overflowSp = if (usesDotCells) WIDGET_MONTH_MINI_OVERFLOW_TEXT_SP else WIDGET_MONTH_OVERFLOW_TEXT_SP
+        val overflowChars = 1 + hiddenItemCount.toString().length
+        // Digits are about 0.6 em wide; 2 dp stay free between the two texts.
+        val text = (2 * dayTextSp + overflowChars * overflowSp) * 0.6f * fontScale + 2f
+        return ((cellContentWidthDp - text) / 2f)
+            .coerceIn(WIDGET_MONTH_MIN_DAY_ROW_PADDING_DP, WIDGET_MONTH_DAY_ROW_PADDING_DP)
+    }
+
+    /** Dot cells have room for the count under the dots when it does not fit beside the day number. */
+    fun showsOverflowBelow(hiddenItemCount: Int, fontScale: Float): Boolean =
+        usesDotCells && dayRowPaddingDp(hiddenItemCount, fontScale) < WIDGET_MONTH_DAY_ROW_PADDING_DP
 
     fun showMiniOverflow(hiddenItemCount: Int): Boolean = hiddenItemCount > 0
 

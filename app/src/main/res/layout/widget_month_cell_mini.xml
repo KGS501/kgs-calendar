@@ -114,6 +114,18 @@
                 android:id="@+id/widget_month_dot_10"
                 style="@style/WidgetMonthDot" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_month_overflow_below"
+            android:layout_width="match_parent"
+            android:layout_height="9dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#526173"
+            android:textSize="7sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

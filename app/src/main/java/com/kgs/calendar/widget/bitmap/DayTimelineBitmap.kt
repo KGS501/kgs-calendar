@@ -11,13 +11,14 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import com.kgs.calendar.widget.WIDGET_DAY_END_HOUR
 import com.kgs.calendar.widget.WIDGET_DAY_HEADER_HEIGHT_DP
+import com.kgs.calendar.widget.WIDGET_DAY_BITMAP_BOTTOM_MARGIN_DP
+import com.kgs.calendar.widget.WIDGET_DAY_BITMAP_RIGHT_INSET_DP
 import com.kgs.calendar.widget.WIDGET_DAY_ROOT_PADDING_DP
-import com.kgs.calendar.widget.WIDGET_DAY_START_HOUR
 import com.kgs.calendar.widget.WIDGET_DAY_TIMELINE_TOP_MARGIN_DP
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.WidgetDayTimedLayout
+import com.kgs.calendar.widget.model.bitmapDayHours
 import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
 import com.kgs.calendar.widget.model.WidgetDayTimeline
 import com.kgs.calendar.widget.model.WidgetSize
@@ -37,36 +38,27 @@ import com.kgs.calendar.time.ZoneId
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/**
+ * The day for launchers before Android 12. Launchers report a size that is some percent off, so the
+ * layout scales this bitmap by its width only and cuts off what does not fit at the bottom.
+ */
 internal fun dayTimelineBitmap(
     context: Context,
     zoneId: ZoneId,
     size: WidgetSize,
     palette: WidgetPalette,
     timeline: WidgetDayTimeline,
+    firstVisibleHour: Int,
 ): Bitmap {
     val density = context.resources.displayMetrics.density
     val widthDp = size.widthDp.coerceAtLeast(120)
     val heightDp = (
         size.heightDp -
-            WIDGET_DAY_ROOT_PADDING_DP * 2 -
+            WIDGET_DAY_ROOT_PADDING_DP -
             WIDGET_DAY_HEADER_HEIGHT_DP -
-            WIDGET_DAY_TIMELINE_TOP_MARGIN_DP
-        ).coerceAtLeast(96)
-    val bitmap = Bitmap.createBitmap(
-        (widthDp * density).roundToInt().coerceAtLeast(1),
-        (heightDp * density).roundToInt().coerceAtLeast(1),
-        Bitmap.Config.RGB_565,
-    )
-    val canvas = Canvas(bitmap)
-    canvas.drawColor(palette.rootBackgroundColor)
-    canvas.scale(density, density)
-
-    val dark = palette.rootBackgroundColor.isDarkColor()
-    val slotColor = if (dark) 0xFF182534.toInt() else 0xFFFAFCFF.toInt()
-    val slotLine = if (dark) 0xFF35475B.toInt() else 0xFFD2E0EF.toInt()
-    val timeColumnWidth = if (widthDp < 230) 28f else 30f
-    val gridLeft = timeColumnWidth
-    val gridWidth = (widthDp - gridLeft).coerceAtLeast(1f)
+            WIDGET_DAY_TIMELINE_TOP_MARGIN_DP -
+            WIDGET_DAY_BITMAP_BOTTOM_MARGIN_DP
+        ).coerceAtLeast(1)
     val allDayRows = when {
         timeline.allDayItems.isEmpty() -> 0
         heightDp < 170 -> 1
@@ -75,9 +67,24 @@ internal fun dayTimelineBitmap(
     val allDayRowHeight = if (heightDp < 170) 17f else 20f
     val allDayHeight = if (allDayRows > 0) allDayRows * allDayRowHeight + 3f else 0f
     val timelineTop = allDayHeight + if (allDayHeight > 0f) 5f else 0f
-    val timelineHeight = (heightDp - timelineTop).coerceAtLeast(60f)
-    val hourCount = WIDGET_DAY_END_HOUR - WIDGET_DAY_START_HOUR + 1
-    val rowHeight = timelineHeight / hourCount.toFloat()
+    val hours = bitmapDayHours(heightDp - timelineTop, firstVisibleHour)
+    val hourCount = hours.count
+    val rowHeight = hours.rowHeightDp
+    val bitmap = Bitmap.createBitmap(
+        (widthDp * density).roundToInt().coerceAtLeast(1),
+        ((timelineTop + hourCount * rowHeight) * density).roundToInt().coerceAtLeast(1),
+        Bitmap.Config.ARGB_8888,
+    )
+    val canvas = Canvas(bitmap)
+    canvas.scale(density, density)
+
+    val dark = palette.rootBackgroundColor.isDarkColor()
+    val slotColor = if (dark) 0xFF182534.toInt() else 0xFFFAFCFF.toInt()
+    val slotLine = if (dark) 0xFF35475B.toInt() else 0xFFD2E0EF.toInt()
+    val timeColumnWidth = if (widthDp < 230) 28f else 30f
+    val gridLeft = timeColumnWidth
+    val gridRight = widthDp - WIDGET_DAY_BITMAP_RIGHT_INSET_DP
+    val gridWidth = (gridRight - gridLeft).coerceAtLeast(1f)
     val slotRadius = min(10f, rowHeight / 2.7f).coerceAtLeast(3f)
 
     val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -119,22 +126,22 @@ internal fun dayTimelineBitmap(
         val top = timelineTop + index * rowHeight + 1f
         val bottom = timelineTop + (index + 1) * rowHeight - 1f
         canvas.drawRoundRect(
-            RectF(gridLeft, top, widthDp.toFloat(), bottom.coerceAtLeast(top + 1f)),
+            RectF(gridLeft, top, gridRight, bottom.coerceAtLeast(top + 1f)),
             slotRadius,
             slotRadius,
             slotPaint,
         )
-        if (index % labelEvery == 0) {
-            val hour = WIDGET_DAY_START_HOUR + index
+        val hour = hours.first + index
+        if (hour % labelEvery == 0) {
             canvas.drawText("%02d:00".format(hour), timeColumnWidth / 2f, top + timePaint.textSize + 1f, timePaint)
         }
         if (index > 0) {
-            canvas.drawLine(gridLeft, top - 1f, widthDp.toFloat(), top - 1f, linePaint)
+            canvas.drawLine(gridLeft, top - 1f, gridRight, top - 1f, linePaint)
         }
     }
 
     layoutWidgetDayTimedItems(
-        timeline.timedItems, rowHeight, 0, hourCount * 60, timeline.fontScale,
+        timeline.timedItems, rowHeight, hours.first * 60, (hours.first + hourCount) * 60, timeline.fontScale,
         minimumHeight = if (rowHeight < 13f) 10f else 16f,
     ).forEach { layout ->
         drawDayTimedItem(
@@ -150,15 +157,15 @@ internal fun dayTimelineBitmap(
 
     if (timeline.day == LocalDate.now(zoneId)) {
         val now = LocalTime.now(zoneId)
-        if (now.hour in WIDGET_DAY_START_HOUR..WIDGET_DAY_END_HOUR) {
-            val minute = now.hour * 60 + now.minute - WIDGET_DAY_START_HOUR * 60
+        if (now.hour in hours.first until hours.first + hourCount) {
+            val minute = now.hour * 60 + now.minute - hours.first * 60
             val y = timelineTop + minute / 60f * rowHeight
             val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (dark) 0x9EFFFFFF.toInt() else 0x851D1511.toInt()
                 strokeWidth = 1f
                 strokeCap = Paint.Cap.ROUND
             }
-            canvas.drawLine(gridLeft, y, widthDp.toFloat(), y, nowPaint)
+            canvas.drawLine(gridLeft, y, gridRight, y, nowPaint)
             canvas.drawCircle(gridLeft, y, 2.4f, nowPaint)
         }
     }
