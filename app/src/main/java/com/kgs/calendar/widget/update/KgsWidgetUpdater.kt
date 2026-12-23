@@ -66,6 +66,10 @@ internal class KgsWidgetUpdater(private val widgets: WidgetDependencies) {
                 else -> renderer.renderDayUpdate(requireNotNull(day).copy(size = size))
             }
             val views = when {
+                // The day bitmap keeps its proportions, so each orientation needs its own.
+                day != null && Build.VERSION.SDK_INT < 31 -> WidgetSize.landscape(options, kind)
+                    ?.let { RemoteViews(renderSize(it), renderSize(sizes.single())) }
+                    ?: renderSize(sizes.single())
                 sizes.isEmpty() -> renderer.render(kind, id, options, collectionSnapshot = collection)
                 sizes.size == 1 -> renderSize(sizes.single())
                 Build.VERSION.SDK_INT >= 32 -> RemoteViews(sizes.associate {

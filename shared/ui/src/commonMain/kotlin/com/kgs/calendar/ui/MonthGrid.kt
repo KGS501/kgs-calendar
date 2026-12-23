@@ -904,6 +904,7 @@ internal fun MonthRowPillChip(
         tentative && CurrentDarkPalette -> Color.White
         tentative -> Color(0xFF17202A)
         bg.isDark() && !cancelled && !candidate.completed -> Color.White
+        CurrentDarkPalette && fill.isDarkOnDarkSurface() -> Color.White
         else -> Color(0xFF1C1A18)
     }
     val hasEdgeFade = leftSolidStart > 0.005f || rightSolidEnd < 0.995f
@@ -1012,6 +1013,7 @@ private fun MonthPillChip(pill: MonthPill, morphEnabled: Boolean = false) {
         tentative && CurrentDarkPalette -> Color.White
         tentative -> Color(0xFF17202A)
         bg.isDark() && !cancelled && !pill.completed -> Color.White
+        CurrentDarkPalette && fill.isDarkOnDarkSurface() -> Color.White
         else -> Color(0xFF1C1A18)
     }
     val shape = continuationShape(pill.continuesFromPrevious, pill.continuesToNext)

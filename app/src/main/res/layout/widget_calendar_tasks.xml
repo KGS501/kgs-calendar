@@ -162,7 +162,7 @@
     <TextView
         android:id="@+id/widget_bottom_fade"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/widget_list_fade_height"
+        android:layout_height="@dimen/widget_bottom_fade_height"
         android:layout_gravity="bottom"
         android:background="@drawable/widget_bottom_fade"
         android:clickable="false"

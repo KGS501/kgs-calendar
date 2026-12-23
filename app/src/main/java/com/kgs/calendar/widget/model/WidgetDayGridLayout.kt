@@ -8,6 +8,7 @@ import com.kgs.calendar.widget.WIDGET_DAY_START_HOUR
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import com.kgs.calendar.time.ZoneId
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -21,13 +22,7 @@ internal fun widgetDayGridRows(
     val now = LocalTime.now(zoneId)
     val hourRowHeightDp = settings.dayWidgetHourRowHeightDp()
     val useCurrentHourStart = settings.dayWidgetStartAtCurrentHour && timeline.day == today
-    val firstVisibleHour = if (useCurrentHourStart) {
-        now.hour.coerceIn(WIDGET_DAY_START_HOUR, WIDGET_DAY_END_HOUR)
-    } else if (settings.dayWidgetStartAtCurrentHour) {
-        WIDGET_DAY_START_HOUR
-    } else {
-        settings.dayWidgetStartHour.coerceIn(WIDGET_DAY_START_HOUR, WIDGET_DAY_END_HOUR)
-    }
+    val firstVisibleHour = settings.firstVisibleDayHour(timeline.day, today, now)
     val primaryRows = dayGridRowsForTimeline(
         timeline = timeline,
         settings = settings,
@@ -58,6 +53,33 @@ internal fun widgetDayGridRows(
     )
     return primaryRows + boundaryRow + nextRows
 }
+
+internal fun WidgetRenderSettings.firstVisibleDayHour(day: LocalDate, today: LocalDate, now: LocalTime): Int = when {
+    !dayWidgetStartAtCurrentHour -> dayWidgetStartHour
+    day == today -> now.hour
+    else -> WIDGET_DAY_START_HOUR
+}.coerceIn(WIDGET_DAY_START_HOUR, WIDGET_DAY_END_HOUR)
+
+internal data class BitmapDayHours(val first: Int, val count: Int, val rowHeightDp: Float)
+
+/**
+ * The hours the pre-Android 12 bitmap shows. It cannot scroll, so it holds the whole day as long as
+ * the rows stay legible. Otherwise it starts at [firstVisibleHour] and holds more hours than should
+ * fit in [availableDp], because the widget can be taller than the launcher says.
+ */
+internal fun bitmapDayHours(availableDp: Float, firstVisibleHour: Int): BitmapDayHours {
+    val allHours = WIDGET_DAY_END_HOUR - WIDGET_DAY_START_HOUR + 1
+    val wholeDayRow = (availableDp - BITMAP_DAY_FADE_DP) / allHours
+    if (wholeDayRow >= BITMAP_DAY_MIN_ROW_DP) return BitmapDayHours(WIDGET_DAY_START_HOUR, allHours, wholeDayRow)
+    val fitting = ceil(availableDp / BITMAP_DAY_WINDOW_ROW_DP).toInt().coerceIn(1, allHours)
+    val first = firstVisibleHour.coerceIn(WIDGET_DAY_START_HOUR, WIDGET_DAY_END_HOUR + 1 - fitting)
+    val drawn = (fitting * 2).coerceAtMost(WIDGET_DAY_END_HOUR + 1 - first)
+    return BitmapDayHours(first, drawn, BITMAP_DAY_WINDOW_ROW_DP)
+}
+
+private const val BITMAP_DAY_FADE_DP = 14f
+private const val BITMAP_DAY_MIN_ROW_DP = 4f
+private const val BITMAP_DAY_WINDOW_ROW_DP = 14f
 
 private fun dayGridRowsForTimeline(
     timeline: WidgetDayTimeline,

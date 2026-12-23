@@ -4,6 +4,7 @@ import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.content.res.Configuration
+import android.os.Build
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
@@ -57,6 +58,10 @@ internal data class WidgetRenderSettings(
 ) {
     fun dayWidgetHourRowHeightDp(): Float =
         WIDGET_DAY_HOUR_ROW_HEIGHT_DP * SettingsStore.normalizeDayWidgetScalePercent(dayWidgetScalePercent) / 100f
+
+    // Before Android 12 a widget cannot set view heights, so its two panels always share the space equally.
+    fun multiMonthPercent(sdk: Int = Build.VERSION.SDK_INT): Int =
+        if (sdk < Build.VERSION_CODES.S) 50 else SettingsStore.normalizeMultiWidgetMonthPercent(multiWidgetMonthPercent)
 
     fun weekDays(): List<DayOfWeek> =
         (0..6).map { firstDayOfWeek.plus(it.toLong()) }

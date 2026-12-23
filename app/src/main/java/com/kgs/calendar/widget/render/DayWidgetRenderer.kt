@@ -21,6 +21,7 @@ import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.widget.model.PreparedDayWidgetRender
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.dayGridContentWidthDp
+import com.kgs.calendar.widget.model.firstVisibleDayHour
 import com.kgs.calendar.widget.model.shouldHideWidgetTitle
 import com.kgs.calendar.widget.withWidgetLocale
 import com.kgs.calendar.time.ZoneId
@@ -101,7 +102,8 @@ internal class DayWidgetRenderer(
         views.setOnClickPendingIntent(R.id.widget_content, openApp)
         views.setOnClickPendingIntent(R.id.widget_title, openApp)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            views.setViewVisibility(R.id.widget_day_timeline_art, View.GONE)
+            views.setViewVisibility(R.id.widget_day_bitmap_viewport, View.GONE)
+            views.setViewVisibility(R.id.widget_day_list_viewport, View.VISIBLE)
             views.setViewVisibility(R.id.widget_list, View.VISIBLE)
             if (timeline.allDayItems.isNotEmpty()) {
                 views.setViewVisibility(R.id.widget_day_all_day_section, View.VISIBLE)
@@ -136,14 +138,20 @@ internal class DayWidgetRenderer(
         } else {
             views.setOnClickPendingIntent(R.id.widget_day_timeline_art, openApp)
             views.setViewVisibility(R.id.widget_day_all_day_section, View.GONE)
-            views.setViewVisibility(R.id.widget_day_timeline_art, View.VISIBLE)
-            views.setViewVisibility(R.id.widget_list, View.GONE)
-            views.setImageViewBitmap(R.id.widget_day_timeline_art, dayTimelineBitmap(context, zoneId, size, palette, timeline))
+            views.setViewVisibility(R.id.widget_day_bitmap_viewport, View.VISIBLE)
+            views.widgetBackground(R.id.widget_day_bitmap_fade, palette, palette.topFadeRes)
+            // Hides the whole viewport: it has the same weight as the bitmap and would take half its height.
+            views.setViewVisibility(R.id.widget_day_list_viewport, View.GONE)
+            val firstVisibleHour = settings.firstVisibleDayHour(day, today, LocalTime.now(zoneId))
+            views.setImageViewBitmap(
+                R.id.widget_day_timeline_art,
+                dayTimelineBitmap(context, zoneId, size, palette, timeline, firstVisibleHour),
+            )
         }
-        views.bindCollectionBottomFade(palette, visible = true)
+        views.bindCollectionBottomFade(palette, visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         views.setViewVisibility(R.id.widget_empty, View.GONE)
         views.setViewVisibility(R.id.widget_month_section, View.GONE)
-        WidgetLog.d(context, "Day widget $appWidgetId date=$day timed=${timeline.timedItems.size} allDay=${timeline.allDayItems.size}")
+        WidgetLog.d(context, "Day widget $appWidgetId size=${size.widthDp}x${size.heightDp} date=$day timed=${timeline.timedItems.size} allDay=${timeline.allDayItems.size}")
         return views
     }
 }

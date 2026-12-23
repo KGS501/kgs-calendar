@@ -51,6 +51,7 @@ internal class WidgetMonthPageBinder(
 ) {
     private val packageName = context.packageName
     private val intents = WidgetPendingIntents(context)
+    private val fontScale = context.resources.configuration.fontScale
 
     fun bindMonthPage(
         views: RemoteViews,
@@ -321,6 +322,8 @@ internal class WidgetMonthPageBinder(
             views.setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$textOverflowCount", isToday))
             views.widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
+        // The same padding on every day keeps the numbers aligned.
+        if (!renderSpec.usesDotCells) views.setDayRowPadding(renderSpec.dayRowPaddingDp(textOverflowCount, fontScale))
         val dayPendingIntent = intents.openAppPendingIntent(KgsWidgetKind.Day, dayPendingIntentRequestCode(appWidgetId, cell.date), cell.date, clearTask = true)
         views.setOnClickPendingIntent(R.id.widget_month_day_root, dayPendingIntent)
         views.setOnClickPendingIntent(R.id.widget_month_day_text, dayPendingIntent)
@@ -368,7 +371,9 @@ internal class WidgetMonthPageBinder(
             R.id.widget_month_dot_10,
         )
         val sortedItems = cell.items.sortedBy { it.lane }
-        val rowCounts = renderSpec.miniDotRowCountsFor(cell.totalItemCount)
+        // Cells too narrow for "23 +4" show the count on its own line instead of over the day number.
+        val overflowBelow = renderSpec.showsOverflowBelow(cell.totalItemCount, fontScale)
+        val rowCounts = renderSpec.miniDotRowCountsFor(cell.totalItemCount, overflowBelow)
         val visibleCount = minOf(sortedItems.size, rowCounts.first + rowCounts.second)
         val rowBreak = minOf(rowCounts.first, visibleCount)
         val secondRowVisibleCount = (visibleCount - rowBreak).coerceAtLeast(0)
@@ -393,10 +398,18 @@ internal class WidgetMonthPageBinder(
             setViewVisibility(R.id.widget_month_dot_row_2, View.VISIBLE)
         }
         if (renderSpec.showMiniOverflow(hidden)) {
-            setViewVisibility(R.id.widget_month_overflow_text, View.VISIBLE)
-            setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$hidden", isToday))
-            widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
+            val overflowId = if (overflowBelow) R.id.widget_month_overflow_below else R.id.widget_month_overflow_text
+            setViewVisibility(overflowId, View.VISIBLE)
+            setTextViewText(overflowId, monthTodayLabel("+$hidden", isToday))
+            widgetTextColor(overflowId, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
+    }
+
+    private fun RemoteViews.setDayRowPadding(paddingDp: Float) {
+        val outer = context.dpToPx(paddingDp).roundToInt()
+        val inner = context.dpToPx(1)
+        setViewPadding(R.id.widget_month_day_text, outer, 0, inner, 0)
+        setViewPadding(R.id.widget_month_overflow_text, inner, 0, outer, 0)
     }
 
     private fun RemoteViews.bindTextMonthCell(

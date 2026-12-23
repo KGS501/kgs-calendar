@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -446,6 +447,7 @@ fun EventEntity.cardVisuals(muted: Boolean = false, darkPalette: Boolean): Event
     val normalText = when {
         tentative -> if (darkPalette) Color.White else Color(0xFF17202A)
         base.isDark() && !muted && !cancelled -> Color.White
+        darkPalette && background.isDarkOnDarkSurface() -> Color.White
         else -> Color(0xFF1C1A18)
     }
     return EventCardVisuals(
@@ -462,6 +464,10 @@ fun EventEntity.cardVisuals(muted: Boolean = false, darkPalette: Boolean): Event
         textDecoration = if (cancelled) TextDecoration.LineThrough else null,
     )
 }
+
+/** Whether a see-through card fill (cancelled, completed or muted) needs light text in dark mode. */
+internal fun Color.isDarkOnDarkSurface(): Boolean =
+    compositeOver(Color(0xFF101923)).isDark()
 
 fun Color.greyedOut(amount: Float): Color {
     val gray = (red * 0.299f + green * 0.587f + blue * 0.114f).coerceIn(0f, 1f)

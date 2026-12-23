@@ -23,7 +23,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.R
 import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
+import com.kgs.calendar.time.ZoneId
+import com.kgs.calendar.widget.model.BitmapDayHours
+import com.kgs.calendar.widget.model.PreparedDayWidgetRender
+import com.kgs.calendar.widget.model.WidgetDayTimeline
 import com.kgs.calendar.widget.model.WidgetListRow
+import com.kgs.calendar.widget.model.WidgetRenderSettings
+import com.kgs.calendar.widget.model.bitmapDayHours
+import com.kgs.calendar.widget.render.DayWidgetRenderer
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetSize
 import com.kgs.calendar.widget.render.bindDirectCollectionItems
@@ -129,6 +136,67 @@ class WidgetHostTest {
                 assertSame(flipper.inAnimation, card.animation)
             }
         }
+    }
+
+    @Test
+    @Config(sdk = [26, 30], qualifiers = "xhdpi")
+    fun dayBitmapKeepsItsProportionsWhenTheLauncherReportsTheWrongSize() {
+        for ((height, actualHeight) in listOf(112 to 130, 193 to 193, 193 to 230, 420 to 380)) {
+            val size = WidgetSize(330, height)
+            val day = row.date!!
+            val views = DayWidgetRenderer(context, ZoneId.of("Europe/Berlin")).renderDayWidget(
+                PreparedDayWidgetRender(
+                    appWidgetId = 42, settings = WidgetRenderSettings(),
+                    palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Dark),
+                    today = day, day = day, size = size,
+                    timeline = WidgetDayTimeline(day, emptyList(), emptyList()),
+                    gridRows = emptyList(), allDayExpanded = false,
+                ),
+            )
+            val root = views.apply(context, FrameLayout(context))
+            val exact = View.MeasureSpec.EXACTLY
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(context.dpToPx(350), exact),
+                View.MeasureSpec.makeMeasureSpec(context.dpToPx(actualHeight), exact),
+            )
+            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            val art = root.findViewById<android.widget.ImageView>(R.id.widget_day_timeline_art)
+            val viewport = art.parent as View
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_day_list_viewport).visibility)
+            // Header 38 + padding 12 + gap 6 above.
+            assertEquals(context.dpToPx(actualHeight - 56), viewport.height)
+            assertEquals(viewport.width, art.width)
+            val drawable = art.drawable
+            assertEquals(drawable.intrinsicHeight.toFloat() / drawable.intrinsicWidth, art.height.toFloat() / art.width, 0.01f)
+        }
+    }
+
+    @Test
+    fun multiWidgetSplitsItsHeightEquallyBeforeAndroid12() {
+        val settings = WidgetRenderSettings(multiWidgetMonthPercent = 70)
+        assertEquals(50, settings.multiMonthPercent(sdk = 30))
+        assertEquals(70, settings.multiMonthPercent(sdk = 31))
+    }
+
+    @Test
+    fun shortDayBitmapShowsLegibleHoursFromTheConfiguredStart() {
+        assertEquals(BitmapDayHours(0, 24, 5f), bitmapDayHours(134f, firstVisibleHour = 8))
+        assertEquals(BitmapDayHours(8, 10, 14f), bitmapDayHours(70f, firstVisibleHour = 8))
+        assertEquals(BitmapDayHours(19, 5, 14f), bitmapDayHours(70f, firstVisibleHour = 23))
+        assertEquals(8, bitmapDayHours(-10f, firstVisibleHour = 8).first)
+    }
+
+    @Test
+    fun dayWidgetBeforeAndroid12GetsItsOwnLandscapeSize() {
+        fun options(maxWidth: Int, minHeight: Int) = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, maxWidth)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minHeight)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 200)
+        }
+        assertEquals(WidgetSize(500, 120), WidgetSize.landscape(options(500, 120), KgsWidgetKind.Day))
+        assertEquals(null, WidgetSize.landscape(options(300, 200), KgsWidgetKind.Day))
+        assertEquals(null, WidgetSize.landscape(Bundle(), KgsWidgetKind.Day))
     }
 
     @Test
