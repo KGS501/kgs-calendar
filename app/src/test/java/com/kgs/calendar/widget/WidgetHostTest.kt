@@ -180,7 +180,7 @@ class WidgetHostTest {
 
     @Test
     fun shortDayBitmapShowsLegibleHoursFromTheConfiguredStart() {
-        assertEquals(BitmapDayHours(0, 24, 5f), bitmapDayHours(120f, firstVisibleHour = 8))
+        assertEquals(BitmapDayHours(0, 24, 5f), bitmapDayHours(134f, firstVisibleHour = 8))
         assertEquals(BitmapDayHours(8, 10, 14f), bitmapDayHours(70f, firstVisibleHour = 8))
         assertEquals(BitmapDayHours(19, 5, 14f), bitmapDayHours(70f, firstVisibleHour = 23))
         assertEquals(8, bitmapDayHours(-10f, firstVisibleHour = 8).first)

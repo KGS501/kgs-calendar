@@ -69,7 +69,7 @@ internal data class BitmapDayHours(val first: Int, val count: Int, val rowHeight
  */
 internal fun bitmapDayHours(availableDp: Float, firstVisibleHour: Int): BitmapDayHours {
     val allHours = WIDGET_DAY_END_HOUR - WIDGET_DAY_START_HOUR + 1
-    val wholeDayRow = availableDp / allHours
+    val wholeDayRow = (availableDp - BITMAP_DAY_FADE_DP) / allHours
     if (wholeDayRow >= BITMAP_DAY_MIN_ROW_DP) return BitmapDayHours(WIDGET_DAY_START_HOUR, allHours, wholeDayRow)
     val fitting = ceil(availableDp / BITMAP_DAY_WINDOW_ROW_DP).toInt().coerceIn(1, allHours)
     val first = firstVisibleHour.coerceIn(WIDGET_DAY_START_HOUR, WIDGET_DAY_END_HOUR + 1 - fitting)
@@ -77,6 +77,7 @@ internal fun bitmapDayHours(availableDp: Float, firstVisibleHour: Int): BitmapDa
     return BitmapDayHours(first, drawn, BITMAP_DAY_WINDOW_ROW_DP)
 }
 
+private const val BITMAP_DAY_FADE_DP = 14f
 private const val BITMAP_DAY_MIN_ROW_DP = 4f
 private const val BITMAP_DAY_WINDOW_ROW_DP = 14f
 
