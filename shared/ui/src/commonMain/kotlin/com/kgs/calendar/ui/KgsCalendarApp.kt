@@ -48,7 +48,8 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
         AppColorMode.Dark -> true
     }
     val baseContext = LocalPlatformContext.current
-    LaunchedEffect(calendarTime.today) {
+    // Every refresh, not only a new date: a new time zone on the same date matters too.
+    LaunchedEffect(calendarTime) {
         viewModel.setCurrentDay(calendarTime.today)
     }
     // In the book posture the calendar only has the left pane, so its size class follows that pane.

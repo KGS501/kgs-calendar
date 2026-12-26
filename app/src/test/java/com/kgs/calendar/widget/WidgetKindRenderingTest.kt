@@ -83,7 +83,7 @@ class WidgetKindRenderingTest {
         widgets = WidgetDependencies(context, settingsStore, harness.components.queries)
         runBlocking {
             // Keep the baseline row counts independent of the actual day of the test run.
-            settingsStore.dismissChristmasSupport()
+            settingsStore.dismissChristmasSupport(today.year)
             harness.repository.ensureLocalCalendar()
             harness.repository.createEvent(eventPayload("Standup", today, LocalTime.of(9, 0), LocalTime.of(9, 30)))
             harness.repository.createEvent(eventPayload("Offsite", today, start = null, end = null, allDay = true))
@@ -415,7 +415,7 @@ class WidgetKindRenderingTest {
 
     @Test
     fun widgetReadsRespectTheLocalChristmasWindowAndDismissal() = runBlocking {
-        val day = ChristmasSupport.date
+        val day = LocalDate(2026, 12, 24)
         val from = harness.startOfDay(day)
         val to = harness.startOfDay(day.plusDays(1))
         val settings = newSettings("seasonal")
@@ -425,11 +425,17 @@ class WidgetKindRenderingTest {
         settings.setLanguageMode(com.kgs.calendar.data.settings.AppLanguageMode.German)
         assertEquals("Open-Source-Projekte unterstützen", reads(0).taskListSnapshot(from).single { it.isChristmasSupport }.title)
         assertEquals(1, reads(1).taskListSnapshot(to).count { it.isChristmasSupport })
-        assertTrue(reads(1).range(to, to + 1).second.none { it.isChristmasSupport })
-        assertTrue(reads(2).range(from, to).second.none { it.isChristmasSupport })
-        settings.dismissChristmasSupport()
+        assertEquals(1, reads(1).range(to, to + 1).second.count { it.isChristmasSupport })
+        assertTrue(reads(1).range(from, to).second.none { it.isChristmasSupport })
+        assertEquals(1, reads(2).range(from, harness.startOfDay(day.plusDays(3))).second.count { it.isChristmasSupport })
+        assertTrue(reads(3).taskListSnapshot(from).none { it.isChristmasSupport })
+        settings.dismissChristmasSupport(2026)
         assertTrue(reads(0).taskListSnapshot(from).none { it.isChristmasSupport })
         assertTrue(reads(0).range(from, to).second.none { it.isChristmasSupport })
+        val nextYear = WidgetReads(widgets.queries, settings, TEST_ZONE, LocalDate(2027, 12, 26))
+        val card = nextYear.taskListSnapshot(from).single { it.isChristmasSupport }
+        assertEquals(ChristmasSupport.resource(2027), card.resourceHref)
+        assertEquals(harness.startOfDay(LocalDate(2027, 12, 26)), card.dueAtMillis)
     }
 
     @Test
