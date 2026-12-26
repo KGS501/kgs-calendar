@@ -145,6 +145,7 @@ fun EventEditorSheet(
         }
     }
     var attendeesJson by draft.field("attendeesJson", DraftCodec.OptionalText, initialEvent?.uid) { initialEvent?.attendeesJson }
+    val newParticipant = draft.field("newParticipant", DraftCodec.Text, initialEvent?.uid) { "" }
     var locationPickerOpen by remember(initialEvent?.uid) { mutableStateOf(false) }
     var invalidRangeDialogOpen by remember(initialEvent?.uid) { mutableStateOf(false) }
     val invalidTimeRange = eventDateTimeRangeInvalid(
@@ -370,7 +371,7 @@ fun EventEditorSheet(
                             onColorSelected = { manualColor = it },
                         )
                         "participants" -> EditorSection {
-                            SharedEventEditor(organizerJson, attendeesJson) { attendeesJson = it }
+                            SharedEventEditor(organizerJson, attendeesJson, newParticipant) { attendeesJson = it }
                         }
                     }
                 }

@@ -35,13 +35,22 @@ fun CreationSheetHost(
     shell: CalendarShellUiState,
     today: LocalDate,
     showHiddenSaveNotice: (collectionHref: String?, kind: HiddenSaveKind) -> Unit,
+    onCloseSearch: () -> Unit,
 ) {
+    // What was opened last goes first, so that leaving the search doesn't cost what the editor holds.
+    val closePageOverEditor: (() -> Unit)? = when {
+        !shell.pageOpenedOverEditor -> null
+        shell.searchOpen -> onCloseSearch
+        shell.taskDrawerOpen -> shell::closeTaskDrawer
+        else -> null
+    }
     val saveState by viewModel.edits.editorSave.collectAsState()
     val saving = saveState is EditorSaveState.Saving || saveState is EditorSaveState.Saved
     val creationSheet = shell.creationSheet
     if (creationSheet == CreationSheet.EventLow || creationSheet == CreationSheet.TaskLow) {
         KgsModalBottomSheet(
             onDismissRequest = shell::closeCreationSheet,
+            onBackRequest = closePageOverEditor,
             containerColor = MaterialTheme.colorScheme.surface,
             initialSnap = SheetSnap.EditorTiny,
             dimBackground = false,
@@ -119,6 +128,7 @@ fun CreationSheetHost(
     } else creationSheet?.let { currentSheet ->
         KgsModalBottomSheet(
             onDismissRequest = shell::closeCreationSheet,
+            onBackRequest = closePageOverEditor,
             containerColor = MaterialTheme.colorScheme.surface,
             dimBackground = false,
             dismissOnOutsideTap = false,

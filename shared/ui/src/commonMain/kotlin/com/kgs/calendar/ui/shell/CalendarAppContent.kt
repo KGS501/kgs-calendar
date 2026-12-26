@@ -3,6 +3,7 @@ package com.kgs.calendar.ui
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +29,8 @@ import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.navigation.SharedEventDraft
 import com.kgs.calendar.ui.layout.SheetOrigin
 import com.kgs.calendar.ui.model.occurrenceStartForEdit
+import com.kgs.calendar.ui.res.Res
+import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.shell.eventDraftColor
 import com.kgs.calendar.ui.shell.newEventSchedule
 import com.kgs.calendar.ui.shell.newTaskSchedule
@@ -307,10 +310,25 @@ private fun CalendarAppBody(
     }
     val controls = LocalViewControls.current
     val options = LocalViewOptions.current
+    val editorSave by viewModel.edits.editorSave.collectAsState()
+    var replacementOfEditor by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    /** Opens another editor from the keyboard. One with unsaved input is only given up when the user says so. */
+    fun replaceEditor(open: () -> Unit) {
+        when {
+            shell.creationSheet == null -> open()
+            editorSave is EditorSaveState.Saving || editorSave is EditorSaveState.Saved -> Unit
+            shell.editorHasInput -> replacementOfEditor = open
+            else -> {
+                shell.closeCreationSheet()
+                open()
+            }
+        }
+    }
     ProvideCalendarShortcuts(
         shortcuts = CalendarShortcuts(
-            newEvent = { openEventCreation(state.defaultFabCreationDate()) },
-            newTask = { openTaskCreation(state.defaultFabCreationDate(), scheduledForDay = true) },
+            newEvent = { replaceEditor { openEventCreation(state.defaultFabCreationDate()) } },
+            newTask = { replaceEditor { openTaskCreation(state.defaultFabCreationDate(), scheduledForDay = true) } },
             search = shell::openSearch,
             focus = { controls?.toggle(options) },
             tasks = { if (paneLayout.tasksPanePinned) paneLayout.pinTasksPane(false) else shell.openTaskDrawer() },
@@ -347,9 +365,28 @@ private fun CalendarAppBody(
             },
             refresh = viewModel.sources::syncNow,
         ),
-        // Only while nothing covers the calendar; a view switch (which back can undo) keeps them on.
-        enabled = !shell.anyOverlayOpen && controls?.activateOnSave == null,
+        // Only while nothing covers the calendar; a view switch (which back can undo) keeps them on, and so
+        // does a floating window. Dialogs and menus take the keys before they get here.
+        enabled = !shell.calendarCovered && controls?.activateOnSave == null && state.welcomeCompleted,
     )
+    replacementOfEditor?.takeIf { shell.creationSheet != null }?.let { open ->
+        KgsAlertDialog(
+            onDismissRequest = { replacementOfEditor = null },
+            title = { Text(stringResource(Res.string.discard_input_title)) },
+            text = { Text(stringResource(Res.string.discard_input_body)) },
+            confirmButton = {
+                DialogConfirmButton(stringResource(Res.string.discard_input), destructive = true, onClick = {
+                    replacementOfEditor = null
+                    shell.closeCreationSheet()
+                    open()
+                })
+            },
+            dismissButton = { DialogDismissButton(stringResource(Res.string.keep_editing), onClick = { replacementOfEditor = null }) },
+        )
+    }
+    LaunchedEffect(shell.creationSheet == null) {
+        if (shell.creationSheet == null) replacementOfEditor = null
+    }
 
     CompositionLocalProvider(
         LocalPendingMutations provides state.pendingMutationItems,
@@ -380,6 +417,7 @@ private fun CalendarAppBody(
         shell = shell,
         today = today,
         showHiddenSaveNotice = { href, kind -> showHiddenSaveNotice(href, kind) },
+        onCloseSearch = ::closeSearch,
     )
     HiddenSaveNoticeDialog(viewModel = viewModel, state = state, shell = shell)
     CompletedTasksOverlay(viewModel = viewModel, renderState = renderState, shell = shell)

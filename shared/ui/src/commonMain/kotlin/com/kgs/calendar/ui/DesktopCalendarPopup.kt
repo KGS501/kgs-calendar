@@ -27,10 +27,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 // Detail sheets report their actual laid-out height inside the scrollable viewport.
@@ -108,9 +112,9 @@ internal fun popupPlacement(
     if (preferred != null) {
         val nearest = compareBy<Rect> { (it.topLeft - preferred).getDistanceSquared() }
         options.filter { it.size == centered.size }.minWithOrNull(nearest)?.let { return it }
-        options.filter { it.isUsableFor(width, height) }.minWithOrNull(nearest)?.let { return it }
+        options.filter { it.size.isUsableFor(centered.size) }.minWithOrNull(nearest)?.let { return it }
     }
-    if (!preserveSize && options.none { it.isUsableFor(width, height) }) {
+    if (!preserveSize && options.none { it.size.isUsableFor(centered.size) }) {
         // The draft fills nearly the whole window (a whole day in the day view).
         val corners = listOf(
             centered.topLeft, area.topLeft, Offset(area.right - width, area.top),
@@ -127,9 +131,141 @@ internal fun popupPlacement(
     } ?: centered
 }
 
-/** Large enough to edit in, when there is no room for the full [width] and [height]. */
-private fun Rect.isUsableFor(width: Float, height: Float): Boolean =
-    this.width >= width * 0.7f && this.height >= height * 0.35f
+/**
+ * Where a floating window is drawn. It belongs at [resting]; it is drawn off from there by how far it
+ * still has to glide, past the draft or back from it, so it never disappears in one spot to appear in
+ * another. Pointer moves only write where it belongs. One loop, frame by frame, takes the rest of the way
+ * down to nothing; it is never started anew while it runs, also when the window turns round in mid-glide.
+ */
+@Stable
+internal class PopupMotion(private val scope: CoroutineScope) {
+    var resting by mutableStateOf<Rect?>(null)
+        private set
+    private var behind by mutableStateOf(Rect.Zero)
+    private var speed = Rect.Zero
+    private var gliding = false
+
+    /** Read while placing the window only, so that a drag neither recomposes nor measures it. */
+    val bounds: Rect? get() = resting?.combine(behind) { place, off -> place + off }
+
+    /** Changes only where a side has less room than the window needs. */
+    val size: IntSize by derivedStateOf {
+        bounds?.let { IntSize(it.width.roundToInt(), it.height.roundToInt()) } ?: IntSize.Zero
+    }
+
+    fun moveTo(next: Rect) {
+        resting = next
+    }
+
+    fun glideTo(next: Rect) {
+        val from = bounds
+        resting = next
+        if (from == null) return
+        behind = from.combine(next) { drawn, place -> drawn - place }
+        if (gliding || behind == Rect.Zero) return
+        gliding = true
+        scope.launch {
+            try {
+                var last = withFrameNanos { it }
+                while (!settled()) withFrameNanos { now ->
+                    advance((now - last) / 1e9f)
+                    last = now
+                }
+            } finally {
+                behind = Rect.Zero
+                speed = Rect.Zero
+                gliding = false
+            }
+        }
+    }
+
+    /** A spring without overshoot over [seconds], exact for any frame length. */
+    private fun advance(seconds: Float) {
+        val fade = exp(-GlideRate * seconds)
+        val push = speed.combine(behind) { v, x -> v + GlideRate * x }
+        speed = speed.combine(push) { v, p -> (v - GlideRate * p * seconds) * fade }
+        behind = behind.combine(push) { x, p -> (x + p * seconds) * fade }
+    }
+
+    private fun settled() = listOf(behind.left, behind.top, behind.right, behind.bottom).all { abs(it) < 0.5f }
+
+    private inline fun Rect.combine(other: Rect, with: (Float, Float) -> Float) =
+        Rect(with(left, other.left), with(top, other.top), with(right, other.right), with(bottom, other.bottom))
+
+    private companion object {
+        /** From side to side in about a third of a second. */
+        const val GlideRate = 20f
+    }
+}
+
+/** A floating window being dragged. A draft it mustn't cover may move or go away meanwhile. */
+private class PopupDragSession(private val motion: PopupMotion) {
+    private var window = Size.Zero
+    private var desired = Size.Zero
+    private var margin = 0f
+    private var push = 0f
+    private var glideFrom = 0f
+    private var active = false
+    private var drag: PopupDrag? = null
+    private var pointed: Offset? = null
+
+    fun surroundings(window: Size, desired: Size, margin: Float, push: Float, glideFrom: Float) {
+        this.window = window
+        this.desired = desired
+        this.margin = margin
+        this.push = push
+        this.glideFrom = glideFrom
+    }
+
+    fun start(draft: Rect?) {
+        active = true
+        pointed = null
+        avoid(draft)
+    }
+
+    fun moveTo(position: Offset) {
+        pointed = position
+        val drag = drag
+        val next = drag?.moveTo(position) ?: free(position)
+        if (drag?.crossed == true) motion.glideTo(next) else motion.moveTo(next)
+    }
+
+    /** Whether a drag is going on, which then goes on around the changed [draft] or window. */
+    fun draftChanged(draft: Rect?): Boolean {
+        if (!active) return false
+        avoid(draft)
+        val position = pointed ?: return true
+        val next = drag?.moveTo(position) ?: free(position)
+        val before = motion.resting
+        if (before != null && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.moveTo(next)
+        return true
+    }
+
+    /** Lets go of the window, which then settles clear of the draft. Returns where. */
+    fun end(): Rect {
+        active = false
+        val here = motion.resting ?: Rect.Zero
+        val rest = if (pointed == null) here else drag?.rest() ?: here
+        if (rest != here) motion.glideTo(rest)
+        return rest
+    }
+
+    private fun avoid(draft: Rect?) {
+        val from = motion.resting ?: return
+        drag = draft?.takeIf { !it.isEmpty }?.let { PopupDrag(window, desired, it, margin, push, from) }
+    }
+
+    private fun free(position: Offset): Rect {
+        val size = Size(minOf(desired.width, window.width - 2 * margin), minOf(desired.height, window.height - 2 * margin))
+        return Rect(popupDragPosition(window, size, margin, position), size)
+    }
+}
+
+/** How far the pointer pushes a floating window into the draft before it goes over to the other side. */
+private val PushToCross = 96.dp
+
+/** A moved draft pushes the window along; from here on it glides instead. */
+private val GlideFrom = 16.dp
 
 @Composable
 internal fun DesktopCalendarPopup(
@@ -144,10 +280,11 @@ internal fun DesktopCalendarPopup(
 ) {
     val anchors = LocalItemContextMenu.current?.anchors
     val clicked = remember { anchors?.card }
-    var manual by remember { mutableStateOf<Offset?>(null) }
-    val lastPosition = remember { arrayOfNulls<Offset>(1) }
+    // Where the user put the window, if they moved it.
+    val manual = remember { arrayOfNulls<Offset>(1) }
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val motion = remember { PopupMotion(scope) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(145, easing = MotionStandard)) }
     val close: (() -> Unit) -> Unit = { action ->
@@ -179,30 +316,29 @@ internal fun DesktopCalendarPopup(
             }
             Size(480.dp.toPx(), maxOf(320.dp.toPx(), height))
         }
-        val rect = remember(window, desired, draft, margin) {
+        val push = with(density) { PushToCross.toPx() }
+        val glideFrom = with(density) { GlideFrom.toPx() }
+        val currentDraft by rememberUpdatedState(draft)
+        val dragging = remember { PopupDragSession(motion) }
+        val shown = remember { arrayOfNulls<Any>(2) }
+        remember(window, desired, draft, margin) {
             // Keep a stable text width while measuring notes. A detail window may cover
             // the source card, while an editor should leave the draft visible.
             // It moves only as far as a moved draft needs, and stays put when the draft
             // is scrolled out of sight.
-            val last = lastPosition[0].takeIf { editor }
-            popupPlacement(
-                window, desired, draft ?: clicked.takeIf { last == null }, margin,
-                preferred = last, preserveSize = !editor,
-            )
-        }
-        val currentRect by rememberUpdatedState(rect)
-        val currentWindow by rememberUpdatedState(window)
-        val currentDesired by rememberUpdatedState(desired)
-        val currentDraft by rememberUpdatedState(draft)
-        // Read pointer updates only during layout. Restarting a spring for every
-        // move leaves the window behind the cursor until the mouse stops.
-        // The window goes where the user puts it, except over the draft being edited.
-        fun bounds(): Rect {
-            val requested = manual ?: return currentRect
-            val avoid = currentDraft ?: return Rect(
-                popupDragPosition(currentWindow, currentRect.size, margin, requested), currentRect.size,
-            )
-            return popupPlacement(currentWindow, currentDesired, avoid, margin, preferred = requested)
+            val before = motion.resting
+            dragging.surroundings(window, desired, margin, push, glideFrom)
+            if (!dragging.draftChanged(draft)) {
+                val preferred = manual[0] ?: before?.topLeft?.takeIf { editor }
+                val next = popupPlacement(
+                    window, desired, draft ?: clicked.takeIf { preferred == null }, margin,
+                    preferred = preferred, preserveSize = !editor,
+                )
+                val draftMoved = before != null && shown[0] == window && shown[1] == desired
+                if (draftMoved && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.moveTo(next)
+            }
+            shown[0] = window
+            shown[1] = desired
         }
         val dragHandle = Modifier.composed {
             val handle = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -223,30 +359,31 @@ internal fun DesktopCalendarPopup(
                 .pointerInput(Unit) {
                     var startPointer = Offset.Zero
                     var startWindow = Offset.Zero
+                    fun release() {
+                        manual[0] = dragging.end().topLeft
+                    }
                     detectDragGestures(
                         onDragStart = { local ->
                             startPointer = pressed[0] ?: handle[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: local
-                            startWindow = bounds().topLeft
+                            startWindow = motion.resting?.topLeft ?: Offset.Zero
+                            dragging.start(currentDraft)
                         },
-                        onDragEnd = { manual = bounds().topLeft },
-                        onDragCancel = { manual = bounds().topLeft },
+                        onDragEnd = ::release,
+                        onDragCancel = ::release,
                     ) { change, _ ->
                         change.consume()
                         val pointer = handle[0]?.takeIf { it.isAttached }?.localToRoot(change.position) ?: return@detectDragGestures
-                        manual = popupDragPosition(currentWindow, currentRect.size, margin, startWindow + (pointer - startPointer))
+                        dragging.moveTo(startWindow + (pointer - startPointer))
                     }
                 }
         }
         Surface(
             modifier = Modifier
                 .layout { measurable, _ ->
-                    val bounds = bounds()
-                    lastPosition[0] = bounds.topLeft
-                    val placeable = measurable.measure(
-                        Constraints.fixed(bounds.width.roundToInt(), bounds.height.roundToInt()),
-                    )
+                    val size = motion.size
+                    val placeable = measurable.measure(Constraints.fixed(size.width, size.height))
                     layout(placeable.width, placeable.height) {
-                        placeable.place(bounds.left.roundToInt(), bounds.top.roundToInt())
+                        motion.bounds?.let { placeable.place(it.left.roundToInt(), it.top.roundToInt()) }
                     }
                 }
                 .testTag(KgsModalBottomSheetSurfaceTag)

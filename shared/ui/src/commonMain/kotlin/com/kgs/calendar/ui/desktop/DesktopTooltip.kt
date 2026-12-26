@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -70,6 +71,8 @@ internal fun tooltipPosition(
         y.coerceIn(0, (window.height - tip.height).coerceAtLeast(0)))
 }
 
+internal const val DesktopTooltipTag = "desktopTooltip"
+
 // One non-focusable popup for the window. It never participates in button layout.
 @Composable
 internal fun DesktopTooltipHost(tips: DesktopTooltips) {
@@ -96,7 +99,7 @@ internal fun DesktopTooltipHost(tips: DesktopTooltips) {
     }
     Popup(popupPositionProvider = provider) {
         Surface(
-            modifier = Modifier.padding(6.dp).widthIn(max = 260.dp),
+            modifier = Modifier.testTag(DesktopTooltipTag).padding(6.dp).widthIn(max = 260.dp),
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             shape = RoundedCornerShape(10.dp),

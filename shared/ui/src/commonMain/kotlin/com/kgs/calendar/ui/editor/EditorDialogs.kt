@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
@@ -142,11 +143,12 @@ fun EventIcalOption.localizedLabel(): String = when (value.uppercase()) {
 fun SharedEventEditor(
     organizerJson: String?,
     attendeesJson: String?,
+    newEmailState: MutableState<String>,
     onAttendeesJsonChange: (String?) -> Unit,
 ) {
     val organizer = remember(organizerJson) { organizerJson.toCalendarParticipant() }
     val attendees = remember(attendeesJson) { attendeesJson.toCalendarParticipants() }
-    var newEmail by remember { mutableStateOf("") }
+    var newEmail by newEmailState
     fun addParticipant() {
         val email = newEmail.trim()
         if (!email.isLikelyEmailAddress()) return
