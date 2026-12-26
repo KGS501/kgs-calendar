@@ -134,6 +134,7 @@ import com.kgs.calendar.data.local.entity.PendingMutationEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.local.entity.TrashedItemEntity
 import com.kgs.calendar.data.trash.trashRetentionDays
+import com.kgs.calendar.domain.trash.TrashRetention
 import com.kgs.calendar.data.settings.TaskColorMode
 import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.source.CollectionVisibility
@@ -1469,8 +1470,8 @@ internal fun DeleteConfirmationDialog(
                 text = {
                     Text(
                         when (pendingScope) {
-                            EventDeleteScope.This -> texts?.onlyThisResult ?: appString(Res.string.only_this_deleted)
-                            EventDeleteScope.ThisAndFollowing -> texts?.thisAndFollowingResult ?: appString(Res.string.this_and_following_deleted)
+                            EventDeleteScope.This -> texts?.onlyThisResult ?: appString(Res.string.only_this_deleted, TrashRetention.DAYS)
+                            EventDeleteScope.ThisAndFollowing -> texts?.thisAndFollowingResult ?: appString(Res.string.this_and_following_deleted, TrashRetention.DAYS)
                             EventDeleteScope.All -> texts?.allResult ?: trashRetentionDays
                                 ?.let { appPluralString(Res.plurals.all_series_deleted_recoverable_days, it, it) }
                                 ?: appString(Res.string.all_series_deleted_recoverable)

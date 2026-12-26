@@ -276,6 +276,72 @@ class AndroidCalendarProviderClientImpl(
         Unit
     }
 
+    /**
+     * A deleted date is a cancelled exception of the series, an EXDATE of it, or both. An exception
+     * the calendar's own sync doesn't know yet is simply removed. A synced one has to stay as a row,
+     * or the sync would report the date as deleted once more: it becomes a changed date instead.
+     */
+    override suspend fun restoreRecurringInstance(
+        eventId: Long,
+        calendarId: Long,
+        occurrenceStartMillis: Long,
+        occurrence: EventEntity,
+    ): RestoredInstance = withContext(Dispatchers.IO) {
+        requirePermissions()
+        val seriesUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+        var allDay = occurrence.allDay
+        var storedExDates: String? = null
+        resolver.query(seriesUri, arrayOf(CalendarContract.Events.ALL_DAY, CalendarContract.Events.EXDATE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                allDay = cursor.getInt(0) == 1
+                storedExDates = cursor.getString(1)
+            }
+        }
+        val instanceMillis = if (allDay) androidAllDayLocalMillisToProviderMillis(occurrenceStartMillis, zoneId) else occurrenceStartMillis
+        val cancelled = mutableListOf<Pair<Long, Boolean>>()
+        resolver.query(
+            CalendarContract.Events.CONTENT_URI,
+            arrayOf(CalendarContract.Events._ID, CalendarContract.Events._SYNC_ID),
+            """
+            ${CalendarContract.Events.ORIGINAL_ID} = ? AND ${CalendarContract.Events.ORIGINAL_INSTANCE_TIME} = ?
+                AND ${CalendarContract.Events.STATUS} = ${CalendarContract.Events.STATUS_CANCELED} AND COALESCE(deleted, 0) = 0
+            """.trimIndent(),
+            arrayOf(eventId.toString(), instanceMillis.toString()),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) cancelled += cursor.getLong(0) to !cursor.getString(1).isNullOrBlank()
+        }
+        val operations = arrayListOf<ContentProviderOperation>()
+        val excluded = androidDateForMillis(occurrenceStartMillis, allDay)
+        val exDates = storedExDates?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        if (excluded in exDates) {
+            operations += ContentProviderOperation.newUpdate(seriesUri)
+                .withValue(CalendarContract.Events.EXDATE, (exDates - excluded).takeIf { it.isNotEmpty() }?.joinToString(","))
+                .build()
+        }
+        val changed = cancelled.firstOrNull { (_, synced) -> synced }?.first
+        cancelled.filterNot { it.first == changed }.forEach { (id, _) ->
+            operations += ContentProviderOperation.newDelete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)).build()
+        }
+        if (changed != null) {
+            val values = occurrence.toContentValues(calendarId, previous = null).apply {
+                // An exception has neither a rule of its own nor excluded dates.
+                remove(CalendarContract.Events.CALENDAR_ID)
+                remove(CalendarContract.Events.RRULE)
+                remove(CalendarContract.Events.DURATION)
+                remove(CalendarContract.Events.EXDATE)
+                if (occurrence.status.isNullOrBlank()) put(CalendarContract.Events.STATUS, CalendarContract.Events.STATUS_CONFIRMED)
+            }
+            operations += ContentProviderOperation.newUpdate(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, changed))
+                .withValues(values)
+                .withExpectedCount(1)
+                .build()
+            operations += reminderChanges(changed, occurrence.remindersCsv.toMinutes())
+        }
+        if (operations.isNotEmpty()) resolver.applyBatch(CalendarContract.AUTHORITY, operations)
+        if (changed != null) RestoredInstance.AsChangedDate(changed) else RestoredInstance.InSeries
+    }
+
     override fun toEntity(event: AndroidProviderEvent, collectionHref: String, color: Int, manualColor: Int?): EventEntity =
         androidProviderEventToEntity(event, collectionHref, color, manualColor, zoneId)
 
