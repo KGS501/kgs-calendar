@@ -14,6 +14,7 @@ import com.kgs.calendar.data.recurrence.occurrenceAt
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.WidgetTaskSortMode
 import com.kgs.calendar.data.taskPayload
+import com.kgs.calendar.domain.event.selectionKey
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
 import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.model.CalendarViewMode
@@ -558,6 +559,85 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun focusModeKeepsTheSelectedCardsUntilTheyAreDeselected() = runTest {
+        // The seasonal support card has no calendar and may be there on the day the test runs.
+        fun List<TaskEntity>.titles() = filterNot { it.isChristmasSupport }.map { it.title }
+        harness.repository.ensureLocalCalendar()
+        harness.repository.createEvent(eventPayload("Standup", today).copy(recurrenceRule = "FREQ=DAILY"))
+        harness.repository.createEvent(eventPayload("Dentist", today))
+        harness.repository.createEvent(eventPayload("Lunch", today))
+        harness.repository.createTask(taskPayload("Report", dueDate = today))
+        harness.repository.createTask(taskPayload("Milk"))
+        val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(today, CalendarViewMode.Agenda))
+        val all = vm.awaitState { state ->
+            state.events.count { it.title == "Standup" } > 2 && state.datedTasks.any { it.title == "Report" } && state.inboxTasks.isNotEmpty()
+        }
+        val standup = all.events.filter { it.title == "Standup" }[1]
+        val dentist = DetailSheet.Event(all.events.single { it.title == "Dentist" })
+        val report = DetailSheet.Task(all.datedTasks.single { it.title == "Report" })
+        vm.setSelection(listOf(DetailSheet.Event(standup), dentist, report))
+        settingsStore.configureFocus(setOf("another-calendar"), activate = true)
+
+        val focused = vm.awaitState { it.collectionVisibility.focus != null && it.inboxTasks.isEmpty() && it.events.size == 2 }
+        assertEquals(setOf(standup.startsAtMillis), focused.events.filter { it.title == "Standup" }.map { it.startsAtMillis }.toSet())
+        assertEquals(listOf("Report"), focused.datedTasks.titles())
+        assertEquals(listOf("Report"), focused.scheduledOpenTasks.titles())
+        val range = vm.observeRange(today, today.plusDays(7)).first()
+        assertEquals(setOf("Standup", "Dentist"), range.first.map { it.title }.toSet())
+        assertEquals(2, range.first.size)
+
+        // A change to the stored item, as after a sync, neither hides nor drops it.
+        val edited = harness.repository.eventByResource(dentist.event.resourceHref)!!.copy(location = "Berlin")
+        harness.database.eventDao().upsert(edited)
+        vm.awaitState { state -> state.events.any { it.title == "Dentist" && it.location == "Berlin" } }
+
+        // Another reason to hide it wins over the selection.
+        settingsStore.setCollectionHiddenInViews(LOCAL_COLLECTION, hidden = true)
+        vm.awaitState { it.events.isEmpty() && it.datedTasks.titles().isEmpty() }
+        settingsStore.setCollectionHiddenInViews(LOCAL_COLLECTION, hidden = false)
+        vm.awaitState { it.events.size == 2 }
+
+        vm.setSelection(listOf(DetailSheet.Event(standup), report))
+        vm.awaitState { state -> state.events.map { it.title } == listOf("Standup") }
+        vm.setSelection(emptyList())
+        vm.awaitState { it.events.isEmpty() && it.datedTasks.titles().isEmpty() && it.collectionVisibility.focus != null }
+
+        settingsStore.toggleFocus()
+        vm.awaitState { state -> state.events.any { it.title == "Lunch" } && state.collectionVisibility.focus == null }
+    }
+
+    @Test
+    fun aSelectionDropsWhatWasDeletedElsewhereAndKeepsAMovedDate() = runTest {
+        harness.repository.ensureLocalCalendar()
+        harness.repository.createEvent(eventPayload("Standup", today).copy(recurrenceRule = "FREQ=DAILY"))
+        harness.repository.createEvent(eventPayload("Dentist", today))
+        harness.repository.createTask(taskPayload("Report", dueDate = today))
+        val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(today, CalendarViewMode.Agenda))
+        val state = vm.awaitState { state -> state.events.count { it.title == "Standup" } > 3 && state.datedTasks.any { it.title == "Report" } }
+        val dates = state.events.filter { it.title == "Standup" }
+        val dentist = state.events.single { it.title == "Dentist" }
+        val report = state.datedTasks.single { it.title == "Report" }
+        val standup = dates[0].resourceHref
+        vm.setSelection(
+            listOf(DetailSheet.Event(dates[1]), DetailSheet.Event(dates[2]), DetailSheet.Event(dentist), DetailSheet.Task(report)),
+        )
+        harness.repository.moveTimedEvent(standup, dates[2].startsAtMillis, today.plusDays(2), LocalTime.of(18, 0), LocalTime.of(19, 0))
+        val moved = vm.awaitState { state -> state.events.any { it.startsAtMillis == dates[2].startsAtMillis + 8 * HOUR } }
+            .events.single { it.startsAtMillis == dates[2].startsAtMillis + 8 * HOUR }
+        assertEquals(dates[2].selectionKey, moved.selectionKey)
+        vm.goneFromSelection.test {
+            harness.repository.deleteEventOccurrence(standup, dates[1].startsAtMillis)
+            assertEquals(setOf(dates[1].selectionKey), awaitItem())
+            harness.repository.deleteEvent(dentist.resourceHref)
+            harness.repository.deleteTask(report.resourceHref)
+            var gone = emptySet<String>()
+            while (gone.size < 3) gone = awaitItem()
+            assertEquals(setOf(dates[1].selectionKey, dentist.selectionKey, report.selectionKey), gone)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun taskListFollowsTheCurrentDay() = runTest {
         settingsStore.dismissChristmasSupport()
         harness.repository.ensureLocalCalendar()
@@ -677,6 +757,8 @@ class CalendarViewModelTest {
 }
 
 /** Waits in wall-clock time: Room and DataStore deliver on their own threads. */
+private const val HOUR = 3_600_000L
+
 private suspend fun CalendarViewModel.awaitState(predicate: (CalendarUiState) -> Boolean): CalendarUiState =
     withContext(Dispatchers.Default) {
         withTimeout(30_000) { uiState.first(predicate) }

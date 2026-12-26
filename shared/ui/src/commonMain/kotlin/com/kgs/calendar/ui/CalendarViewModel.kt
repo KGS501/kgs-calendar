@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.kgs.calendar.data.CalendarRepository
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.settings.SettingsStore
+import com.kgs.calendar.domain.event.occurrenceStartMillis
+import com.kgs.calendar.domain.event.repeats
 import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.AgendaWindowPolicy
@@ -42,10 +44,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -288,9 +293,26 @@ class CalendarViewModel(
     private val agendaDataRange = MutableStateFlow(AgendaWindowPolicy.around(initialSelectedDate))
     val viewOptions = settingsStore.viewOptions
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.kgs.calendar.data.settings.ViewOptions())
-    private val collectionVisibility = combine(settingsStore.collectionVisibility, viewOptions) { visibility, options ->
-        visibility.copy(focus = options.focusCalendars.takeIf { options.focused })
+    private val selection = MutableStateFlow<List<DetailSheet>>(emptyList())
+
+    /** The keys of selected items that were deleted in the meantime, here or on another device. */
+    val goneFromSelection: Flow<Set<String>> = selection.flatMapLatest { items ->
+        if (items.isEmpty()) emptyFlow()
+        else repository.observeItemChanges().mapLatest {
+            val missing = items.filterNot { it.stillExists() }
+            // A refresh can write an item anew; it is only gone if it stays away.
+            if (missing.isNotEmpty()) delay(GONE_ITEM_RECHECK_MILLIS)
+            missing.filterNot { it.stillExists() }.mapTo(mutableSetOf()) { it.selectionKey }
+        }.filter { it.isNotEmpty() }
     }
+    private val collectionVisibility = combine(settingsStore.collectionVisibility, viewOptions, selection) { visibility, options, selected ->
+        val focus = options.focusCalendars.takeIf { options.focused } ?: return@combine visibility
+        visibility.copy(
+            focus = focus,
+            keptInFocus = selected.filter { it.collectionHref !in focus }.mapTo(mutableSetOf()) { it.selectionKey },
+        )
+    }
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, CollectionVisibility())
     private val multiDayCounts = combine(
         settingsStore.portraitMultiDayCount,
@@ -749,6 +771,25 @@ class CalendarViewModel(
         }
     }
 
+    /** The cards selected for a bulk action. Focus mode leaves them on screen until they are no longer selected. */
+    fun setSelection(items: List<DetailSheet>) {
+        selection.value = items
+    }
+
+    private suspend fun DetailSheet.stillExists(): Boolean = when (this) {
+        is DetailSheet.Task -> repository.taskByResource(task.resourceHref) != null
+        is DetailSheet.Event -> if (event.repeats) {
+            calendarLaunchResolver.resolve(
+                CalendarLaunchTarget(
+                    action = CalendarLaunchAction.OpenOccurrence,
+                    occurrence = CalendarOccurrenceId.Event(event.resourceHref, event.occurrenceStartMillis()),
+                ),
+            ) != null
+        } else {
+            repository.eventByResource(event.resourceHref) != null
+        }
+    }
+
     fun today() {
         selectDate(LocalDate.now())
     }
@@ -779,6 +820,8 @@ class CalendarViewModel(
     }
 
 }
+
+private const val GONE_ITEM_RECHECK_MILLIS = 1_000L
 
 private fun LocalDate.multiDayDataRange(dayCount: Int): CalendarRange {
     val monthStart = withDayOfMonth(1)

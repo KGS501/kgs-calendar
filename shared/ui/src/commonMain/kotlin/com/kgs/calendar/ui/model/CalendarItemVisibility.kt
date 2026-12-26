@@ -4,12 +4,12 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.domain.task.isOpen
 import com.kgs.calendar.domain.task.isTimedMultiDayMiddleOn
-import com.kgs.calendar.data.ical.RecurrenceOverrideCodec
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.event.endDateInclusive
 import com.kgs.calendar.domain.event.isAllDayTopItemOn
 import com.kgs.calendar.domain.event.isTimedMultiDay
+import com.kgs.calendar.domain.event.occurrenceStartMillis
 import com.kgs.calendar.domain.task.occurrenceRecurrenceIdMillis
 import com.kgs.calendar.domain.time.toDate
 import kotlin.time.Instant
@@ -164,11 +164,7 @@ fun TaskEntity.agendaSortMillis(): Long? =
 fun TaskEntity.occurrenceStartForEdit(): Long =
     occurrenceRecurrenceIdMillis() ?: nowMillis()
 
-fun EventEntity.occurrenceStartForEdit(): Long =
-    RecurrenceOverrideCodec.decodeEvents(recurrenceOverridesJson)
-        .firstOrNull { it.matchesOccurrence(this) }
-        ?.recurrenceIdMillis
-        ?: startsAtMillis
+fun EventEntity.occurrenceStartForEdit(): Long = occurrenceStartMillis()
 
 fun TaskEntity.visibleDates(): List<LocalDate> {
     val start = startAtMillis?.toDate()
