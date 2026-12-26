@@ -22,6 +22,7 @@ import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.ui.haptics.LocalKgsHaptics
 import com.kgs.calendar.ui.haptics.rememberKgsHaptics
 import com.kgs.calendar.ui.layout.FoldPosture
+import com.kgs.calendar.ui.desktop.ProvideTabletChrome
 import com.kgs.calendar.ui.layout.LocalFoldPosture
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
 import com.kgs.calendar.ui.layout.forBookCalendarPane
@@ -85,11 +86,13 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
             priorityAnimationsEnabled = state.priorityAnimationsEnabled,
         ) {
             PlatformSystemBarsEffect(darkPalette = LocalCalendarUiTokens.current.darkPalette)
-            CalendarAppContent(
-                viewModel = viewModel,
-                state = state,
-                today = calendarTime.today,
-            )
+            ProvideTabletChrome(viewModel) {
+                CalendarAppContent(
+                    viewModel = viewModel,
+                    state = state,
+                    today = calendarTime.today,
+                )
+            }
         }
     }
     }

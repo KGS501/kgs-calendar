@@ -294,6 +294,9 @@ class CalendarViewModel(
     private val agendaDataRange = MutableStateFlow(AgendaWindowPolicy.around(initialSelectedDate))
     val viewOptions = settingsStore.viewOptions
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.kgs.calendar.data.settings.ViewOptions())
+    /** Null until the saved columns are read, so the tablet layout doesn't open with the wrong ones. */
+    val tabletPanes = settingsStore.tabletPanes
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val selection = MutableStateFlow<List<DetailSheet>>(emptyList())
 
     /** The keys of selected items that were deleted in the meantime, here or on another device. */

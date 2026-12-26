@@ -39,6 +39,31 @@ data class ViewOptions(
     val sidebarOrder: List<String> = emptyList(),
 )
 
+/** The side columns of the tablet layout in one orientation: how wide they are and whether they stay open. */
+data class TabletPanes(
+    val sidebarWidthDp: Float,
+    val sidebarPinned: Boolean,
+    val tasksWidthDp: Float,
+    val tasksPinned: Boolean,
+) {
+    internal fun encode(): String = "$sidebarWidthDp;$sidebarPinned;$tasksWidthDp;$tasksPinned"
+
+    companion object {
+        fun decode(value: String?): TabletPanes? {
+            val parts = value?.split(';')?.takeIf { it.size == 4 } ?: return null
+            return TabletPanes(
+                sidebarWidthDp = parts[0].toFloatOrNull()?.takeIf(Float::isFinite) ?: return null,
+                sidebarPinned = parts[1].toBooleanStrictOrNull() ?: return null,
+                tasksWidthDp = parts[2].toFloatOrNull()?.takeIf(Float::isFinite) ?: return null,
+                tasksPinned = parts[3].toBooleanStrictOrNull() ?: return null,
+            )
+        }
+    }
+}
+
+/** What the user set per orientation; null where nothing was changed yet. */
+data class TabletPaneLayouts(val portrait: TabletPanes? = null, val landscape: TabletPanes? = null)
+
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     private val focus = stringSetPreferencesKey("focus_calendars")
@@ -46,6 +71,16 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     private val labels = booleanPreferencesKey("task_priority_labels")
     private val hideCreate = booleanPreferencesKey("hide_create_outside_agenda")
     private val sidebar = stringPreferencesKey("sidebar_order")
+    private val portraitPanes = stringPreferencesKey("tablet_panes_portrait")
+    private val landscapePanes = stringPreferencesKey("tablet_panes_landscape")
+
+    val tabletPanes: Flow<TabletPaneLayouts> = dataStore.data.map { prefs ->
+        TabletPaneLayouts(TabletPanes.decode(prefs[portraitPanes]), TabletPanes.decode(prefs[landscapePanes]))
+    }.distinctUntilChanged()
+
+    suspend fun setTabletPanes(landscape: Boolean, panes: TabletPanes) {
+        dataStore.edit { it[if (landscape) landscapePanes else portraitPanes] = panes.encode() }
+    }
 
     val viewOptions = dataStore.data.map { prefs ->
         ViewOptions(

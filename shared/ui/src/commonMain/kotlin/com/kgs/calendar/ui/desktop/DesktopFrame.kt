@@ -1,6 +1,15 @@
 package com.kgs.calendar.ui.desktop
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.key
+import com.kgs.calendar.ui.MotionLong
+import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
+import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -42,8 +51,42 @@ import kotlinx.datetime.*
 /** Below this window width the desktop uses the phone layout: the sidebar would leave the calendar too little room. */
 internal const val DesktopFrameMinWidthDp = 760
 
+/** The sidebar as a tablet can also show it over the calendar, and the actions it needs there. */
+@Composable
+internal fun FrameSidebar(
+    viewModel: CalendarViewModel,
+    state: CalendarUiState,
+    shell: CalendarShellUiState,
+    today: LocalDate,
+    pinned: Boolean,
+    onPinnedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val tablet = LocalCalendarChrome.current == CalendarChrome.Tablet
+    DesktopSidebar(
+        state = state,
+        yearViewOpen = shell.yearViewOpen,
+        today = today,
+        observeRange = viewModel::observeRange,
+        onDateSelected = { date ->
+            shell.yearViewOpen = false
+            viewModel.selectDate(date)
+            shell.requestDate(date)
+            shell.closeDrawer()
+        },
+        onCollectionVisibleInViews = viewModel.settings::setCollectionVisibleInViews,
+        onCollectionSettings = shell::editCollection,
+        onGroupSettings = shell::editGroup,
+        onSettings = { shell.openSettings(SettingsDestination.Main) },
+        modifier = modifier,
+        pinned = pinned,
+        onPinnedChange = onPinnedChange,
+        onRefresh = if (tablet) viewModel.sources::syncNow else null,
+    )
+}
+
 /**
- * The desktop window: the permanent sidebar on the left, the toolbar above the calendar
+ * The desktop window, and with touch a tablet's: the permanent sidebar on the left, the toolbar above the calendar
  * ([content], which shows the year view as well), and the task pane on the right while it is
  * pinned. The seams between them can be dragged. Sheets and overlays stay above it as on Android.
  */
@@ -62,6 +105,12 @@ internal fun DesktopFrame(
     content: @Composable () -> Unit,
 ) {
     val panes = LocalPaneLayout.current
+    val tablet = LocalCalendarChrome.current == CalendarChrome.Tablet
+    val windowWidth = currentCalendarWindowLayout().widthDp.toFloat()
+    val fitted = panes.fitted(windowWidth)
+    val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
+    // A tablet's columns open and close in step with the drawer that becomes one; they slide, and don't fade.
+    val columnMillis = if (tablet) MotionLong else MotionMedium
     val yearViewOpen = shell.yearViewOpen
     var searchOverlayShown by remember { mutableStateOf(false) }
     var paneOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -71,29 +120,30 @@ internal fun DesktopFrame(
         shell.requestDate(date)
     }
     Row(Modifier.fillMaxSize()) {
-        DesktopSidebar(
-            state = state,
-            yearViewOpen = yearViewOpen,
-            today = today,
-            observeRange = viewModel::observeRange,
-            onDateSelected = { date ->
-                shell.yearViewOpen = false
-                showDate(date)
-            },
-            onCollectionVisibleInViews = viewModel.settings::setCollectionVisibleInViews,
-            onCollectionSettings = shell::editCollection,
-            onGroupSettings = shell::editGroup,
-            onSettings = { shell.openSettings(SettingsDestination.Main) },
-            modifier = Modifier.width(panes.sidebarWidthDp.dp),
-        )
-        PaneSeam(onDrag = panes::dragSidebar, onDragEnd = panes::commit)
-        Box(Modifier.weight(1f).onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
+        // Another orientation has its own columns; they are there at once instead of sliding in.
+        key(panes) { AnimatedVisibility(
+            visible = fitted.sidebarWidthDp != null,
+            enter = expandHorizontally(tween(columnMillis, easing = MotionEmphasized), expandFrom = Alignment.End),
+            exit = shrinkHorizontally(tween(columnMillis, easing = MotionEmphasized), shrinkTowards = Alignment.End),
+        ) {
+            Row(Modifier.fillMaxHeight()) {
+                FrameSidebar(
+                    viewModel, state, shell, today,
+                    pinned = true,
+                    onPinnedChange = if (tablet) { pinned -> panes.pinSidebar(pinned, windowWidth) } else null,
+                    modifier = Modifier.width((fitted.sidebarWidthDp ?: panes.sidebarWidthDp).dp),
+                )
+                PaneSeam(onDrag = { panes.dragSidebar(it, windowWidth) }, onDragEnd = panes::commit)
+            }
+        } }
+        Box(Modifier.weight(1f).padding(top = statusTop).onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
         Column(Modifier.fillMaxSize()) {
             DesktopToolbar(
                 state = state,
                 yearViewOpen = yearViewOpen,
                 tasksNeedAttention = tasksNeedAttention,
-                tasksPinned = panes.tasksPanePinned,
+                tasksPinned = fitted.tasksWidthDp != null,
+                onMenu = shell::openMenuDrawer.takeIf { fitted.sidebarWidthDp == null },
                 searchOpen = shell.searchOpen || searchOverlayShown,
                 onSearchBounds = { searchAnchor = it },
                 onStep = { direction -> showDate(state.steppedDate(direction, yearViewOpen)) },
@@ -113,7 +163,7 @@ internal fun DesktopFrame(
                 },
                 onSearch = shell::openSearch,
                 // A pinned task pane is already there: the button puts it away again.
-                onTasks = { if (panes.tasksPanePinned) panes.pinTasksPane(false) else shell.openTaskDrawer() },
+                onTasks = { if (fitted.tasksWidthDp != null) panes.pinTasksPane(false) else shell.openTaskDrawer() },
                 onCreateEvent = onCreateEvent,
                 onCreateTask = onCreateTask,
             )
@@ -130,13 +180,15 @@ internal fun DesktopFrame(
                 onClose = onCloseSearch,
             )
         }
-        AnimatedVisibility(
-            visible = panes.tasksPanePinned,
-            enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized), expandFrom = Alignment.Start) + fadeIn(tween(MotionMedium)),
-            exit = shrinkHorizontally(tween(MotionMedium, easing = MotionEmphasized), shrinkTowards = Alignment.Start) + fadeOut(tween(MotionShort)),
+        key(panes) { AnimatedVisibility(
+            visible = fitted.tasksWidthDp != null,
+            enter = expandHorizontally(tween(columnMillis, easing = MotionEmphasized), expandFrom = Alignment.Start) +
+                if (tablet) EnterTransition.None else fadeIn(tween(MotionMedium)),
+            exit = shrinkHorizontally(tween(columnMillis, easing = MotionEmphasized), shrinkTowards = Alignment.Start) +
+                if (tablet) ExitTransition.None else fadeOut(tween(MotionShort)),
         ) {
             Row(Modifier.fillMaxHeight()) {
-                PaneSeam(onDrag = panes::dragTasksPane, onDragEnd = panes::commit)
+                PaneSeam(onDrag = { panes.dragTasksPane(it, windowWidth) }, onDragEnd = panes::commit)
                 TaskPane(
                     state = state,
                     onTaskStatusChanged = viewModel.edits::setTaskStatus,
@@ -147,10 +199,10 @@ internal fun DesktopFrame(
                     pinned = true,
                     onPinnedChange = panes::pinTasksPane,
                     completedInline = true,
-                    modifier = Modifier.width(panes.tasksPaneWidthDp.dp),
+                    modifier = Modifier.width((fitted.tasksWidthDp ?: panes.tasksPaneWidthDp).dp),
                 )
             }
-        }
+        } }
     }
 }
 

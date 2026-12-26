@@ -50,6 +50,9 @@ class SettingsActions constructor(
     fun toggleFocus() { scope.launch { settingsStore.toggleFocus() } }
     fun setPriorityLabels(enabled: Boolean) { scope.launch { settingsStore.setPriorityLabels(enabled) } }
     fun setHideCreate(enabled: Boolean) { scope.launch { settingsStore.setHideCreate(enabled) } }
+    fun setTabletPanes(landscape: Boolean, panes: com.kgs.calendar.data.settings.TabletPanes) {
+        scope.launch { settingsStore.setTabletPanes(landscape, panes) }
+    }
     fun setSidebarOrder(keys: List<String>) { scope.launch { settingsStore.setSidebarOrder(keys) } }
 
     fun setThemeMode(mode: AppThemeMode) {

@@ -58,12 +58,14 @@ fun CalendarAppContent(
     state: CalendarUiState,
     today: LocalDate,
 ) {
-    // Cards anywhere below open their right-click menu here (see itemContextMenu). Only the desktop has
-    // one: on a touch screen it would only add a position callback and a pointer handler to every card.
+    // Cards anywhere below open their right-click menu here (see itemContextMenu). Phones have none:
+    // there it would only add a position callback and a pointer handler to every card.
     val options by viewModel.viewOptions.collectAsState()
     val controls = remember(viewModel) { ViewControls(viewModel.settings) }
     val itemMenu = remember { ItemContextMenuState() }
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
+    // Floating windows ask it which card was tapped, so tablets need it as well.
+    val panes = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes
     val scope = rememberCoroutineScope()
     val tooltips = remember(desktop) { if (desktop) DesktopTooltips() else null }
     val priorityClock = remember(desktop) { if (desktop) DesktopPriorityClock(scope) else null }
@@ -73,7 +75,7 @@ fun CalendarAppContent(
         LocalPriorityClock provides priorityClock,
         LocalViewOptions provides options,
         LocalViewControls provides controls,
-        LocalItemContextMenu provides itemMenu.takeIf { desktop },
+        LocalItemContextMenu provides itemMenu.takeIf { panes },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
     ) {
         if (desktop) SelectionEffects(itemMenu.selection, viewModel)
@@ -305,6 +307,7 @@ private fun CalendarAppBody(
         onForegroundRecentered = { foregroundRecenterRequest += 1 },
     )
     val paneLayout = com.kgs.calendar.ui.desktop.LocalPaneLayout.current
+    val windowWidth = com.kgs.calendar.ui.layout.currentCalendarWindowLayout().widthDp.toFloat()
     fun showDate(date: LocalDate) {
         viewModel.selectDate(date)
         shell.requestDate(date)
@@ -332,7 +335,7 @@ private fun CalendarAppBody(
             newTask = { replaceEditor { openTaskCreation(state.defaultFabCreationDate(), scheduledForDay = true) } },
             search = shell::openSearch,
             focus = { controls?.toggle(options) },
-            tasks = { if (paneLayout.tasksPanePinned) paneLayout.pinTasksPane(false) else shell.openTaskDrawer() },
+            tasks = { if (paneLayout.fitted(windowWidth).tasksWidthDp != null) paneLayout.pinTasksPane(false) else shell.openTaskDrawer() },
             menu = shell::openMenuDrawer,
             settings = { shell.openSettings(SettingsDestination.Main) },
             today = {

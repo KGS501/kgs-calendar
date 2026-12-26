@@ -66,6 +66,29 @@ class SettingsStoreCollectionVisibilityTest {
     }
 
     @Test
+    fun tabletColumnsAreKeptPerOrientation() = runBlocking {
+        val file = File(tempFolder.root, "settings.preferences_pb")
+        val (firstScope, firstStore) = store(file)
+        assertEquals(TabletPaneLayouts(), firstStore.tabletPanes.first())
+        val landscape = TabletPanes(sidebarWidthDp = 312.5f, sidebarPinned = true, tasksWidthDp = 360f, tasksPinned = true)
+        firstStore.setTabletPanes(landscape = true, landscape)
+        assertEquals(TabletPaneLayouts(landscape = landscape), firstStore.tabletPanes.first())
+        val portrait = TabletPanes(sidebarWidthDp = 248f, sidebarPinned = false, tasksWidthDp = 300f, tasksPinned = false)
+        firstStore.setTabletPanes(landscape = false, portrait)
+        firstScope.coroutineContext[Job]!!.cancelAndJoin()
+        scopes.remove(firstScope)
+
+        assertEquals(TabletPaneLayouts(portrait, landscape), store(file).second.tabletPanes.first())
+    }
+
+    @Test
+    fun unreadableTabletColumnsFallBackToTheDefaults() {
+        for (value in listOf(null, "", "1;2", "NaN;true;300.0;true", "300.0;yes;300.0;true")) {
+            assertEquals(null, TabletPanes.decode(value))
+        }
+    }
+
+    @Test
     fun hiddenItemTypesRoundTripAcrossStoreInstances() = runBlocking {
         val file = File(tempFolder.root, "settings.preferences_pb")
         val (firstScope, firstStore) = store(file)

@@ -14,6 +14,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -51,11 +53,18 @@ class PaneLayoutPreferences(
     sheetPosition: Float = DefaultSheetPosition,
     yearRowHeightDp: Float = DefaultYearRowHeightDp,
     monthRowScale: Float = 1f,
+    sidebarPinned: Boolean = true,
+    /** Tablets keep room for the calendar: columns get narrower or give way (see [fitted]). Desktop windows don't. */
+    private val keepsCalendarRoom: Boolean = false,
     private val onChanged: (PaneLayoutPreferences) -> Unit = {},
 ) {
     var sidebarWidthDp by mutableFloatStateOf(sidebarWidthDp.coerceIn(SidebarWidthRangeDp))
     var tasksPaneWidthDp by mutableFloatStateOf(tasksPaneWidthDp.coerceIn(TasksPaneWidthRangeDp))
     var tasksPanePinned by mutableStateOf(tasksPanePinned)
+        private set
+
+    /** Always true on the desktop; on tablets the sidebar can be unpinned and then slides in over the calendar. */
+    var sidebarPinned by mutableStateOf(sidebarPinned)
         private set
     var settingsListFraction by mutableFloatStateOf(settingsListFraction.coerceIn(SettingsListFractionRange))
 
@@ -95,14 +104,57 @@ class PaneLayoutPreferences(
         sheetPosition = (sheetPosition + deltaPx / freeWidthPx).coerceIn(0f, 1f)
     }
 
-    fun dragSidebar(deltaDp: Float) {
-        sidebarWidthDp = (sidebarWidthDp + deltaDp).coerceIn(SidebarWidthRangeDp)
+    /** The columns that are open beside the calendar in a window [windowWidthDp] wide, and their widths. */
+    fun fitted(windowWidthDp: Float): FittedPanes {
+        val sidebar = sidebarWidthDp.takeIf { sidebarPinned }
+        val tasks = tasksPaneWidthDp.takeIf { tasksPanePinned }
+        return if (keepsCalendarRoom) fitPanes(windowWidthDp, sidebar, tasks) else FittedPanes(sidebar, tasks)
+    }
+
+    fun dragSidebar(deltaDp: Float, windowWidthDp: Float) {
+        val shown = fitted(windowWidthDp)
+        val from = shown.sidebarWidthDp ?: return
+        sidebarWidthDp = (from + deltaDp).coerceIn(widthRange(SidebarWidthRangeDp, windowWidthDp, shown.tasksWidthDp))
     }
 
     /** The pane is right of its seam, so dragging the seam left makes it wider. */
-    fun dragTasksPane(deltaDp: Float) {
-        tasksPaneWidthDp = (tasksPaneWidthDp - deltaDp).coerceIn(TasksPaneWidthRangeDp)
+    fun dragTasksPane(deltaDp: Float, windowWidthDp: Float) {
+        val shown = fitted(windowWidthDp)
+        val from = shown.tasksWidthDp ?: return
+        tasksPaneWidthDp = (from - deltaDp).coerceIn(widthRange(TasksPaneWidthRangeDp, windowWidthDp, shown.sidebarWidthDp))
     }
+
+    private fun widthRange(
+        range: ClosedFloatingPointRange<Float>, windowWidthDp: Float, otherWidthDp: Float?,
+    ): ClosedFloatingPointRange<Float> {
+        if (!keepsCalendarRoom) return range
+        val free = windowWidthDp - MinCalendarWidthDp - PaneSeamWidth.value - (otherWidthDp?.plus(PaneSeamWidth.value) ?: 0f)
+        return range.start..free.coerceIn(range)
+    }
+
+    /** Whether a window [windowWidthDp] wide has room for the column beside the calendar at all. */
+    fun canPinSidebar(windowWidthDp: Float): Boolean =
+        fitPanes(windowWidthDp, SidebarWidthRangeDp.start, null).sidebarWidthDp != null
+
+    fun canPinTasks(windowWidthDp: Float): Boolean =
+        !keepsCalendarRoom || fitPanes(windowWidthDp, null, TasksPaneWidthRangeDp.start).tasksWidthDp != null
+
+    /** Pins or unpins the sidebar; where both columns don't fit, the newly pinned one takes the other's place. */
+    fun pinSidebar(pinned: Boolean, windowWidthDp: Float) {
+        sidebarPinned = pinned
+        if (pinned && tasksPanePinned && !bothFit(windowWidthDp)) tasksPanePinned = false
+        commit()
+    }
+
+    fun pinTasksPane(pinned: Boolean, windowWidthDp: Float) {
+        if (pinned && sidebarPinned && !bothFit(windowWidthDp)) sidebarPinned = false
+        pinTasksPane(pinned)
+    }
+
+    private fun bothFit(windowWidthDp: Float) = !keepsCalendarRoom ||
+        fitPanes(windowWidthDp, SidebarWidthRangeDp.start, TasksPaneWidthRangeDp.start).let {
+            it.sidebarWidthDp != null && it.tasksWidthDp != null
+        }
 
     fun dragSettingsList(deltaDp: Float, totalWidthDp: Float) {
         if (totalWidthDp <= 0f) return
@@ -131,6 +183,38 @@ class PaneLayoutPreferences(
     }
 }
 
+/** The widths of the side columns that are open beside the calendar; null for one that isn't. */
+data class FittedPanes(val sidebarWidthDp: Float?, val tasksWidthDp: Float?)
+
+/** The calendar's own column never gets narrower than this on a tablet: its toolbar needs the room. */
+internal const val MinCalendarWidthDp = 456f
+
+/**
+ * Fits the wanted columns into a tablet's window: both get narrower first, down to their smallest widths,
+ * and where that isn't enough the tasks and then the sidebar go back to sliding in over the calendar.
+ */
+internal fun fitPanes(windowWidthDp: Float, sidebarWidthDp: Float?, tasksWidthDp: Float?): FittedPanes {
+    val free = windowWidthDp - MinCalendarWidthDp
+    val seam = PaneSeamWidth.value
+    val sidebarMin = PaneLayoutPreferences.SidebarWidthRangeDp.start
+    val tasksMin = PaneLayoutPreferences.TasksPaneWidthRangeDp.start
+    if (sidebarWidthDp != null && tasksWidthDp != null) {
+        val room = free - 2 * seam
+        val excess = sidebarWidthDp + tasksWidthDp - room
+        if (excess <= 0f) return FittedPanes(sidebarWidthDp, tasksWidthDp)
+        val sidebarSpare = sidebarWidthDp - sidebarMin
+        val tasksSpare = tasksWidthDp - tasksMin
+        val spare = sidebarSpare + tasksSpare
+        if (spare < excess) return fitPanes(windowWidthDp, sidebarWidthDp, null)
+        return FittedPanes(sidebarWidthDp - excess * sidebarSpare / spare, tasksWidthDp - excess * tasksSpare / spare)
+    }
+    val room = free - seam
+    return FittedPanes(
+        sidebarWidthDp?.takeIf { room >= sidebarMin }?.coerceAtMost(room),
+        tasksWidthDp?.takeIf { room >= tasksMin }?.coerceAtMost(room),
+    )
+}
+
 val LocalPaneLayout = staticCompositionLocalOf { PaneLayoutPreferences() }
 
 /**
@@ -146,6 +230,7 @@ internal fun PaneSeam(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val touch = LocalCalendarChrome.current == CalendarChrome.Tablet
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val interaction = remember { MutableInteractionSource() }
@@ -162,14 +247,16 @@ internal fun PaneSeam(
     )
     Box(
         modifier = modifier
+            .then(if (touch) Modifier.zIndex(1f) else Modifier)
             .fillMaxHeight()
             .width(PaneSeamWidth),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp)
+                // A finger needs more room than the seam has: on tablets the grip reaches over both neighbours.
+                .then(if (touch) Modifier.requiredWidth(PaneGripTouchWidth) else Modifier.fillMaxWidth())
+                .height(if (touch) 120.dp else 96.dp)
                 .desktopTooltip(com.kgs.calendar.ui.res.stringResource(com.kgs.calendar.ui.res.Res.string.desktop_resize))
                 .pointerHoverIcon(ResizeHorizontalPointerIcon)
                 .hoverable(interaction)
@@ -177,6 +264,8 @@ internal fun PaneSeam(
                     state = rememberDraggableState { deltaPx -> currentOnDrag(deltaPx / density.density) },
                     orientation = Orientation.Horizontal,
                     interactionSource = interaction,
+                    // Only the grip is grabbed here, so it follows the finger from where it was touched.
+                    startDragImmediately = touch,
                     onDragStopped = { currentOnDragEnd() },
                 ),
             contentAlignment = Alignment.Center,
@@ -192,3 +281,4 @@ internal fun PaneSeam(
 }
 
 internal val PaneSeamWidth = 16.dp
+private val PaneGripTouchWidth = 40.dp

@@ -33,6 +33,8 @@
     <string name="desktop_year_rows_lower">Niedrigere Monatszeilen</string>
     <string name="desktop_year_rows_taller">Höhere Monatszeilen</string>
     <string name="desktop_calendars">Kalender</string>
+    <string name="tablet_pin_sidebar">Seitenleiste neben dem Kalender offen halten</string>
+    <string name="tablet_unpin_sidebar">Seitenleiste schließen</string>
     <string name="desktop_pin_tasks">Aufgaben neben dem Kalender offen halten</string>
     <string name="desktop_unpin_tasks">Aufgabenbereich schließen</string>
     <string name="settings_shortcuts">Tastenkürzel</string>

@@ -51,13 +51,14 @@ import com.kgs.calendar.ui.res.Res
 @Composable
 internal fun GoodToKnowSettings() {
     val desktop = LocalCalendarChrome.current == CalendarChrome.Desktop
+    val panes = LocalCalendarChrome.current.hasPanes
     val largeScreen = currentCalendarWindowLayout().isLargeScreen
     Tip(Res.string.tip_move_title, Res.string.tip_move_body) { MoveIllustration() }
     Tip(Res.string.tip_status_title, Res.string.tip_status_body) { StatusIllustration() }
     Tip(Res.string.tip_day_title, Res.string.tip_day_body) { DayToggleIllustration() }
     if (desktop) Tip(Res.string.tip_select_title, Res.string.tip_select_body) { SelectionIllustration() }
     if (desktop) Tip(Res.string.tip_sheet_title, Res.string.tip_sheet_body) { SheetIllustration() }
-    if (desktop) Tip(Res.string.tip_seam_title, Res.string.tip_seam_body) { SeamIllustration() }
+    if (panes) Tip(Res.string.tip_seam_title, Res.string.tip_seam_body) { SeamIllustration() }
     if (desktop) Tip(Res.string.tip_keys_title, Res.string.tip_keys_body) { KeysIllustration() }
 }
 
