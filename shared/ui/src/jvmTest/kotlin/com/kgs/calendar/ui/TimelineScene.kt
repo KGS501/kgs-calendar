@@ -150,12 +150,15 @@ internal fun timedEvent(id: String, date: LocalDate, start: Int, end: Int, color
     allDay = allDay, recurrenceRule = null, isRecurring = false, color = color,
 )
 
-/** Where [color] is, down to [untilY], to the exact shade: something see-through or fading has none of it. */
-internal fun Bitmap.boundsOf(color: Int, untilY: Int = height): androidx.compose.ui.unit.IntRect? {
+/**
+ * Where [color] is, down to [untilY], to the exact shade: something see-through or fading has none of it.
+ * Small text may have none either, as its strokes are thinner than a pixel: allow it to be [off] a little.
+ */
+internal fun Bitmap.boundsOf(color: Int, untilY: Int = height, off: Int = 0): androidx.compose.ui.unit.IntRect? {
     val pixels = java.nio.ByteBuffer.wrap(checkNotNull(readPixels(ImageInfo.makeN32Premul(width, height))))
         .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
     var left = Int.MAX_VALUE; var top = Int.MAX_VALUE; var right = -1; var bottom = -1
-    for (y in 0 until untilY) for (x in 0 until width) if (pixels[y * width + x] == color) {
+    for (y in 0 until untilY) for (x in 0 until width) if (isNear(pixels[y * width + x], color, off)) {
         if (x < left) left = x
         if (x > right) right = x
         if (y < top) top = y
@@ -163,3 +166,6 @@ internal fun Bitmap.boundsOf(color: Int, untilY: Int = height): androidx.compose
     }
     return if (right < 0) null else androidx.compose.ui.unit.IntRect(left, top, right + 1, bottom + 1)
 }
+
+private fun isNear(pixel: Int, color: Int, off: Int) = pixel == color ||
+    off > 0 && listOf(16, 8, 0).all { kotlin.math.abs((pixel shr it and 255) - (color shr it and 255)) <= off }
