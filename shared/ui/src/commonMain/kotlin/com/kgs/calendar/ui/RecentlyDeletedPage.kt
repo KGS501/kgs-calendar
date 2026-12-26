@@ -62,6 +62,7 @@ import com.kgs.calendar.data.settings.TaskColorMode
 import com.kgs.calendar.data.trash.TrashedItemPreview
 import com.kgs.calendar.domain.trash.TrashOrigin
 import com.kgs.calendar.domain.trash.TrashRetention
+import com.kgs.calendar.domain.trash.TrashScope
 import com.kgs.calendar.ui.layout.ListContentMaxWidth
 import com.kgs.calendar.ui.layout.centeredContentPadding
 import com.kgs.calendar.ui.layout.centeredMaxWidth
@@ -283,6 +284,11 @@ fun TrashedItemDetailBanner(
     } else {
         stringResource(Res.string.trash_expires_today)
     }
+    val partLabel = when (item.scope) {
+        TrashScope.All -> null
+        TrashScope.Single -> stringResource(Res.string.trash_single_date)
+        TrashScope.Following -> stringResource(Res.string.trash_following_dates)
+    }
     val sourceLabel = buildList {
         add(stringResource(Res.string.trash_from_calendar, item.collectionName))
         if (item.origin == TrashOrigin.ServerTrashBin) add(stringResource(Res.string.trash_in_nextcloud_trash_bin))
@@ -311,6 +317,9 @@ fun TrashedItemDetailBanner(
                         lineHeight = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    partLabel?.let {
+                        Text(it, color = WarmInk, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+                    }
                     Text(
                         "$deletedLabel · $remainingLabel",
                         color = WarmInk,

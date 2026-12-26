@@ -8,9 +8,11 @@ import com.kgs.calendar.domain.model.ComponentType
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.trash.TrashOrigin
 import com.kgs.calendar.domain.trash.TrashRetention
+import com.kgs.calendar.domain.trash.TrashScope
 
 /**
- * A whole event or task in "Recently deleted" (see [com.kgs.calendar.data.trash.TrashBin]): either a
+ * An item in "Recently deleted" (see [com.kgs.calendar.data.trash.TrashBin]): a whole event or task, or
+ * a part of a repeating event ([scope]). It is either a
  * snapshot the app wrote when the user deleted it ([TrashOrigin.LocalSnapshot]), or a cached object
  * of a Nextcloud account's server-side trash bin ([TrashOrigin.ServerTrashBin]), which may have
  * been deleted on another device. It has no foreign keys on purpose: a snapshot must outlive the
@@ -60,4 +62,14 @@ data class TrashedItemEntity(
      */
     @ColumnInfo(defaultValue = "0")
     val expiresAtMillis: Long = TrashRetention.expiresAtMillis(deletedAtMillis),
+    /**
+     * [TrashScope.All], or the part of a repeating event this item holds. For a part, [uid] and
+     * [resourceHref] name the series and [rawIcs] holds the part as an event of its own.
+     */
+    @ColumnInfo(defaultValue = "all")
+    val scope: TrashScope = TrashScope.All,
+    /** The RECURRENCE-ID the part starts at; null for a whole item. */
+    val occurrenceMillis: Long? = null,
+    /** What it takes to put the part back into its series ([com.kgs.calendar.data.trash.SeriesPart]). */
+    val seriesJson: String? = null,
 )

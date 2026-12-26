@@ -94,6 +94,33 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             .sortedBy { it.occurrence.startsAtMillis }
     }
 
+    /**
+     * The dates the series has between [rangeStartMillis] and [rangeEndMillis] by its rule, RDATEs and
+     * EXDATEs, whatever its exceptions make of them.
+     */
+    internal fun originalStarts(master: EventEntity, rangeStartMillis: Long, rangeEndMillis: Long): List<Long> =
+        originalOccurrences(master, rangeStartMillis, rangeEndMillis)
+            .map { it.startsAtMillis }
+            .filter { it in rangeStartMillis..rangeEndMillis }
+            .distinct()
+            .sorted()
+
+    /** The date [recurrenceIdMillis] of the series as it shows, also one the series doesn't list. */
+    internal fun occurrenceAt(master: EventEntity, recurrenceIdMillis: Long): EventEntity {
+        val zone = master.seriesZone()
+        val original = master.occurrenceStartingAt(
+            recurrenceIdMillis,
+            (master.endsAtMillis - master.startsAtMillis).coerceAtLeast(0L),
+            zone,
+        )
+        val overrides = RecurrenceOverrideCodec.decodeEvents(master.recurrenceOverridesJson)
+        overrides.firstOrNull { it.recurrenceIdMillis == recurrenceIdMillis }?.let { return it.applyTo(original) }
+        return overrides.filter { it.thisAndFuture && it.recurrenceIdMillis < recurrenceIdMillis }
+            .maxByOrNull { it.recurrenceIdMillis }
+            ?.applyToLater(original, zone)
+            ?: original
+    }
+
     private fun EventRecurrenceOverride.isCancelled(): Boolean = status.equals("CANCELLED", ignoreCase = true)
 
     /** The occurrence moves as far on the clock as the exception that starts its range. */
@@ -101,6 +128,9 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         val start = shiftedByWallClock(occurrence.startsAtMillis, recurrenceIdMillis, startsAtMillis, zone)
         return applyTo(occurrence).occurrenceStartingAt(start, endsAtMillis - startsAtMillis, zone)
     }
+
+    /** The zone the dates of [series] are counted in. */
+    internal fun zoneOfSeries(series: EventEntity): ZoneId = series.seriesZone()
 
     private fun EventEntity.seriesZone(): ZoneId =
         timezoneId?.let { runCatching { zoneOf(it) }.getOrNull() } ?: zoneId
