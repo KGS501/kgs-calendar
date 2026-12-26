@@ -34,9 +34,10 @@ class FloatingWindowDragTest {
     private var place = Offset.Zero
     private var time = 0L
     private val menu = ItemContextMenuState()
+    private val dispatcher = QueueDispatcher()
 
     private fun scene(weighted: Boolean = true, test: ImageComposeScene.() -> Unit) {
-        val scene = ImageComposeScene(1600, 900) {
+        val scene = ImageComposeScene(1600, 900, coroutineContext = dispatcher) {
             KgsCalendarTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalCalendarChrome provides CalendarChrome.Desktop, LocalItemContextMenu provides menu) {
                     DesktopCalendarPopup(
@@ -70,8 +71,10 @@ class FloatingWindowDragTest {
     }
 
     private fun ImageComposeScene.frame() {
+        dispatcher.runQueued()
         time += 16_000_000
         render(time).close()
+        dispatcher.runQueued()
     }
 
     private fun ImageComposeScene.mouse(type: PointerEventType, at: Offset) = sendPointerEvent(type, at, timeMillis = time / 1_000_000)
@@ -134,7 +137,8 @@ class FloatingWindowDragTest {
             mouse(PointerEventType.Release, grabbed + Offset(across * 720f, 0f))
             repeat(30) { frame() }
             assertTrue((place.x - start.x) * across > 600f, "still on its side, at ${place.x}")
-            assertTrue(steps.all { it >= 0f && it < 150f }, "$steps")
+            // At 130 px a frame at most, or twice that after a frame drawn late; a jump would be over 600.
+            assertTrue(steps.all { it >= 0f && it < 300f }, "$steps")
             assertEquals(listOf(0, 0), listOf(composed, measured), "composed and measured again")
         }
     }
@@ -148,8 +152,11 @@ class FloatingWindowDragTest {
         for (step in 1..20) {
             mouse(PointerEventType.Move, grabbed + Offset(step * 10f, 0f))
             frame()
-            assertEquals(step * 10f, place.x - start.x, 1f)
+            // Drawn one frame late at most; a window with weight would be further behind.
+            assertTrue(step * 10f - (place.x - start.x) in -1f..11f, "at ${place.x - start.x} in step $step")
         }
+        frame()
+        assertEquals(200f, place.x - start.x, 1f)
         mouse(PointerEventType.Release, grabbed + Offset(200f, 0f))
     }
 }
