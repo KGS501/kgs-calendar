@@ -221,9 +221,8 @@ fun <T> DialogSegmentedControl(
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dark = MaterialTheme.colorScheme.background.isDark()
-    val selectedColor = if (dark) SwitchDefaults.colors().checkedTrackColor else selectedSegmentColor()
-    val selectedText = if (dark) selectedColor.readableContent(MaterialTheme.colorScheme.onPrimary) else WarmInk
+    val selectedColor = selectedSegmentColor()
+    val selectedText = selectedSegmentContentColor()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -304,14 +303,22 @@ fun DialogFieldCaption(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 4.dp))
 }
 
-/** A raised pill without an accent: lighter than its track in light and dark mode. */
+/** The pill of a segmented control: a plain raised surface in light mode, the color of a switch that is on in dark mode. */
 @Composable
 fun selectedSegmentColor(): Color =
     if (MaterialTheme.colorScheme.background.isDark()) {
-        // Its track is lighter on a popup (see popupFieldColor), so the pill is too.
-        MaterialTheme.colorScheme.surface.blendWith(Color.White, if (LocalOnPopupSurface.current) 0.27f else 0.18f)
+        SwitchDefaults.colors().checkedTrackColor
     } else {
         Color.White.takeIf { LocalOnPopupSurface.current } ?: MaterialTheme.colorScheme.surface
+    }
+
+/** The label on [selectedSegmentColor]. */
+@Composable
+fun selectedSegmentContentColor(): Color =
+    if (MaterialTheme.colorScheme.background.isDark()) {
+        selectedSegmentColor().readableContent(MaterialTheme.colorScheme.onPrimary)
+    } else {
+        WarmInk
     }
 
 /** An on/off choice inside a popup, as a filled row with a switch. */

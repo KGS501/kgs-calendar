@@ -290,7 +290,7 @@ private fun EditorTypeSegment(text: String, selectedShare: Float, enabled: Boole
             maxLines = 1,
             softWrap = false,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, WarmInk, selectedShare),
+            color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, selectedSegmentContentColor(), selectedShare),
         )
     }
 }
