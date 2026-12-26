@@ -31,6 +31,8 @@ import com.kgs.calendar.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.domain.source.isLocalCollectionHref
+import com.kgs.calendar.domain.time.toDateTimeText
+import com.kgs.calendar.ui.LocalAppLocale
 import kotlin.time.Instant
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.time.DateTimeFormatter
@@ -112,8 +114,8 @@ fun IcsImportScreen(
             items(state.events, key = { it.event.uid }) { item ->
                 val event = item.event
                 val zone = ZoneId.systemDefault()
-                val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-                val dateTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                val locale = LocalAppLocale.current
+                val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
                 val start = Instant.ofEpochMilli(event.startsAtMillis).atZone(zone)
                 val end = Instant.ofEpochMilli(event.endsAtMillis).atZone(zone)
                 Card(Modifier.fillMaxWidth()) {
@@ -122,7 +124,7 @@ fun IcsImportScreen(
                         Text(if (event.allDay) {
                             "${date.format(start)} – ${date.format(end.toLocalDate().minusDays(1))} · ${stringResource(Res.string.all_day)}"
                         } else {
-                            "${dateTime.format(start)} – ${dateTime.format(end)}"
+                            "${event.startsAtMillis.toDateTimeText(locale, zone)} – ${event.endsAtMillis.toDateTimeText(locale, zone)}"
                         })
                         event.location?.takeIf { it.isNotBlank() }?.let { Text(it) }
                         if (event.isRecurring) Text(stringResource(Res.string.ics_import_recurring))

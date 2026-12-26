@@ -68,10 +68,7 @@ import com.kgs.calendar.ui.layout.centeredContentPadding
 import com.kgs.calendar.ui.layout.centeredMaxWidth
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
 import com.kgs.calendar.ui.layout.largeScreenMaxWidth
-import kotlin.time.Instant
-import com.kgs.calendar.time.ZoneId
-import com.kgs.calendar.time.DateTimeFormatter
-import com.kgs.calendar.time.FormatStyle
+import com.kgs.calendar.domain.time.toDateTimeText
 import androidx.compose.runtime.ReadOnlyComposable
 
 /**
@@ -275,9 +272,7 @@ fun TrashedItemDetailBanner(
     val daysLeft = TrashRetention.daysLeft(item.expiresAtMillis, nowMillis())
     val deletedLabel = stringResource(
         Res.string.trash_deleted_on,
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(LocalAppLocale.current)
-            .format(Instant.ofEpochMilli(item.deletedAtMillis).atZone(ZoneId.systemDefault())),
+        item.deletedAtMillis.toDateTimeText(LocalAppLocale.current),
     )
     val remainingLabel = if (daysLeft > 0) {
         appPluralString(Res.plurals.trash_days_left, daysLeft, daysLeft)
