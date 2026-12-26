@@ -16,7 +16,9 @@ import kotlin.concurrent.thread
  * starts it again.
  *
  * The app's usual way out isn't used here: it waits for the window's thread, which Java holds up
- * while Windows ends the session, so the app hung on and Windows listed it as blocking shutdown.
+ * while Windows ends the session. Java's own answer has the same problem: its hidden toolkit window
+ * would start Java's shutdown and never return, so Windows listed the app as blocking shutdown.
+ * The JVM option `-Xrs` (desktopApp/build.gradle.kts) keeps Java out of it.
  */
 object SessionEnd {
     @Volatile private var procedure: WinUser.WindowProc? = null
@@ -33,7 +35,11 @@ object SessionEnd {
                 val windowProcedure = object : WinUser.WindowProc {
                     override fun callback(hwnd: WinDef.HWND?, message: Int, wParam: WinDef.WPARAM?, lParam: WinDef.LPARAM?): WinDef.LRESULT =
                         when (message) {
-                            WM_QUERYENDSESSION -> WinDef.LRESULT(1)
+                            WM_QUERYENDSESSION -> {
+                                // Windows asks every window before it ends any, and names a slow one by its icon.
+                                WindowsIcon.applyToAllWindows()
+                                WinDef.LRESULT(1)
+                            }
                             WM_ENDSESSION -> {
                                 if (wParam != null && wParam.toLong() != 0L && !ending) {
                                     ending = true
@@ -49,11 +55,13 @@ object SessionEnd {
                     hInstance = module
                     lpszClassName = CLASS_NAME
                     lpfnWndProc = windowProcedure
+                    hIcon = WindowsIcon.large
                 }
                 user32.RegisterClassEx(windowClass)
                 // A top-level window that is never shown: Windows asks top-level windows to close.
                 user32.CreateWindowEx(0, CLASS_NAME, "KGS Calendar", 0, 0, 0, 0, 0, null, null, module, null)
                     ?: return@runCatching
+                WindowsIcon.applyToAllWindows()
                 val message = WinUser.MSG()
                 while (user32.GetMessage(message, null, 0, 0) > 0) {
                     user32.TranslateMessage(message)

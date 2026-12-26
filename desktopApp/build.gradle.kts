@@ -45,6 +45,10 @@ compose.desktop {
     application {
         mainClass = "com.kgs.calendar.desktop.MainKt"
         jvmArgs += listOf("-Dkgs.version=$appVersionName", "-Xss2m")
+        // Without this, Java's hidden toolkit window starts Java's own shutdown when Windows asks to end the
+        // session and then never answers, so Windows says the app keeps it from shutting down. With it that
+        // window just agrees, and SessionEnd saves and ends the app.
+        jvmArgs += "-Xrs"
         // Development runs: `KGS_DESKTOP_DATA_DIR=<folder> KGS_DESKTOP_DEMO=1 gradlew :desktopApp:run`.
         System.getenv("KGS_DESKTOP_DATA_DIR")?.let { args += listOf("--data-dir", it) }
         if (System.getenv("KGS_DESKTOP_DEMO") == "1") args += "--demo"
