@@ -2,7 +2,9 @@ package com.kgs.calendar.domain.event
 
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
+import com.kgs.calendar.data.ical.RecurrenceOverrideCodec
 import com.kgs.calendar.data.local.entity.EventEntity
+import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.model.EventClassification
 import com.kgs.calendar.domain.model.EventStatus
 import com.kgs.calendar.domain.model.EventTransparency
@@ -24,6 +26,21 @@ fun EventEntity.isTentative(): Boolean = eventStatus == EventStatus.Tentative
 fun EventEntity.isCancelled(): Boolean = eventStatus == EventStatus.Cancelled
 
 fun EventEntity.displayColor(): Int = manualColor ?: color
+
+val EventEntity.repeats: Boolean get() = isRecurring || !recurrenceRule.isNullOrBlank()
+
+/** Where this occurrence of a repeating event is in its series, also after it was moved on its own. */
+fun EventEntity.occurrenceStartMillis(): Long =
+    RecurrenceOverrideCodec.decodeEvents(recurrenceOverridesJson)
+        .firstOrNull { it.matchesOccurrence(this) }
+        ?.recurrenceIdMillis
+        ?: startsAtMillis
+
+/** Identifies a selected card: each occurrence of a repeating event is one of its own. */
+val EventEntity.selectionKey: String get() = if (repeats) "$resourceHref@${occurrenceStartMillis()}" else resourceHref
+
+/** Identifies a selected card: a task always stands for all its repeats. */
+val TaskEntity.selectionKey: String get() = resourceHref
 
 /**
  * Identity of one occurrence in a month layout. The app keys by resource href only; the widget

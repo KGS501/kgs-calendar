@@ -32,6 +32,7 @@ import com.kgs.calendar.ui.time.rememberCalendarTimeState
 import com.kgs.calendar.time.AppLocale as Locale
 import com.kgs.calendar.ui.platform.systemLocale
 
+/** Cards that are fading out: whole items by their resource, single dates of a series by their selection key. */
 val LocalExitingResourceHrefs = compositionLocalOf<Set<String>> { emptySet() }
 val LocalTaskHierarchyExitProgress = compositionLocalOf { 0f }
 val LocalSheetHeaderDragModifier = compositionLocalOf<Modifier> { Modifier }
