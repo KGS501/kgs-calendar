@@ -14,6 +14,7 @@ import com.kgs.calendar.data.recurrence.occurrenceAt
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.WidgetTaskSortMode
 import com.kgs.calendar.data.taskPayload
+import com.kgs.calendar.domain.event.selectionKey
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
 import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.model.CalendarViewMode
@@ -382,7 +383,7 @@ class CalendarViewModelTest {
 
     @Test
     fun hidingOnlyTheTasksOfACalendarKeepsItsEventsAndReplansReminders() = runTest {
-        settingsStore.dismissChristmasSupport()
+        settingsStore.dismissChristmasSupport(today.year)
         harness.repository.ensureLocalCalendar()
         harness.repository.createEvent(eventPayload("Team standup", today))
         harness.repository.createTask(taskPayload("Team report", dueDate = today))
@@ -444,7 +445,7 @@ class CalendarViewModelTest {
 
     @Test
     fun tickingAMissedOccurrenceInTheOverdueListCompletesOnlyThatOccurrence() = runTest {
-        settingsStore.dismissChristmasSupport()
+        settingsStore.dismissChristmasSupport(today.year)
         harness.repository.ensureLocalCalendar()
         harness.repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
         harness.repository.createTask(taskPayload("Single", dueDate = today.minusDays(1)))
@@ -513,8 +514,45 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun christmasSupportFollowsTheDayAndReturnsNextYearAfterADismissal() = runTest {
+        val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(LocalDate(2026, 12, 24), CalendarViewMode.Agenda))
+        fun CalendarUiState.cards() = allTasks.filter { it.isChristmasSupport }
+        for (year in 2026..2028) {
+            vm.setCurrentDay(LocalDate(year, 12, 23))
+            vm.awaitState { it.initialDataLoaded && it.cards().isEmpty() }
+            for (day in 24..26) {
+                val today = LocalDate(year, 12, day)
+                vm.setCurrentDay(today)
+                val state = vm.awaitState { state -> state.cards().any { it.dueDate() == today } }
+                assertEquals(1, state.scheduledOpenTasks.count { it.isChristmasSupport })
+                assertTrue(orderedOverdueTasks(state.scheduledOpenTasks, today, TEST_ZONE).isEmpty())
+            }
+            vm.setCurrentDay(LocalDate(year, 12, 27))
+            vm.awaitState { it.cards().isEmpty() }
+            vm.setCurrentDay(LocalDate(year, 12, 25))
+            vm.edits.deleteTask(vm.awaitState { it.cards().isNotEmpty() }.cards().first().resourceHref)
+            vm.awaitState { it.cards().isEmpty() }
+            vm.setCurrentDay(LocalDate(year, 12, 26))
+            assertEquals((2026..year).toSet(), settingsStore.christmasSupportDismissedYears.first())
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.cards().isEmpty())
+        }
+    }
+
+    @Test
+    fun aWidgetTapOpensTheChristmasCardOnceTheAppNoticedTheNewDay() = runTest {
+        val vm = viewModel()
+        vm.setCurrentDay(LocalDate(2027, 12, 23))
+        vm.awaitState { it.initialDataLoaded }
+        vm.openFromWidget(LocalDate(2027, 12, 24), viewMode = null, openTaskUid = ChristmasSupport.resource(2027))
+        vm.setCurrentDay(LocalDate(2027, 12, 24))
+        val opened = vm.uiEvents.first() as CalendarUiEvent.OpenTask
+        assertEquals(ChristmasSupport.resource(2027), opened.task.resourceHref)
+    }
+
+    @Test
     fun christmasSupportOnlyAppearsDuringTheLocalWindowAndNeverCreatesAResource() = runTest {
-        val date = ChristmasSupport.date
+        val date = LocalDate(2026, 12, 24)
         val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(date, CalendarViewMode.Day))
         vm.setCurrentDay(date.minusDays(1))
         assertTrue(vm.awaitState { it.initialDataLoaded }.allTasks.none { it.isChristmasSupport })
@@ -526,14 +564,14 @@ class CalendarViewModelTest {
         settingsStore.setLanguageMode(com.kgs.calendar.data.settings.AppLanguageMode.German)
         vm.awaitState { state -> state.datedTasks.any { it.isChristmasSupport && it.notes == "😶‍🌫️Vielleicht diese App?" } }
         assertTrue(harness.repository.taskByResource(card.resourceHref) == null)
-        vm.setCurrentDay(date.plusDays(2))
+        vm.setCurrentDay(date.plusDays(3))
         vm.awaitState { state -> state.allTasks.none { it.isChristmasSupport } }
         vm.setCurrentDay(date.plusDays(1))
         vm.awaitState { state -> state.scheduledOpenTasks.any { it.isChristmasSupport } }
         assertTrue(orderedOverdueTasks(listOf(card), date.plusDays(1), TEST_ZONE).isEmpty())
         vm.edits.setTaskStatus(card, "CANCELLED")
         vm.awaitState { state -> state.allTasks.none { it.isChristmasSupport } }
-        assertTrue(settingsStore.christmasSupportDismissed.first())
+        assertEquals(setOf(2026), settingsStore.christmasSupportDismissedYears.first())
         assertTrue(harness.pendingMutations().isEmpty())
         assertTrue(harness.database.trashDao().all().isEmpty())
         assertTrue(harness.database.taskDao().all().isEmpty())
@@ -545,21 +583,100 @@ class CalendarViewModelTest {
     @Test
     fun christmasDeleteAndCompletionOnlyDismissTheCard() = runTest {
         val vm = viewModel()
-        vm.setCurrentDay(ChristmasSupport.date)
+        vm.setCurrentDay(LocalDate(2026, 12, 24))
         val card = vm.awaitState { state -> state.allTasks.any { it.isChristmasSupport } }
             .allTasks.single { it.isChristmasSupport }
         vm.edits.deleteTask(card.resourceHref)
         vm.awaitState { state -> state.allTasks.none { it.isChristmasSupport } }
         vm.edits.setTaskCompleted(card.resourceHref, true)
         advanceUntilIdle()
-        assertTrue(settingsStore.christmasSupportDismissed.first())
+        assertEquals(setOf(2026), settingsStore.christmasSupportDismissedYears.first())
         assertTrue(harness.database.trashDao().all().isEmpty())
         assertTrue(harness.pendingMutations().isEmpty())
     }
 
     @Test
+    fun focusModeKeepsTheSelectedCardsUntilTheyAreDeselected() = runTest {
+        // The seasonal support card has no calendar and may be there on the day the test runs.
+        fun List<TaskEntity>.titles() = filterNot { it.isChristmasSupport }.map { it.title }
+        harness.repository.ensureLocalCalendar()
+        harness.repository.createEvent(eventPayload("Standup", today).copy(recurrenceRule = "FREQ=DAILY"))
+        harness.repository.createEvent(eventPayload("Dentist", today))
+        harness.repository.createEvent(eventPayload("Lunch", today))
+        harness.repository.createTask(taskPayload("Report", dueDate = today))
+        harness.repository.createTask(taskPayload("Milk"))
+        val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(today, CalendarViewMode.Agenda))
+        val all = vm.awaitState { state ->
+            state.events.count { it.title == "Standup" } > 2 && state.datedTasks.any { it.title == "Report" } && state.inboxTasks.isNotEmpty()
+        }
+        val standup = all.events.filter { it.title == "Standup" }[1]
+        val dentist = DetailSheet.Event(all.events.single { it.title == "Dentist" })
+        val report = DetailSheet.Task(all.datedTasks.single { it.title == "Report" })
+        vm.setSelection(listOf(DetailSheet.Event(standup), dentist, report))
+        settingsStore.configureFocus(setOf("another-calendar"), activate = true)
+
+        val focused = vm.awaitState { it.collectionVisibility.focus != null && it.inboxTasks.isEmpty() && it.events.size == 2 }
+        assertEquals(setOf(standup.startsAtMillis), focused.events.filter { it.title == "Standup" }.map { it.startsAtMillis }.toSet())
+        assertEquals(listOf("Report"), focused.datedTasks.titles())
+        assertEquals(listOf("Report"), focused.scheduledOpenTasks.titles())
+        val range = vm.observeRange(today, today.plusDays(7)).first()
+        assertEquals(setOf("Standup", "Dentist"), range.first.map { it.title }.toSet())
+        assertEquals(2, range.first.size)
+
+        // A change to the stored item, as after a sync, neither hides nor drops it.
+        val edited = harness.repository.eventByResource(dentist.event.resourceHref)!!.copy(location = "Berlin")
+        harness.database.eventDao().upsert(edited)
+        vm.awaitState { state -> state.events.any { it.title == "Dentist" && it.location == "Berlin" } }
+
+        // Another reason to hide it wins over the selection.
+        settingsStore.setCollectionHiddenInViews(LOCAL_COLLECTION, hidden = true)
+        vm.awaitState { it.events.isEmpty() && it.datedTasks.titles().isEmpty() }
+        settingsStore.setCollectionHiddenInViews(LOCAL_COLLECTION, hidden = false)
+        vm.awaitState { it.events.size == 2 }
+
+        vm.setSelection(listOf(DetailSheet.Event(standup), report))
+        vm.awaitState { state -> state.events.map { it.title } == listOf("Standup") }
+        vm.setSelection(emptyList())
+        vm.awaitState { it.events.isEmpty() && it.datedTasks.titles().isEmpty() && it.collectionVisibility.focus != null }
+
+        settingsStore.toggleFocus()
+        vm.awaitState { state -> state.events.any { it.title == "Lunch" } && state.collectionVisibility.focus == null }
+    }
+
+    @Test
+    fun aSelectionDropsWhatWasDeletedElsewhereAndKeepsAMovedDate() = runTest {
+        harness.repository.ensureLocalCalendar()
+        harness.repository.createEvent(eventPayload("Standup", today).copy(recurrenceRule = "FREQ=DAILY"))
+        harness.repository.createEvent(eventPayload("Dentist", today))
+        harness.repository.createTask(taskPayload("Report", dueDate = today))
+        val vm = viewModel(widgetTarget = CalendarWidgetLaunchTarget(today, CalendarViewMode.Agenda))
+        val state = vm.awaitState { state -> state.events.count { it.title == "Standup" } > 3 && state.datedTasks.any { it.title == "Report" } }
+        val dates = state.events.filter { it.title == "Standup" }
+        val dentist = state.events.single { it.title == "Dentist" }
+        val report = state.datedTasks.single { it.title == "Report" }
+        val standup = dates[0].resourceHref
+        vm.setSelection(
+            listOf(DetailSheet.Event(dates[1]), DetailSheet.Event(dates[2]), DetailSheet.Event(dentist), DetailSheet.Task(report)),
+        )
+        harness.repository.moveTimedEvent(standup, dates[2].startsAtMillis, today.plusDays(2), LocalTime.of(18, 0), LocalTime.of(19, 0))
+        val moved = vm.awaitState { state -> state.events.any { it.startsAtMillis == dates[2].startsAtMillis + 8 * HOUR } }
+            .events.single { it.startsAtMillis == dates[2].startsAtMillis + 8 * HOUR }
+        assertEquals(dates[2].selectionKey, moved.selectionKey)
+        vm.goneFromSelection.test {
+            harness.repository.deleteEventOccurrence(standup, dates[1].startsAtMillis)
+            assertEquals(setOf(dates[1].selectionKey), awaitItem())
+            harness.repository.deleteEvent(dentist.resourceHref)
+            harness.repository.deleteTask(report.resourceHref)
+            var gone = emptySet<String>()
+            while (gone.size < 3) gone = awaitItem()
+            assertEquals(setOf(dates[1].selectionKey, dentist.selectionKey, report.selectionKey), gone)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun taskListFollowsTheCurrentDay() = runTest {
-        settingsStore.dismissChristmasSupport()
+        settingsStore.dismissChristmasSupport(today.year)
         harness.repository.ensureLocalCalendar()
         harness.repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
         val viewModel = viewModel()
@@ -677,6 +794,8 @@ class CalendarViewModelTest {
 }
 
 /** Waits in wall-clock time: Room and DataStore deliver on their own threads. */
+private const val HOUR = 3_600_000L
+
 private suspend fun CalendarViewModel.awaitState(predicate: (CalendarUiState) -> Boolean): CalendarUiState =
     withContext(Dispatchers.Default) {
         withTimeout(30_000) { uiState.first(predicate) }

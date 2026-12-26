@@ -4,6 +4,7 @@ package com.kgs.calendar.ui
 
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
+import com.kgs.calendar.domain.event.selectionKey
 import com.kgs.calendar.domain.task.timedMultiDayMiddleDates
 import com.kgs.calendar.ui.time.dayMonthFormatter
 import com.kgs.calendar.platform.HttpRequestBuilder
@@ -712,11 +713,11 @@ fun pendingMutationFor(task: TaskEntity): PendingMutationEntity? {
 
 @Composable
 fun pendingDeleteAlpha(event: EventEntity): Float =
-    pendingDeleteAlpha(event.resourceHref, pendingMutationFor(event))
+    pendingDeleteAlpha(isExiting(event.resourceHref) { event.selectionKey }, pendingMutationFor(event))
 
 @Composable
 fun pendingDeleteAlpha(task: TaskEntity): Float =
-    pendingDeleteAlpha(task.resourceHref, pendingMutationFor(task))
+    pendingDeleteAlpha(isExiting(task.resourceHref) { task.selectionKey }, pendingMutationFor(task))
 
 /** [pendingDeleteAlpha] of whichever of [event] and [task] is set; fully opaque for neither. */
 @Composable
@@ -727,8 +728,13 @@ fun pendingDeleteAlpha(event: EventEntity?, task: TaskEntity?): Float = when {
 }
 
 @Composable
-private fun pendingDeleteAlpha(resourceHref: String, pending: PendingMutationEntity?): Float {
-    val exiting = resourceHref in LocalExitingResourceHrefs.current
+private fun isExiting(resourceHref: String, selectionKey: () -> String): Boolean {
+    val exiting = LocalExitingResourceHrefs.current
+    return exiting.isNotEmpty() && (resourceHref in exiting || selectionKey() in exiting)
+}
+
+@Composable
+private fun pendingDeleteAlpha(exiting: Boolean, pending: PendingMutationEntity?): Float {
     val target = when {
         exiting -> 0f
         pending?.action == MutationAction.Delete -> 0.24f

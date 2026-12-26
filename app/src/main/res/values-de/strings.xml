@@ -502,8 +502,8 @@
     <string name="times_count">%1$s-mal</string>
     <string name="until">bis %1$s</string>
     <string name="truly_delete">Wirklich löschen?</string>
-    <string name="only_this_deleted">Nur dieser Termin wird gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.</string>
-    <string name="this_and_following_deleted">Dieser und alle folgenden Termine werden gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.</string>
+    <string name="only_this_deleted">Nur dieser Termin wird gelöscht. Du kannst ihn %1$d Tage lang in den Einstellungen unter Zuletzt gelöscht wiederherstellen.</string>
+    <string name="this_and_following_deleted">Dieser und alle folgenden Termine werden gelöscht. Du kannst sie %1$d Tage lang in den Einstellungen unter Zuletzt gelöscht wiederherstellen.</string>
     <string name="event_belongs_to_series_delete">Dieser Termin gehört zu einer Serie. Was möchtest du löschen?</string>
     <string name="edit_series_body">%1$s gehört zu einer Serie. Welche Wiederholungen sollen geändert werden?</string>
     <string name="source_remove">Quelle entfernen</string>
@@ -635,7 +635,7 @@
     <string name="recently_deleted">Zuletzt gelöscht</string>
     <string name="recently_deleted_empty_title">Hier ist nichts</string>
     <string name="recently_deleted_empty_body">Gelöschte Termine und Aufgaben bleiben hier %1$d Tage lang oder so lange, wie dein Nextcloud-Server sie aufbewahrt.</string>
-    <string name="recently_deleted_help">Elemente werden nach %1$d Tagen endgültig entfernt oder wenn die Aufbewahrungszeit deines Nextcloud-Servers abläuft. Einzelne gelöschte Termine einer Serie landen nicht hier.</string>
+    <string name="recently_deleted_help">Elemente werden nach %1$d Tagen endgültig entfernt oder wenn die Aufbewahrungszeit deines Nextcloud-Servers abläuft.</string>
     <string name="trash_deleted_on">Gelöscht am %1$s</string>
     <string name="restore">Wiederherstellen</string>
     <string name="delete_permanently">Endgültig löschen</string>
@@ -674,6 +674,8 @@
     </plurals>
     <string name="trash_expires_today">Wird heute endgültig entfernt</string>
     <string name="trash_in_nextcloud_trash_bin">Nextcloud-Papierkorb</string>
+    <string name="trash_single_date">Ein einzelner Termin einer Serie</string>
+    <string name="trash_following_dates">Dieser und alle folgenden Termine einer Serie</string>
     <string name="trash_from_calendar">Aus %1$s</string>
     <string name="delete_permanently_failed_title">Endgültiges Löschen nicht möglich</string>
     <string name="delete_permanently_failed_server_refused">Der Server hat das endgültige Löschen von „%1$s“ abgelehnt (HTTP %2$d). Vielleicht ist sein Kalender nur lesbar mit dir geteilt. Es bleibt unter Zuletzt gelöscht.</string>

@@ -3,8 +3,10 @@ package com.kgs.calendar.ui
 import androidx.compose.runtime.*
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
+import com.kgs.calendar.domain.event.selectionKey
 import kotlinx.coroutines.delay
 
+/** [hidden] are the selection keys of the leaving cards: other dates of the same series may stay. */
 internal data class VisibilityExit(val state: CalendarUiState, val hidden: Set<String> = emptySet())
 
 private class PreviousFrame(var state: CalendarUiState)
@@ -31,15 +33,15 @@ internal fun withVisibilityExit(old: CalendarUiState, live: CalendarUiState): Vi
     val hidden = mutableSetOf<String>()
     val filter = live.collectionVisibility
     fun events(current: List<EventEntity>, previous: List<EventEntity>): List<EventEntity> {
-        val leaving = previous.filterNot { filter.showsEventsOf(it.collectionHref) }
+        val leaving = previous.filterNot(filter::shows)
         if (leaving.isEmpty()) return current
-        leaving.mapTo(hidden) { it.resourceHref }
+        leaving.mapTo(hidden) { it.selectionKey }
         return (current + leaving).distinctBy { it.resourceHref to it.startsAtMillis }
     }
     fun tasks(current: List<TaskEntity>, previous: List<TaskEntity>): List<TaskEntity> {
-        val leaving = previous.filterNot { filter.showsTasksOf(it.collectionHref) }
+        val leaving = previous.filterNot(filter::shows)
         if (leaving.isEmpty()) return current
-        leaving.mapTo(hidden) { it.resourceHref }
+        leaving.mapTo(hidden) { it.selectionKey }
         return (current + leaving).distinctBy { it.resourceHref to (it.startAtMillis ?: it.dueAtMillis) }
     }
     val sameQuery = old.searchQuery == live.searchQuery

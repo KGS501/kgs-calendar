@@ -46,6 +46,9 @@ class CalendarQueries(
 
     fun observeCollections(): Flow<List<CollectionEntity>> = database.collectionDao().observeAll()
 
+    /** Emits after every change to stored events or tasks, and once at the start. */
+    fun observeItemChanges(): Flow<Unit> = database.invalidationTracker.createFlow("events", "tasks").map { }
+
     fun observeEvents(startMillis: Long, endMillis: Long): Flow<List<EventEntity>> =
         combine(
             database.eventDao().observeNonRecurringBetween(startMillis, endMillis),

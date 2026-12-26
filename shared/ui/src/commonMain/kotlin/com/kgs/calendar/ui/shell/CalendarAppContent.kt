@@ -76,6 +76,7 @@ fun CalendarAppContent(
         LocalItemContextMenu provides itemMenu.takeIf { desktop },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
     ) {
+        if (desktop) SelectionEffects(itemMenu.selection, viewModel)
         CalendarAppBody(viewModel, state, today, itemMenu)
         FocusPicker(state, controls, options)
         if (tooltips != null) DesktopTooltipHost(tooltips)

@@ -98,8 +98,8 @@
     <string name="only_selected_events">Nur die ausgewählten Termine</string>
     <string name="selected_and_following_events">Die ausgewählten und alle folgenden</string>
     <string name="all_events_in_their_series">Alle Termine dieser Serien</string>
-    <string name="only_selected_deleted">Nur die ausgewählten Einträge werden gelöscht, alle anderen Termine der Serien bleiben. Einzelne Termine einer Serie lassen sich nicht wiederherstellen.</string>
-    <string name="selected_and_following_deleted">In jeder Serie werden der früheste ausgewählte und alle folgenden Termine gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.</string>
+    <string name="only_selected_deleted">Nur die ausgewählten Einträge werden gelöscht, alle anderen Termine der Serien bleiben. Du kannst sie in den Einstellungen unter Zuletzt gelöscht wiederherstellen, solange sie dort aufbewahrt werden.</string>
+    <string name="selected_and_following_deleted">In jeder Serie werden der früheste ausgewählte und alle folgenden Termine gelöscht. Du kannst sie in den Einstellungen unter Zuletzt gelöscht wiederherstellen, solange sie dort aufbewahrt werden.</string>
     <string name="all_selected_series_deleted">Die gesamten Serien und alle anderen ausgewählten Einträge werden gelöscht. Du kannst sie in den Einstellungen unter Zuletzt gelöscht wiederherstellen, solange sie dort aufbewahrt werden.</string>
     <string name="selection_count">%1$d ausgewählt</string>
     <string name="hide_create_help">Zeigt die Plus-Schaltfläche nur in der Agenda.</string>

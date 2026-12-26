@@ -21,19 +21,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.dp
-import com.kgs.calendar.data.local.entity.EventEntity
+import com.kgs.calendar.domain.event.repeats
+import com.kgs.calendar.domain.event.selectionKey
 import com.kgs.calendar.ui.model.occurrenceStartForEdit
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
+import kotlinx.coroutines.launch
 
 /** Each occurrence of a repeating event is selected on its own; a task always stands for all its repeats. */
 internal val DetailSheet.selectionKey: String
     get() = when (this) {
-        is DetailSheet.Event -> if (event.repeats) "${event.resourceHref}@${event.startsAtMillis}" else event.resourceHref
-        is DetailSheet.Task -> task.resourceHref
+        is DetailSheet.Event -> event.selectionKey
+        is DetailSheet.Task -> task.selectionKey
     }
-
-private val EventEntity.repeats: Boolean get() = isRecurring || !recurrenceRule.isNullOrBlank()
 
 /** One write of a bulk delete: [occurrenceStartMillis] is where [scope] applies in a repeating event. */
 internal data class SelectionDelete(
@@ -68,6 +68,12 @@ internal fun selectionDeletes(items: List<DetailSheet>, scope: EventDeleteScope)
     }
 }
 
+internal val DetailSheet.collectionHref: String
+    get() = when (this) {
+        is DetailSheet.Event -> event.collectionHref
+        is DetailSheet.Task -> task.collectionHref
+    }
+
 internal val DetailSheet.resourceHref: String
     get() = when (this) {
         is DetailSheet.Event -> event.resourceHref
@@ -86,6 +92,19 @@ internal class CalendarSelection {
         if (saving || item.trashedItem != null) return
         val key = item.selectionKey
         if (items.remove(key) == null) items[key] = item
+    }
+}
+
+/** Tells [viewModel] what is selected, so that focus mode keeps it on screen, and drops what no longer exists. */
+@Composable
+internal fun SelectionEffects(selection: CalendarSelection, viewModel: CalendarViewModel) {
+    LaunchedEffect(selection, viewModel) {
+        try {
+            launch { viewModel.goneFromSelection.collect { gone -> gone.forEach { selection.items.remove(it) } } }
+            snapshotFlow { selection.items.values.toList() }.collect(viewModel::setSelection)
+        } finally {
+            viewModel.setSelection(emptyList())
+        }
     }
 }
 

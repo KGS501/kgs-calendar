@@ -143,18 +143,6 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun deletingOneOccurrenceDoesNotTrash() = runTest {
-        repository.ensureLocalCalendar()
-        repository.createEvent(eventPayload("Standup", day, recurrenceRule = "FREQ=DAILY;COUNT=5"))
-        val event = harness.eventsIn(LOCAL_COLLECTION).single()
-
-        repository.deleteEventOccurrence(event.uid, event.startsAtMillis + TimeUnit.DAYS.toMillis(1))
-
-        assertNotNull(harness.event(event.resourceHref))
-        assertTrue(trash().isEmpty())
-    }
-
-    @Test
     fun deletingPermanentlyAndEmptyingTheTrash() = runTest {
         repository.ensureLocalCalendar()
         listOf("One", "Two", "Three").forEach { repository.createEvent(eventPayload(it, day)) }
@@ -521,7 +509,10 @@ class TrashRepositoryTest {
     )
 }
 
-/** In-memory stand-in for the calendar provider: events and reminders by id, nothing to query. */
+/**
+ * In-memory stand-in for the calendar provider: events and reminders by id. Queries answer for one
+ * event and for the cancelled dates of a series.
+ */
 class FakeCalendarProvider : ContentProvider() {
     val events = LinkedHashMap<Long, ContentValues>()
     private val reminders = mutableListOf<ContentValues>()
@@ -559,7 +550,23 @@ class FakeCalendarProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
         sortOrder: String?,
-    ): Cursor = MatrixCursor(projection ?: emptyArray())
+    ): Cursor {
+        val columns = projection ?: emptyArray()
+        val cursor = MatrixCursor(columns)
+        val rows = when {
+            uri.lastPathSegment?.toLongOrNull() != null -> events.filterKeys { it == ContentUris.parseId(uri) }
+            selection.orEmpty().contains("original_id = ?") -> events.filterValues {
+                it.getAsString(CalendarContract.Events.ORIGINAL_ID) == selectionArgs!![0] &&
+                    it.getAsString(CalendarContract.Events.ORIGINAL_INSTANCE_TIME) == selectionArgs[1] &&
+                    it.getAsInteger(CalendarContract.Events.STATUS) == CalendarContract.Events.STATUS_CANCELED
+            }
+            else -> emptyMap()
+        }
+        rows.forEach { (id, values) ->
+            cursor.addRow(columns.map { if (it == CalendarContract.Events._ID) id else values.get(it) })
+        }
+        return cursor
+    }
 
     override fun getType(uri: Uri): String? = null
 

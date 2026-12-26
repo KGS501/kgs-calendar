@@ -99,8 +99,8 @@
     <string name="only_selected_events">Only the selected events</string>
     <string name="selected_and_following_events">The selected and all following events</string>
     <string name="all_events_in_their_series">All events in these series</string>
-    <string name="only_selected_deleted">Only the selected items will be deleted; all other events in their series stay. Single events of a series cannot be restored.</string>
-    <string name="selected_and_following_deleted">In each series, the earliest selected event and all following events will be deleted. This action cannot be undone.</string>
+    <string name="only_selected_deleted">Only the selected items will be deleted; all other events in their series stay. You can restore them from Recently deleted in the settings while they are kept there.</string>
+    <string name="selected_and_following_deleted">In each series, the earliest selected event and all following events will be deleted. You can restore them from Recently deleted in the settings while they are kept there.</string>
     <string name="all_selected_series_deleted">The entire series and all other selected items will be deleted. You can restore them from Recently deleted in the settings while they are kept there.</string>
     <string name="selection_count">%1$d selected</string>
     <string name="hide_create_help">Shows the plus button only in Agenda.</string>

@@ -32,6 +32,7 @@ import com.kgs.calendar.ui.time.rememberCalendarTimeState
 import com.kgs.calendar.time.AppLocale as Locale
 import com.kgs.calendar.ui.platform.systemLocale
 
+/** Cards that are fading out: whole items by their resource, single dates of a series by their selection key. */
 val LocalExitingResourceHrefs = compositionLocalOf<Set<String>> { emptySet() }
 val LocalTaskHierarchyExitProgress = compositionLocalOf { 0f }
 val LocalSheetHeaderDragModifier = compositionLocalOf<Modifier> { Modifier }
@@ -48,7 +49,8 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
         AppColorMode.Dark -> true
     }
     val baseContext = LocalPlatformContext.current
-    LaunchedEffect(calendarTime.today) {
+    // Every refresh, not only a new date: a new time zone on the same date matters too.
+    LaunchedEffect(calendarTime) {
         viewModel.setCurrentDay(calendarTime.today)
     }
     // In the book posture the calendar only has the left pane, so its size class follows that pane.

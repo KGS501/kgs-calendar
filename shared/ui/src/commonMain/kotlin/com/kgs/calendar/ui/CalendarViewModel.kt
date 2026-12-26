@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.kgs.calendar.data.CalendarRepository
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.settings.SettingsStore
+import com.kgs.calendar.domain.event.occurrenceStartMillis
+import com.kgs.calendar.domain.event.repeats
 import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.AgendaWindowPolicy
@@ -42,10 +44,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -54,6 +59,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId
@@ -288,9 +294,26 @@ class CalendarViewModel(
     private val agendaDataRange = MutableStateFlow(AgendaWindowPolicy.around(initialSelectedDate))
     val viewOptions = settingsStore.viewOptions
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.kgs.calendar.data.settings.ViewOptions())
-    private val collectionVisibility = combine(settingsStore.collectionVisibility, viewOptions) { visibility, options ->
-        visibility.copy(focus = options.focusCalendars.takeIf { options.focused })
+    private val selection = MutableStateFlow<List<DetailSheet>>(emptyList())
+
+    /** The keys of selected items that were deleted in the meantime, here or on another device. */
+    val goneFromSelection: Flow<Set<String>> = selection.flatMapLatest { items ->
+        if (items.isEmpty()) emptyFlow()
+        else repository.observeItemChanges().mapLatest {
+            val missing = items.filterNot { it.stillExists() }
+            // A refresh can write an item anew; it is only gone if it stays away.
+            if (missing.isNotEmpty()) delay(GONE_ITEM_RECHECK_MILLIS)
+            missing.filterNot { it.stillExists() }.mapTo(mutableSetOf()) { it.selectionKey }
+        }.filter { it.isNotEmpty() }
     }
+    private val collectionVisibility = combine(settingsStore.collectionVisibility, viewOptions, selection) { visibility, options, selected ->
+        val focus = options.focusCalendars.takeIf { options.focused } ?: return@combine visibility
+        visibility.copy(
+            focus = focus,
+            keptInFocus = selected.filter { it.collectionHref !in focus }.mapTo(mutableSetOf()) { it.selectionKey },
+        )
+    }
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, CollectionVisibility())
     private val multiDayCounts = combine(
         settingsStore.portraitMultiDayCount,
@@ -384,10 +407,11 @@ class CalendarViewModel(
         LoadedCalendarItems(dataRange.value, emptyList()),
     )
     private val currentDay = MutableStateFlow(LocalDate.now(zoneId))
-    private val supportTask = currentDay.flatMapLatest { day ->
+    private val currentZone = MutableStateFlow(zoneId)
+    private val supportTask = combine(currentDay, currentZone, ::Pair).flatMapLatest { (day, zone) ->
         if (!ChristmasSupport.visible(day)) flowOf(null)
-        else combine(settingsStore.christmasSupportDismissed, settingsStore.languageMode) { dismissed, language ->
-            ChristmasSupport.task(day, dismissed, zoneId, language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale())
+        else combine(settingsStore.christmasSupportDismissedYears, settingsStore.languageMode) { dismissedYears, language ->
+            ChristmasSupport.task(day, dismissedYears, zone, language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale())
         }
     }.distinctUntilChanged()
 
@@ -655,10 +679,14 @@ class CalendarViewModel(
         if (!openTaskUid.isNullOrBlank()) {
             pendingOpenTaskJob?.cancel()
             pendingOpenTaskJob = viewModelScope.launch {
-                // A stale widget tap after midnight or dismissal cannot resolve to a stored task.
-                val task = if (openTaskUid == ChristmasSupport.Resource) {
-                    uiState.first { it.initialDataLoaded }.scheduledOpenTasks.firstOrNull { it.isChristmasSupport }
-                        ?: return@launch
+                // A stale widget tap after midnight or dismissal cannot resolve to a stored task. An app that
+                // was in the background overnight first has to notice the new day, so give it a moment.
+                val task = if (ChristmasSupport.yearOf(openTaskUid) != null) {
+                    withTimeoutOrNull(SUPPORT_CARD_WAIT_MILLIS) {
+                        uiState.mapNotNull { state ->
+                            state.takeIf { it.initialDataLoaded }?.scheduledOpenTasks?.firstOrNull { it.isChristmasSupport }
+                        }.first()
+                    } ?: return@launch
                 } else {
                     uiState.mapNotNull { state ->
                         state.allTasks.firstOrNull { it.resourceHref == openTaskUid || it.uid == openTaskUid }
@@ -733,8 +761,9 @@ class CalendarViewModel(
         explicitLaunchSuppressionUntilMillis = nowMillis() + EXPLICIT_LAUNCH_SUPPRESSION_MILLIS
     }
 
-    /** Called when the local date changes while the app is open, so task lists move on to the new day. */
+    /** Called when the local date or zone may have changed while the app is open, so task lists move on to the new day. */
     fun setCurrentDay(date: LocalDate) {
+        currentZone.value = zoneId
         currentDay.value = date
     }
 
@@ -746,6 +775,25 @@ class CalendarViewModel(
         windowLayout.value = layout
         if (applyOrientationEntryView) {
             useLandscapeEntryView.value = layout.isLandscape
+        }
+    }
+
+    /** The cards selected for a bulk action. Focus mode leaves them on screen until they are no longer selected. */
+    fun setSelection(items: List<DetailSheet>) {
+        selection.value = items
+    }
+
+    private suspend fun DetailSheet.stillExists(): Boolean = when (this) {
+        is DetailSheet.Task -> repository.taskByResource(task.resourceHref) != null
+        is DetailSheet.Event -> if (event.repeats) {
+            calendarLaunchResolver.resolve(
+                CalendarLaunchTarget(
+                    action = CalendarLaunchAction.OpenOccurrence,
+                    occurrence = CalendarOccurrenceId.Event(event.resourceHref, event.occurrenceStartMillis()),
+                ),
+            ) != null
+        } else {
+            repository.eventByResource(event.resourceHref) != null
         }
     }
 
@@ -776,9 +824,12 @@ class CalendarViewModel(
 
     private companion object {
         const val EXPLICIT_LAUNCH_SUPPRESSION_MILLIS = 15_000L
+        const val SUPPORT_CARD_WAIT_MILLIS = 5_000L
     }
 
 }
+
+private const val GONE_ITEM_RECHECK_MILLIS = 1_000L
 
 private fun LocalDate.multiDayDataRange(dayCount: Int): CalendarRange {
     val monthStart = withDayOfMonth(1)

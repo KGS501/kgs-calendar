@@ -177,7 +177,7 @@ class KgsCalendarApplication : Application() {
         val refresh = appGraph.widgets.scheduler.refresh
         // This card never touches Room. Expire cached month pages on dismissal as well.
         scope.launch {
-            appGraph.settingsStore.christmasSupportDismissed.drop(1).collect { refresh.invalidate() }
+            appGraph.settingsStore.christmasSupportDismissedYears.drop(1).collect { refresh.invalidate() }
         }
         scope.launch {
             var previous: Map<KgsWidgetKind, WidgetRenderSettings>? = null

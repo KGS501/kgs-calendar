@@ -53,6 +53,8 @@ class CalendarRepository(
 
     fun observeCollections(): Flow<List<CollectionEntity>> = queries.observeCollections()
 
+    fun observeItemChanges(): Flow<Unit> = queries.observeItemChanges()
+
     fun observeEvents(startMillis: Long, endMillis: Long): Flow<List<EventEntity>> =
         queries.observeEvents(startMillis, endMillis)
 

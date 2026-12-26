@@ -34,7 +34,7 @@ internal class WidgetReads(
         return support.get(Unit) {
             val language = settings.languageMode.first()
             ChristmasSupport.task(
-                today, settings.christmasSupportDismissed.first(), zone,
+                today, settings.christmasSupportDismissedYears.first(), zone,
                 language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale(),
             )
         }

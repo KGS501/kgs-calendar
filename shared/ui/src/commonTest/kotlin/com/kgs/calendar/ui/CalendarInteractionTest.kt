@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
+import com.kgs.calendar.domain.event.selectionKey
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.source.CalendarSourceGroup
@@ -182,6 +183,37 @@ class CalendarInteractionTest {
         assertEquals(setOf(other.resourceHref), frame.hidden)
         assertEquals(listOf(other), frame.state.inboxTasks)
         assertTrue(live.inboxTasks.isEmpty())
+    }
+
+    @Test
+    fun focusKeepsOnlySelectedCardsAndNeverOnesHiddenForAnotherReason() {
+        val monday = event("other/weekly", 100, repeats = true).event.copy(collectionHref = "other")
+        val tuesday = monday.copy(startsAtMillis = 200, endsAtMillis = 201)
+        val focus = CollectionVisibility(focus = setOf("mine"), keptInFocus = setOf(tuesday.selectionKey, other.selectionKey))
+        assertEquals(listOf(tuesday), focus.visibleEvents(listOf(monday, tuesday)))
+        assertEquals(listOf(task, other), focus.visibleTasks(listOf(task, other)))
+        assertFalse(focus.showsEventsOf("other"))
+        assertTrue(focus.copy(hiddenCollectionHrefs = setOf("other")).visibleEvents(listOf(monday, tuesday)).isEmpty())
+        assertTrue(focus.copy(eventsHiddenIn = setOf("other")).visibleEvents(listOf(tuesday)).isEmpty())
+        assertEquals(listOf(task), focus.copy(tasksHiddenIn = setOf("other")).visibleTasks(listOf(task, other)))
+        assertNotEquals(focus.signature(), focus.copy(keptInFocus = emptySet()).signature())
+    }
+
+    @Test
+    fun enteringFocusFadesTheOtherDatesOfASeriesButNotTheSelectedOne() {
+        val monday = event("other/weekly", 100, repeats = true).event.copy(collectionHref = "other")
+        val tuesday = monday.copy(startsAtMillis = 200, endsAtMillis = 201)
+        val old = CalendarUiState(events = listOf(monday, tuesday))
+        val focus = CollectionVisibility(focus = setOf("mine"), keptInFocus = setOf(tuesday.selectionKey))
+        val entered = withVisibilityExit(old, old.copy(events = listOf(tuesday), collectionVisibility = focus))
+        assertEquals(setOf(monday.selectionKey), entered.hidden)
+        assertEquals(setOf(monday, tuesday), entered.state.events.toSet())
+        // Deselecting it lets it go the same way.
+        val deselected = withVisibilityExit(
+            old.copy(events = listOf(tuesday), collectionVisibility = focus),
+            old.copy(events = emptyList(), collectionVisibility = focus.copy(keptInFocus = emptySet())),
+        )
+        assertEquals(setOf(tuesday.selectionKey), deselected.hidden)
     }
 
     @Test

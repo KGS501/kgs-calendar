@@ -182,6 +182,26 @@ class KgsDatabaseMigrationTest {
         assertThrows(SQLiteConstraintException::class.java) { db.execSQL(insert) }
     }
 
+    @Test
+    fun migrate23To24KeepsTrashedItemsAsWholeOnes() {
+        helper.createDatabase(TEST_DB, 23).use { db ->
+            insertTrashedItem(db)
+        }
+
+        helper.runMigrationsAndValidate(TEST_DB, 24, true, *KgsDatabaseMigrations.ALL).use { db ->
+            db.query("SELECT title, rawIcs, deletedAtMillis, scope, occurrenceMillis, seriesJson FROM trashed_items").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Weekly", cursor.getString(0))
+                assertEquals("BEGIN:VCALENDAR", cursor.getString(1))
+                assertEquals(2000L, cursor.getLong(2))
+                assertEquals("all", cursor.getString(3))
+                assertTrue(cursor.isNull(4))
+                assertTrue(cursor.isNull(5))
+            }
+        }
+    }
+
     private fun insertAccountAndPendingMutation(db: SupportSQLiteDatabase, withOccurrenceScope: Boolean = true) {
         db.execSQL(
             """
@@ -256,6 +276,6 @@ class KgsDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "kgs-migration-test.db"
-        const val CURRENT_VERSION = 23
+        const val CURRENT_VERSION = 24
     }
 }

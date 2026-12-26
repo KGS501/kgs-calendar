@@ -119,7 +119,7 @@ internal fun WidgetListRow.toRemoteViews(
         above, context.dpToPx(inset), below,
     )
     val shade = if (inactive) color.blendWith(palette.rootBackgroundColor, 0.48f) else color
-    val cardTitle = (if (taskResourceHref == com.kgs.calendar.ui.ChristmasSupport.Resource) "❄  $title" else title)
+    val cardTitle = (if (taskResourceHref?.let(com.kgs.calendar.ui.ChristmasSupport::yearOf) != null) "❄  $title" else title)
         .struckThrough(cancelledTask)
     views.bindNativeCard(
         layout, shade, cardTitle, detail, taskResourceHref != null, completed, statusGlyph,

@@ -199,6 +199,10 @@ class EventKitCalendarClient(private val idFile: String) : AndroidCalendarProvid
         calendarFor(calendarId)?.let { series.calendar = it }
         series.apply(event, previous)
         save(series, if (series.hasRecurrenceRules || !event.recurrenceRule.isNullOrBlank()) EKSpan.EKSpanFutureEvents else EKSpan.EKSpanThisEvent)
+        // EventKit has no EXDATE: a rule that reaches further again brings back dates deleted there.
+        if (previous != null && event.recurrenceRule != previous.recurrenceRule) {
+            event.exDatesCsv.millisSet().forEach { start -> occurrenceOf(itemId, start, event.allDay)?.let { remove(it, EKSpan.EKSpanThisEvent) } }
+        }
     }
 
     override suspend fun deleteEvent(eventId: Long) = withContext(Dispatchers.IO) {
