@@ -70,6 +70,7 @@ import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.layout.WelcomeContentMaxWidth
 import com.kgs.calendar.ui.layout.centeredMaxWidth
 import com.kgs.calendar.ui.layout.largeScreenMaxWidth
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun SecurePasswordField(
@@ -198,6 +199,7 @@ fun WelcomeScreen(
     ) {
         Column(
             modifier = Modifier
+                .sideCutoutPadding()
                 .centeredMaxWidth(largeScreenMaxWidth(WelcomeContentMaxWidth))
                 .fillMaxSize()
                 .padding(horizontal = 28.dp)

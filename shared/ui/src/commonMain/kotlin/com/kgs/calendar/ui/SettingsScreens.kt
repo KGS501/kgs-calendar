@@ -189,6 +189,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lightbulb
 import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import com.kgs.calendar.ui.desktop.PaneSeam
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun SettingsPage(
@@ -1638,6 +1639,7 @@ fun SettingsPage(
         } else {
             Column(
                 modifier = Modifier
+                    .sideCutoutPadding()
                     .centeredMaxWidth(largeScreenMaxWidth(SettingsContentMaxWidth))
                     .padding(top = statusTop + 8.dp, bottom = navBottom),
             ) {
@@ -2012,6 +2014,7 @@ fun ProblemsPage(
     ) {
         Column(
             modifier = Modifier
+                .sideCutoutPadding()
                 .centeredMaxWidth(largeScreenMaxWidth(SettingsContentMaxWidth))
                 .fillMaxSize()
                 .padding(top = statusTop + 8.dp, bottom = navBottom),

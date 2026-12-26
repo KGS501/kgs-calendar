@@ -73,6 +73,7 @@ import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.time.DateTimeFormatter
 import com.kgs.calendar.time.FormatStyle
 import androidx.compose.runtime.ReadOnlyComposable
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 /**
  * "Recently deleted", opened from the settings: the deleted events and tasks as their usual cards
@@ -116,6 +117,7 @@ fun RecentlyDeletedPage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .sideCutoutPadding()
                     .padding(top = if (embedded) 0.dp else statusTop + 8.dp),
             ) {
                 // Embedded, the settings' column already names the page; only its action remains.

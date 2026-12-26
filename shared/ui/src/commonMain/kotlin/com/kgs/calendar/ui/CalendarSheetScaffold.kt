@@ -105,6 +105,7 @@ import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.PointerEventType
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 data class SheetInsetPolicy(
     val respectsImeBottomInset: Boolean,
@@ -863,6 +864,7 @@ fun KgsModalBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .sideCutoutPadding()
                                 .then(
                                     if (inPanel) {
                                         Modifier.graphicsLayer { alpha = panelContentAlpha.value }

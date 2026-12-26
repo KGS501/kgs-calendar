@@ -1,0 +1,193 @@
+package com.kgs.calendar.ui
+
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.desktop.DesktopAppGraph
+import com.kgs.calendar.desktop.seedDemoData
+import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.time.defaultAppLocale
+import com.kgs.calendar.ui.layout.LocalSideCutout
+import com.kgs.calendar.ui.res.*
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
+import java.nio.file.Files
+import javax.swing.SwingUtilities
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+private const val Width = 874
+private const val Height = 402
+private const val Cutout = 62
+
+/** Overdue cards pulse this much larger than their place. */
+private const val Pulse = 1f
+
+/** The whole app with demo data on a phone turned sideways, one dp per pixel, with its camera cutout left or right. */
+class SidewaysPhoneTest {
+    @Test
+    fun nothingToReadOrTapIsUnderACutoutOnTheLeft() = everyScreenIsClear(left = Cutout, right = 0)
+
+    @Test
+    fun nothingToReadOrTapIsUnderACutoutOnTheRight() = everyScreenIsClear(left = 0, right = Cutout)
+
+    private fun everyScreenIsClear(left: Int, right: Int) = SidewaysPhone(left, right).use { phone ->
+        with(phone) {
+            for (view in CalendarViewMode.entries) {
+                select(view)
+                settle(); check("$view")
+            }
+            select(CalendarViewMode.ThreeDay)
+            settle()
+            // The calendar uses the side without a cutout to its edge, and the drawers are as wide as ever.
+            val menu = where(Res.string.menu)
+            assertEquals(left + 4f, menu.left, 1f)
+            tap(menu.center)
+            settle(); check("sidebar")
+            tap(Offset(Width / 2f + 100f, Height - 20f))
+            settle()
+            tap(where(Res.string.tasks).center)
+            settle(); check("tasks")
+            tap(Offset(Width / 2f - 100f, Height - 20f))
+            settle()
+            tap(where(Res.string.create).center)
+            settle(); check("create menu")
+            tap(whereText(Res.string.event).center)
+            settle(); check("editor")
+            tap(where(Res.string.close).center)
+            settle()
+            tap(where(Res.string.search).center)
+            settle(); check("search")
+            tap(where(Res.string.back).center)
+            settle()
+            tap(where(Res.string.menu).center)
+            settle()
+            tap(whereText(Res.string.app_settings).center)
+            settle(); check("settings")
+        }
+    }
+}
+
+private class SidewaysPhone(private val left: Int, private val right: Int) : AutoCloseable {
+    private val folder = Files.createTempDirectory("kgs-phone").toFile()
+    private val graph = DesktopAppGraph(folder)
+    private val viewModel: CalendarViewModel
+    private lateinit var scene: ImageComposeScene
+    private var time = 0L
+    private val owner = object : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this)
+    }
+
+    init {
+        runBlocking {
+            seedDemoData(graph.repository)
+            graph.settingsStore.setColorMode(AppColorMode.Light)
+            graph.settingsStore.setWelcomeCompleted(true)
+            graph.settingsStore.dismissWhatsNew()
+        }
+        viewModel = graph.createViewModel()
+        ui {
+            (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
+            scene = ImageComposeScene(Width, Height) {
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner,
+                    LocalSideCutout provides WindowInsets(left = left, right = right),
+                ) { KgsCalendarApp(viewModel) }
+            }
+        }
+        val end = System.nanoTime() + 20_000_000_000
+        while (!ui { viewModel.uiState.value.initialDataLoaded }) {
+            check(System.nanoTime() < end) { "Timed out until the calendar is loaded" }
+            Thread.sleep(20)
+        }
+        repeat(2) { settle() }
+    }
+
+    private fun <T> ui(block: () -> T): T {
+        var result: Result<T>? = null
+        SwingUtilities.invokeAndWait { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+
+    private fun render(stepMillis: Int) = scene.render(time.also { time += stepMillis * 1_000_000L })
+
+    /** Lets every animation end and the data it asked for arrive. */
+    fun settle() {
+        repeat(16) { ui { render(50).close() } }
+        Thread.sleep(120)
+        repeat(8) { ui { render(50).close() } }
+    }
+
+    fun select(view: CalendarViewMode) = ui { viewModel.selectView(view) }
+
+    fun tap(at: Offset) {
+        for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
+            ui { scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000, type = PointerType.Touch) }
+            repeat(2) { ui { render(16).close() } }
+        }
+    }
+
+    fun where(label: StringResource): Rect = find(label) { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+
+    fun whereText(label: StringResource): Rect =
+        find(label) { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+
+    /** The topmost node with this name on the screen. */
+    private fun find(label: StringResource, names: (SemanticsNode) -> List<String>): Rect {
+        val name = label.text(defaultAppLocale())
+        val found = ui { nodes().lastOrNull { name in names(it) && it.onScreen() }?.boundsInRoot }
+        if (found == null) shot("missing")
+        return assertNotNull(found, "\"$name\" is not on the screen")
+    }
+
+    /** Every text and every named control on the screen is beside the cutout. */
+    fun check(screen: String) {
+        shot("cutout-${if (left > 0) "left" else "right"}-$screen")
+        val covered = ui {
+            nodes().filter { it.onScreen() }.mapNotNull { node ->
+                val name = node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+                    ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+                    ?: return@mapNotNull null
+                val bounds = node.boundsInRoot
+                "$name $bounds".takeIf { name.isNotBlank() && (bounds.left < left - Pulse || bounds.right > Width - right + Pulse) }
+            }
+        }
+        assertEquals(emptyList(), covered, "Under the cutout: $screen")
+    }
+
+    /** A closed drawer stays composed without being placed. */
+    private fun SemanticsNode.onScreen() = layoutInfo.isPlaced && boundsInRoot.let { !it.isEmpty && it.center.x in 0f..Width.toFloat() && it.center.y in 0f..Height.toFloat() }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun nodes(): List<SemanticsNode> = scene.semanticsOwners.flatMap { owner ->
+        fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+        all(owner.unmergedRootSemanticsNode)
+    }
+
+    /** Pictures for looking at, only when a folder for them is given. */
+    private fun shot(name: String) {
+        val folder = System.getenv("KGS_TEST_SHOTS")?.let(::File) ?: return
+        folder.mkdirs()
+        ui { render(16).use { image -> File(folder, "$name.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes) } }
+    }
+
+    override fun close() {
+        ui { scene.close() }
+        folder.deleteRecursively()
+    }
+}

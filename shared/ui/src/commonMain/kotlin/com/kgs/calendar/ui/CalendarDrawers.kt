@@ -119,6 +119,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.unit.LayoutDirection
+import com.kgs.calendar.ui.layout.sideCutout
 
 @Composable
 fun CalendarDrawer(
@@ -542,7 +547,7 @@ fun TaskDrawer(
     )
     val quietInteraction = remember { MutableInteractionSource() }
     val density = LocalDensity.current
-    val drawerWidth = 336.dp
+    val drawerWidth = 336.dp + WindowInsets.sideCutout.asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
     val drawerWidthPx = with(density) { drawerWidth.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     val effectiveProgress = (drawerProgress - dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)
@@ -598,16 +603,18 @@ fun TaskDrawer(
             color = MaterialTheme.colorScheme.background,
             shadowElevation = 0.dp,
         ) {
-            TaskSidebarContent(
-                state = state,
-                onTaskStatusChanged = onTaskStatusChanged,
-                onTaskClick = onTaskClick,
-                onShowCompleted = onShowCompleted,
-                onCreateTask = onCreateTask,
-                pinned = false,
-                onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
-                completedInline = completedInline,
-            )
+            Box(Modifier.windowInsetsPadding(WindowInsets.sideCutout.only(WindowInsetsSides.Right))) {
+                TaskSidebarContent(
+                    state = state,
+                    onTaskStatusChanged = onTaskStatusChanged,
+                    onTaskClick = onTaskClick,
+                    onShowCompleted = onShowCompleted,
+                    onCreateTask = onCreateTask,
+                    pinned = false,
+                    onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
+                    completedInline = completedInline,
+                )
+            }
         }
     }
 }
