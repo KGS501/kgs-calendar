@@ -131,7 +131,7 @@ internal class TimelineScene(
  * Runs coroutines one after the other, as the app's main thread does. Compose's own default for
  * offscreen scenes runs them on the spot, which hides mistakes that depend on their order.
  */
-private class QueueDispatcher : CoroutineDispatcher() {
+internal class QueueDispatcher : CoroutineDispatcher() {
     private val queue = ConcurrentLinkedQueue<Runnable>()
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
