@@ -4,11 +4,11 @@ import android.app.Application
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.data.settings.SettingsStore
-import com.kgs.calendar.time.ZoneId
-import com.kgs.calendar.time.appLocaleOf
-import com.kgs.calendar.time.systemDefault
+import com.kgs.calendar.time.*
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -46,11 +47,52 @@ class ChristmasSupportTest {
 
     @Test fun localizedChristmasCopy() {
         fun task(language: String) = requireNotNull(ChristmasSupport.task(
-            ChristmasSupport.date, false, ZoneId.systemDefault(), appLocaleOf(language),
+            LocalDate(2026, 12, 24), emptySet(), ZoneId.systemDefault(), appLocaleOf(language),
         ))
         assertEquals("😶‍🌫️Maybe it's this app?", task("en").notes)
         assertEquals("Open-Source-Projekte unterstützen", task("de").title)
         assertEquals("😶‍🌫️Vielleicht diese App?", task("de").notes)
+    }
+
+    @Test fun appearsEveryYearOnTheCurrentDayFromThe24thToThe26th() {
+        for (year in 2026..2028) {
+            assertFalse(ChristmasSupport.visible(LocalDate(year, 11, 25)))
+            assertFalse(ChristmasSupport.visible(LocalDate(year, 12, 23)))
+            assertFalse(ChristmasSupport.visible(LocalDate(year, 12, 27)))
+            assertFalse(ChristmasSupport.visible(LocalDate(year + 1, 1, 25)))
+            for (zone in listOf("Pacific/Kiritimati", "Europe/Berlin", "America/Los_Angeles").map(ZoneId::of)) {
+                for (day in 24..26) {
+                    val today = LocalDate(year, 12, day)
+                    val card = requireNotNull(ChristmasSupport.task(today, setOf(year - 1), zone))
+                    assertEquals(today.atStartOfDay(zone).toInstant().toEpochMilli(), card.dueAtMillis)
+                    assertEquals(year, ChristmasSupport.yearOf(card.resourceHref))
+                    assertTrue(card.isChristmasSupport)
+                    assertNull(ChristmasSupport.task(today, setOf(year), zone))
+                }
+            }
+        }
+    }
+
+    @Test fun recognisesTheFirstReleasesCardAndNoRealTask() {
+        assertEquals(2026, ChristmasSupport.yearOf("kgs-ui://christmas-2026/support"))
+        assertTrue(ChristmasSupport.isCollection("kgs-ui://christmas-2026"))
+        for (href in listOf("", "kgs-ui://christmas-2026", "kgs-ui://christmas-/support", "/dav/christmas-2026/support")) {
+            assertNull(ChristmasSupport.yearOf(href))
+        }
+    }
+
+    @Test fun aDismissalCountsForItsYearOnly() = runBlocking {
+        assertEquals(emptySet<Int>(), settings.christmasSupportDismissedYears.first())
+        settings.dismissChristmasSupport(2026)
+        assertEquals(setOf(2026), settings.christmasSupportDismissedYears.first())
+        settings.dismissChristmasSupport(2028)
+        assertEquals(setOf(2026, 2028), settings.christmasSupportDismissedYears.first())
+    }
+
+    @Test fun aDismissalFromTheFirstReleaseStillHidesTheCardIn2026() = runBlocking {
+        val store = PreferenceDataStoreFactory.create(scope = storeScope) { File(folder.root, "first.preferences_pb") }
+        store.edit { it[booleanPreferencesKey("christmas_support_2026_dismissed")] = true }
+        assertEquals(setOf(2026), SettingsStore(store).christmasSupportDismissedYears.first())
     }
 
     @Test fun greetingOpensOnceEvenWithRapidTapsAndAfterRestart() = runBlocking {

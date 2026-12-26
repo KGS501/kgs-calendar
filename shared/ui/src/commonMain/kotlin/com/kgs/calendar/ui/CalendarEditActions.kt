@@ -42,7 +42,7 @@ class CalendarEditActions constructor(
     private val scope: CoroutineScope,
     private val repository: CalendarRepository,
     private val taskMutationCoordinator: TaskMutationCoordinator,
-    private val dismissChristmasSupport: suspend () -> Unit,
+    private val dismissChristmasSupport: suspend (year: Int) -> Unit,
     private val widgetRefresher: WidgetRefresher,
     private val reminderRescheduler: ReminderRescheduler,
     private val message: MutableStateFlow<String?>,
@@ -171,12 +171,15 @@ class CalendarEditActions constructor(
         }
     }
 
-    private fun dismissSupportCard() {
-        scope.launch { commitLocally(null) { dismissChristmasSupport() } }
+    /** False for every real task. The support card has nothing stored to change: any edit dismisses it. */
+    private fun dismissSupportCard(resourceHref: String): Boolean {
+        val year = ChristmasSupport.yearOf(resourceHref) ?: return false
+        scope.launch { commitLocally(null) { dismissChristmasSupport(year) } }
+        return true
     }
 
     fun setTaskCompleted(resourceHref: String, completed: Boolean) {
-        if (resourceHref == ChristmasSupport.Resource) return dismissSupportCard()
+        if (dismissSupportCard(resourceHref)) return
         runTaskStatusMutation {
             taskMutationCoordinator.setStatus(
                 resourceHref,
@@ -186,7 +189,7 @@ class CalendarEditActions constructor(
     }
 
     fun setTaskStatus(task: TaskEntity, status: String) {
-        if (task.isChristmasSupport) return dismissSupportCard()
+        if (dismissSupportCard(task.resourceHref)) return
         runTaskStatusMutation {
             taskMutationCoordinator.setStatus(task.resourceHref, status, task.occurrenceIdOrNull())
         }
@@ -267,7 +270,7 @@ class CalendarEditActions constructor(
     }
 
     fun deleteTask(uid: String) {
-        if (uid == ChristmasSupport.Resource) return dismissSupportCard()
+        if (dismissSupportCard(uid)) return
         runEdit(rescheduleReminders = true) {
             repository.deleteTask(uid)
         }

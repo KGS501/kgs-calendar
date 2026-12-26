@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId
@@ -384,10 +385,11 @@ class CalendarViewModel(
         LoadedCalendarItems(dataRange.value, emptyList()),
     )
     private val currentDay = MutableStateFlow(LocalDate.now(zoneId))
-    private val supportTask = currentDay.flatMapLatest { day ->
+    private val currentZone = MutableStateFlow(zoneId)
+    private val supportTask = combine(currentDay, currentZone, ::Pair).flatMapLatest { (day, zone) ->
         if (!ChristmasSupport.visible(day)) flowOf(null)
-        else combine(settingsStore.christmasSupportDismissed, settingsStore.languageMode) { dismissed, language ->
-            ChristmasSupport.task(day, dismissed, zoneId, language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale())
+        else combine(settingsStore.christmasSupportDismissedYears, settingsStore.languageMode) { dismissedYears, language ->
+            ChristmasSupport.task(day, dismissedYears, zone, language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale())
         }
     }.distinctUntilChanged()
 
@@ -655,10 +657,14 @@ class CalendarViewModel(
         if (!openTaskUid.isNullOrBlank()) {
             pendingOpenTaskJob?.cancel()
             pendingOpenTaskJob = viewModelScope.launch {
-                // A stale widget tap after midnight or dismissal cannot resolve to a stored task.
-                val task = if (openTaskUid == ChristmasSupport.Resource) {
-                    uiState.first { it.initialDataLoaded }.scheduledOpenTasks.firstOrNull { it.isChristmasSupport }
-                        ?: return@launch
+                // A stale widget tap after midnight or dismissal cannot resolve to a stored task. An app that
+                // was in the background overnight first has to notice the new day, so give it a moment.
+                val task = if (ChristmasSupport.yearOf(openTaskUid) != null) {
+                    withTimeoutOrNull(SUPPORT_CARD_WAIT_MILLIS) {
+                        uiState.mapNotNull { state ->
+                            state.takeIf { it.initialDataLoaded }?.scheduledOpenTasks?.firstOrNull { it.isChristmasSupport }
+                        }.first()
+                    } ?: return@launch
                 } else {
                     uiState.mapNotNull { state ->
                         state.allTasks.firstOrNull { it.resourceHref == openTaskUid || it.uid == openTaskUid }
@@ -733,8 +739,9 @@ class CalendarViewModel(
         explicitLaunchSuppressionUntilMillis = nowMillis() + EXPLICIT_LAUNCH_SUPPRESSION_MILLIS
     }
 
-    /** Called when the local date changes while the app is open, so task lists move on to the new day. */
+    /** Called when the local date or zone may have changed while the app is open, so task lists move on to the new day. */
     fun setCurrentDay(date: LocalDate) {
+        currentZone.value = zoneId
         currentDay.value = date
     }
 
@@ -776,6 +783,7 @@ class CalendarViewModel(
 
     private companion object {
         const val EXPLICIT_LAUNCH_SUPPRESSION_MILLIS = 15_000L
+        const val SUPPORT_CARD_WAIT_MILLIS = 5_000L
     }
 
 }

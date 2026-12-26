@@ -326,13 +326,18 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_SPONSORS_OPENED] = true }
     }
 
-    /** The seasonal card is never a database task. Only its dismissal survives a restart. */
-    val christmasSupportDismissed: Flow<Boolean> = dataStore.data.map {
-        it[KEY_CHRISTMAS_SUPPORT_DISMISSED] == true
+    /**
+     * The seasonal card is never a database task. Only the years it was dismissed in survive a restart,
+     * one key each: 2026's is the one from when the card was meant for that year only.
+     */
+    val christmasSupportDismissedYears: Flow<Set<Int>> = dataStore.data.map { prefs ->
+        prefs.asMap().entries.mapNotNullTo(mutableSetOf()) { (key, value) ->
+            CHRISTMAS_SUPPORT_DISMISSED.matchEntire(key.name)?.groupValues?.get(1)?.toInt()?.takeIf { value == true }
+        }
     }.distinctUntilChanged()
 
-    suspend fun dismissChristmasSupport() {
-        dataStore.edit { it[KEY_CHRISTMAS_SUPPORT_DISMISSED] = true }
+    suspend fun dismissChristmasSupport(year: Int) {
+        dataStore.edit { it[booleanPreferencesKey("christmas_support_${year}_dismissed")] = true }
     }
 
     /** Subtle haptic cues for drags and task toggles; the system touch-feedback setting still applies. */
@@ -1032,7 +1037,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_PARSER_REPARSE_VERSION = intPreferencesKey("parser_reparse_version")
         private val KEY_PARSED_ZONE_ID = stringPreferencesKey("parsed_zone_id")
         private val KEY_SPONSORS_OPENED = booleanPreferencesKey("github_sponsors_opened")
-        private val KEY_CHRISTMAS_SUPPORT_DISMISSED = booleanPreferencesKey("christmas_support_2026_dismissed")
+        private val CHRISTMAS_SUPPORT_DISMISSED = Regex("christmas_support_(\\d{4})_dismissed")
         private val KEY_EXACT_ALARM_PROMPT_SHOWN = booleanPreferencesKey("exact_alarm_prompt_shown")
         private val KEY_DEFAULT_EVENT_COLLECTION = stringPreferencesKey("default_event_collection_href")
         private val KEY_DEFAULT_TASK_COLLECTION = stringPreferencesKey("default_task_collection_href")
