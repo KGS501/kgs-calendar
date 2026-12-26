@@ -155,6 +155,9 @@ fun main(args: Array<String>) {
             launch {
                 delay(TrayMenuPrepareDelayMs)
                 menuPrepared = true
+                // The menu's window is of a kind that doesn't exist before.
+                withFrameNanos { }
+                WindowsIcon.applyToAllWindows()
             }
             // Once the app has settled, its classes are saved for faster starts (once per version).
             launch(Dispatchers.IO) {
