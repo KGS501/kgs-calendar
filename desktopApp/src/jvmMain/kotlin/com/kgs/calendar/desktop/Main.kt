@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -168,7 +169,7 @@ fun main(args: Array<String>) {
         // The window appears once its startup screen's colours are set (see below), never as a grey frame.
         var windowVisible by remember { mutableStateOf(false) }
         var trayHintShown by remember { mutableStateOf(false) }
-        var composeWindow by remember { mutableStateOf<java.awt.Window?>(null) }
+        var composeWindow by remember { mutableStateOf<ComposeWindow?>(null) }
         var shownOnce by remember { mutableStateOf(false) }
         fun showFirstTime() {
             if (shownOnce) return
@@ -249,7 +250,7 @@ fun main(args: Array<String>) {
             icon = icon,
             state = windowState,
             // After dialogs and popups had their chance; Escape goes back through Compose's back handlers.
-            onKeyEvent = { event -> shortcuts.handle(event) },
+            onKeyEvent = { event -> shortcuts.handleOutsideCalendar(event, composeWindow?.semanticsOwners.orEmpty()) },
         ) {
             val currentLoaded by rememberUpdatedState(loaded)
             // Its colours are set while the startup screen is first composed (windowChrome below); then
@@ -348,7 +349,11 @@ fun main(args: Array<String>) {
                             System.err.println("Animation warm-up failed: $failure")
                         }
                     }
-                    if (app == null || !windowSettled) KgsStartupScreen(startupTheme, startupColor) else KgsCalendarApp(app.viewModel)
+                    if (app == null || !windowSettled) {
+                        KgsStartupScreen(startupTheme, startupColor)
+                    } else {
+                        shortcuts.NoticeTyping { KgsCalendarApp(app.viewModel) }
+                    }
                 }
             }
         }

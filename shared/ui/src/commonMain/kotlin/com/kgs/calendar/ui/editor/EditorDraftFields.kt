@@ -42,7 +42,11 @@ class EditorDraftFields(private val store: EditorDraftStore, private val draftId
     fun <T> newState(name: String, codec: DraftCodec<T>, init: () -> T): MutableState<T> {
         val restored = if (composedFields.add(name)) restore(name, codec) else null
         val initial = if (restored != null) restored.getOrThrow() else init()
-        put(name, codec.save(initial))
+        if (restored == null) {
+            draftId?.let { store.putInitial(it, name, codec.save(initial)) }
+        } else {
+            put(name, codec.save(initial))
+        }
         return DraftFieldState(initial) { put(name, codec.save(it)) }
     }
 
