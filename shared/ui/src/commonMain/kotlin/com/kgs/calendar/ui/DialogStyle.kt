@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -210,7 +211,7 @@ fun DialogChoiceRow(
 
 /**
  * A segmented control without outlines: the options sit on a tinted track and the chosen one is
- * a raised pill. Used for short exclusive choices inside popups.
+ * a raised pill, in dark mode with the color of a switch that is on. Used for short exclusive choices.
  */
 @Composable
 fun <T> DialogSegmentedControl(
@@ -220,6 +221,9 @@ fun <T> DialogSegmentedControl(
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val dark = MaterialTheme.colorScheme.background.isDark()
+    val selectedColor = if (dark) SwitchDefaults.colors().checkedTrackColor else selectedSegmentColor()
+    val selectedText = if (dark) selectedColor.readableContent(MaterialTheme.colorScheme.onPrimary) else WarmInk
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -235,14 +239,14 @@ fun <T> DialogSegmentedControl(
                     .weight(1f)
                     .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (isSelected) selectedSegmentColor() else Color.Transparent)
+                    .background(if (isSelected) selectedColor else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelected(option) }
                     .padding(horizontal = 8.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(option),
-                    color = if (isSelected) WarmInk else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isSelected) selectedText else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
@@ -300,7 +304,7 @@ fun DialogFieldCaption(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 4.dp))
 }
 
-/** The raised pill of a segmented control: lighter than its track in light and dark mode. */
+/** A raised pill without an accent: lighter than its track in light and dark mode. */
 @Composable
 fun selectedSegmentColor(): Color =
     if (MaterialTheme.colorScheme.background.isDark()) {
