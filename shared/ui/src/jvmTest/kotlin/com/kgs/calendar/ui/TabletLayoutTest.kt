@@ -260,6 +260,23 @@ class TabletLayoutTest {
         assertTrue(!yearViewShown(), "the year view came back")
     }
 
+    @Test
+    fun theCalendarComesBackFromUnderTheSettings() = tablet(1280, 800) {
+        tap(Res.string.tasks)
+        settle()
+        tap(Res.string.desktop_pin_tasks)
+        settle(); settle()
+        val colors = colorsInView()
+        where(Res.string.app_settings.text(defaultAppLocale())).center.let { tap(it.x, it.y) }
+        settle(); shot("settings-over-tasks")
+        val covered = colorsInView()
+        tap(Res.string.back)
+        // Already while the settings fade away.
+        frames(2); shot("settings-leaving")
+        settle(); shot("settings-left")
+        colorsInView().let { assertTrue(it > (colors + covered) / 2, "the calendar is gone: $it of $colors, under the settings $covered") }
+    }
+
     /** The lowest that a desktop window gets, less its title bar. */
     @Test
     fun theCalendarsStayReachableInALowWindow() = tablet(1000, 520) {
@@ -494,6 +511,16 @@ internal class Tablet(
     fun panes(landscape: Boolean): TabletPanes = assertNotNull(savedPanes(landscape), "nothing was saved")
 
     /** Pictures for looking at, only when a folder for them is given. */
+    /** How many colors the window shows; the calendar has many more than the pages over it. */
+    fun colorsInView(): Int = ui {
+        render().use { image ->
+            val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+            val colors = HashSet<Int>()
+            for (y in 0 until bitmap.height step 4) for (x in 0 until bitmap.width step 4) colors += bitmap.getColor(x, y)
+            colors.size
+        }
+    }
+
     fun shot(name: String) {
         val folder = System.getenv("KGS_TEST_SHOTS")?.let(::File) ?: return
         folder.mkdirs()

@@ -39,6 +39,27 @@ class CalendarShellUiStateTest {
     private val shell = CalendarShellUiState(initialEditorSchedule(today), DefaultColor)
 
     @Test
+    fun theCalendarIsHiddenOnlyWhileAPageCoversIt() {
+        assertFalse(shell.calendarHidden)
+        // The settings grow in over the calendar, and leave it visible again as soon as they close.
+        shell.openSettings(SettingsDestination.Main)
+        assertFalse(shell.calendarHidden)
+        shell.settingsSettled = true
+        assertTrue(shell.calendarHidden)
+        shell.closeSettings()
+        assertFalse(shell.calendarHidden)
+        // These pages are there at once.
+        shell.openProblems()
+        assertTrue(shell.calendarHidden)
+        shell.closeProblems()
+        assertFalse(shell.calendarHidden)
+        // Drawers and sheets leave parts of it in view.
+        shell.openSearch()
+        shell.openTaskDetail(task("a"))
+        assertFalse(shell.calendarHidden)
+    }
+
+    @Test
     fun openingTheEventEditorClosesEveryOtherOverlay() {
         shell.openSearch()
         shell.openProblems()
