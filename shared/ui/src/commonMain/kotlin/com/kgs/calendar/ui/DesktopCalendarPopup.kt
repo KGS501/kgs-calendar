@@ -17,6 +17,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -194,6 +196,29 @@ private class PopupDragSession(private val motion: PopupMotion) {
     }
 }
 
+/**
+ * Fades and grows a floating surface in, and out again, together with its shadow. The shadow has to be
+ * this layer's own: a fading layer is drawn into a buffer of just its size, so the shadow of anything
+ * inside it, such as a Surface's, is cut off until the layer is opaque and then appears all at once.
+ */
+internal fun Modifier.appearing(
+    progress: () -> Float,
+    fromScale: Float,
+    elevation: Dp,
+    shape: Shape,
+    origin: TransformOrigin = TransformOrigin.Center,
+): Modifier = graphicsLayer {
+    alpha = progress()
+    scaleX = fromScale + (1f - fromScale) * alpha
+    scaleY = scaleX
+    transformOrigin = origin
+    shadowElevation = elevation.toPx()
+    this.shape = shape
+    clip = true
+}
+
+private val PopupShape = RoundedCornerShape(22.dp)
+
 /** How far the pointer pushes a floating window into the draft before it goes over to the other side. */
 private val PushToCross = 96.dp
 
@@ -334,12 +359,8 @@ internal fun DesktopCalendarPopup(
                     }
                 }
                 .testTag(KgsModalBottomSheetSurfaceTag)
-                .graphicsLayer {
-                    alpha = progress.value
-                    scaleX = 0.97f + 0.03f * progress.value
-                    scaleY = scaleX
-                },
-            color = color, shape = RoundedCornerShape(22.dp), shadowElevation = 14.dp,
+                .appearing({ progress.value }, fromScale = 0.97f, elevation = 14.dp, shape = PopupShape),
+            color = color, shape = PopupShape,
         ) {
             CompositionLocalProvider(
                 LocalSheetHeaderDragModifier provides dragHandle,
