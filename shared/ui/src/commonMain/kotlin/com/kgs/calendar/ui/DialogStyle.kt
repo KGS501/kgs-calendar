@@ -211,7 +211,7 @@ fun DialogChoiceRow(
 
 /**
  * A segmented control without outlines: the options sit on a tinted track and the chosen one is
- * a raised pill, in dark mode with the color of a switch that is on. Used for short exclusive choices.
+ * a pill with the color of a switch that is on. Used for short exclusive choices.
  */
 @Composable
 fun <T> DialogSegmentedControl(
@@ -303,23 +303,13 @@ fun DialogFieldCaption(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 4.dp))
 }
 
-/** The pill of a segmented control: a plain raised surface in light mode, the color of a switch that is on in dark mode. */
+/** The pill of a segmented control has the color of a switch that is on. */
 @Composable
-fun selectedSegmentColor(): Color =
-    if (MaterialTheme.colorScheme.background.isDark()) {
-        SwitchDefaults.colors().checkedTrackColor
-    } else {
-        Color.White.takeIf { LocalOnPopupSurface.current } ?: MaterialTheme.colorScheme.surface
-    }
+fun selectedSegmentColor(): Color = SwitchDefaults.colors().checkedTrackColor
 
 /** The label on [selectedSegmentColor]. */
 @Composable
-fun selectedSegmentContentColor(): Color =
-    if (MaterialTheme.colorScheme.background.isDark()) {
-        selectedSegmentColor().readableContent(MaterialTheme.colorScheme.onPrimary)
-    } else {
-        WarmInk
-    }
+fun selectedSegmentContentColor(): Color = selectedSegmentColor().readableContent(MaterialTheme.colorScheme.onPrimary)
 
 /** An on/off choice inside a popup, as a filled row with a switch. */
 @Composable

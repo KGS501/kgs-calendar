@@ -65,6 +65,7 @@ import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopFrame
 import com.kgs.calendar.ui.desktop.FrameSidebar
 import com.kgs.calendar.ui.desktop.PaneDrawer
+import com.kgs.calendar.ui.desktop.PaneSeamWidth
 import com.kgs.calendar.ui.desktop.PaneSide
 import com.kgs.calendar.ui.MotionLong
 import com.kgs.calendar.ui.desktop.DesktopYearPane
@@ -221,7 +222,16 @@ fun CalendarAppScaffold(
                             onLoadLaterAgenda = viewModel::loadLaterAgenda,
                             timelineViewportMemory = viewModel.timelineViewportMemory,
                             foregroundRecenterRequest = foregroundRecenterRequest,
-                            showToolbar = !desktop,
+                            showToolbar = !desktop || tablet,
+                            tabletToolbar = if (tablet) {
+                                TabletToolbar(
+                                    sidebarPinned = fittedPanes.sidebarWidthDp != null,
+                                    tasksPinned = fittedPanes.tasksWidthDp != null,
+                                    onSearchBounds = { shell.searchButtonBounds = it },
+                                )
+                            } else {
+                                null
+                            },
                             dateRequest = shell.dateRequest,
                             yearViewOpen = desktop && !tablet && shell.yearViewOpen,
                             yearView = if (desktop && !tablet) {
@@ -257,9 +267,15 @@ fun CalendarAppScaffold(
                     Box(Modifier.fillMaxSize().sideCutoutPadding()) { calendarShell() }
                 }
             }
+            // The button stays in the calendar's column on a tablet, and moves in step with the tasks' column.
+            val createButtonInset by animateDpAsState(
+                targetValue = if (tablet) fittedPanes.tasksWidthDp?.let { it.dp + PaneSeamWidth } ?: 0.dp else 0.dp,
+                animationSpec = tween(MotionLong, easing = MotionEmphasized),
+                label = "createButtonInset",
+            )
             // The desktop creates from its toolbar instead of a floating button.
             AnimatedVisibility(
-                visible = shell.creationSheet == null && !desktop &&
+                visible = shell.creationSheet == null && (!desktop || tablet && !shell.searchOpen) &&
                     (!LocalViewOptions.current.hideCreateOutsideAgenda || state.selectedView == CalendarViewMode.Agenda),
                 enter = fadeIn(animationSpec = tween(MotionShort, easing = MotionStandard)) +
                     scaleIn(initialScale = 0.92f, animationSpec = tween(MotionMedium, easing = MotionEmphasized)),
@@ -269,6 +285,7 @@ fun CalendarAppScaffold(
                 CreateFabMenu(
                     expanded = shell.createMenuOpen,
                     onExpandedChange = shell::setCreateMenuExpanded,
+                    endInset = createButtonInset,
                     onCreateEvent = {
                         onCreateEvent(state.defaultFabCreationDate())
                     },
@@ -375,7 +392,7 @@ fun CalendarAppScaffold(
                     onDismiss = shell::closeDrawer,
                 ) {
                     FrameSidebar(
-                        viewModel, renderState, shell, today,
+                        viewModel, renderState, shell, today, onViewSelected,
                         pinned = docking == PaneSide.Sidebar,
                         onPinnedChange = if (paneLayout.canPinSidebar(windowWidth.toFloat())) {
                             {

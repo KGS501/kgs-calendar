@@ -150,6 +150,8 @@ actual fun PlatformContext.systemLocale(): AppLocale = startupLocale
  * The JDK has no date skeletons, so the app's few skeletons are spelled out for the common
  * conventions: US English, other English and German, and a day-first default.
  */
+actual fun AppLocale.toCalendarLocale(): androidx.compose.material3.CalendarLocale = this
+
 actual fun bestDateTimePattern(locale: AppLocale, skeleton: String): String {
     val withYear = skeleton.contains('y')
     val weekday = skeleton.contains('E')

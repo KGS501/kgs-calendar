@@ -185,8 +185,9 @@ internal fun DesktopSearchPanel(
         }
         val start = anchor ?: target
         val compact = start.width < with(density) { SearchMinWidth.toPx() }
-        val startColor = settingsControlColor()
         val endColor = MaterialTheme.colorScheme.surface
+        // A tablet's search button has no circle around it.
+        val startColor = if (LocalCalendarChrome.current == CalendarChrome.Tablet) endColor.copy(alpha = 0f) else settingsControlColor()
         // Animate the pill's bounds. The field keeps its final line layout behind
         // that clip, and the icon and type scale uniformly around their own centres.
         Row(

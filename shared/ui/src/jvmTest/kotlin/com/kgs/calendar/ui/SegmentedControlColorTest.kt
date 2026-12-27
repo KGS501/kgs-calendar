@@ -23,7 +23,6 @@ import com.kgs.calendar.ui.theme.calendarColorScheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
 
@@ -70,26 +69,17 @@ class SegmentedControlColorTest {
     private fun Bitmap.typePill() = getColor(34, TypeSwitchY)
 
     @Test
-    fun darkSelectionHasTheColorOfASwitchThatIsOnInEveryTheme() {
-        for (theme in ownThemes) render(theme, dark = true) {
+    fun theSelectionHasTheColorOfASwitchThatIsOnInEveryTheme() {
+        for (dark in listOf(false, true)) for (theme in ownThemes) render(theme, dark) {
             assertEquals(it.switchTrack(), it.segment(), "$theme")
             assertEquals(it.switchTrack(), it.typePill(), "$theme")
-            assertEquals(calendarColorScheme(theme, true).primary.toArgb(), it.segment(), "$theme")
+            assertEquals(calendarColorScheme(theme, dark).primary.toArgb(), it.segment(), "$theme")
         }
         val accent = Color(0xFF7A5CC0)
         render(AppThemeMode.SystemDynamic, dark = true, dynamicPrimary = accent) {
             assertEquals(accent.toArgb(), it.segment())
             assertEquals(it.switchTrack(), it.segment())
             assertEquals(it.switchTrack(), it.typePill())
-        }
-    }
-
-    @Test
-    fun lightSelectionStaysThePlainSurface() {
-        for (theme in ownThemes) render(theme, dark = false) {
-            assertEquals(calendarColorScheme(theme, false).surface.toArgb(), it.segment(), "$theme")
-            assertEquals(calendarColorScheme(theme, false).surface.toArgb(), it.typePill(), "$theme")
-            assertNotEquals(it.switchTrack(), it.segment(), "$theme")
         }
     }
 
@@ -121,8 +111,8 @@ class SegmentedControlColorTest {
 
     @Test
     fun selectedTextIsReadableOnEveryAccent() {
-        for (theme in ownThemes) {
-            val colors = calendarColorScheme(theme, true)
+        for (dark in listOf(false, true)) for (theme in ownThemes) {
+            val colors = calendarColorScheme(theme, dark)
             assertEquals(colors.onPrimary, colors.primary.readableContent(colors.onPrimary), "$theme")
         }
         for (red in 0..255 step 15) for (green in 0..255 step 15) for (blue in 0..255 step 15) {

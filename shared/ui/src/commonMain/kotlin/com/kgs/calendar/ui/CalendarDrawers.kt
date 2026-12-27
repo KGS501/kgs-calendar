@@ -155,17 +155,8 @@ fun CalendarDrawer(
                 ) {
                     run {
                         SharedDrawerHeader("KGS Calendar")
-                        DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
-                        DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
-                        DrawerViewItem(
-                            stringResource(CalendarViewMode.ThreeDay.labelRes(state.weekViewEnabled)),
-                            Icons.Default.ViewWeek,
-                            CalendarViewMode.ThreeDay,
-                            state.selectedView,
-                            onViewSelected,
-                        )
-                        DrawerViewItem(stringResource(Res.string.month), Icons.Default.CalendarMonth, CalendarViewMode.Month, state.selectedView, onViewSelected)
-                        DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onSync)
+                        DrawerViewItems(state, onViewSelected)
+                        DrawerRefreshItem(onSync)
                         HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
                     }
                     CalendarSourceList(
@@ -181,6 +172,24 @@ fun CalendarDrawer(
             }
     }
 }
+
+/** The views at the top of the drawer. */
+@Composable
+internal fun DrawerViewItems(state: CalendarUiState, onViewSelected: (CalendarViewMode) -> Unit) {
+    DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
+    DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
+    DrawerViewItem(
+        stringResource(CalendarViewMode.ThreeDay.labelRes(state.weekViewEnabled)),
+        Icons.Default.ViewWeek,
+        CalendarViewMode.ThreeDay,
+        state.selectedView,
+        onViewSelected,
+    )
+    DrawerViewItem(stringResource(Res.string.month), Icons.Default.CalendarMonth, CalendarViewMode.Month, state.selectedView, onViewSelected)
+}
+
+@Composable
+internal fun DrawerRefreshItem(onClick: () -> Unit) = DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onClick)
 
 /** The calendars by source, each with its visibility switch and settings, as in the drawer. */
 @Composable
