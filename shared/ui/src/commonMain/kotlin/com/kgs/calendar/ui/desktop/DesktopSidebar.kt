@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -75,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -153,7 +153,8 @@ internal fun DesktopSidebar(
             // Beside the pin or in a narrow sidebar the name shrinks rather than being cut off.
             BasicText(
                 "KGS Calendar",
-                style = TextStyle(
+                // On top of the style Text would use, for its letter spacing.
+                style = LocalTextStyle.current.merge(
                     color = WarmInk,
                     fontSize = 20.sp,
                     lineHeight = 24.sp,
@@ -162,7 +163,8 @@ internal fun DesktopSidebar(
                 ),
                 maxLines = 1,
                 softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 20.sp, stepSize = 0.5.sp),
+                // The steps are counted in rounded pixels: a little over 20 makes sure that 20 is one of them.
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 20.1.sp, stepSize = 0.5.sp),
                 modifier = Modifier.weight(1f),
             )
             if (onPinnedChange != null) {
