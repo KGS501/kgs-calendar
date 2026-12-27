@@ -167,31 +167,76 @@ class TabletLayoutTest {
         assertEquals(null, window())
     }
 
+    /** An unfolded foldable: the phone's toolbar, with the views in it while no column is pinned. */
+    @Test
+    fun theToolbarHoldsTheViewsWhileTheyFit() = tablet(740, 840) {
+        settle(); shot("foldable-start")
+        assertTrue(shows(Res.string.agenda) && shows(Res.string.month), "no views in the toolbar")
+        tapText(Res.string.month.text(defaultAppLocale()))
+        settle(); shot("foldable-month")
+        assertEquals(CalendarViewMode.Month, view())
+        // Opened over the calendar, the sidebar has them as well, and choosing one closes it.
+        tap(Res.string.menu)
+        settle(); shot("foldable-drawer")
+        tapText(Res.string.day.text(defaultAppLocale()))
+        settle(); shot("foldable-drawer-chosen")
+        assertEquals(CalendarViewMode.Day, view())
+        assertTrue(!shows(Res.string.refresh), "the drawer is still open")
+        // Pinned, it leaves no room for them in the toolbar; everything else stays there, side by side.
+        tap(Res.string.menu)
+        settle()
+        tap(Res.string.tablet_pin_sidebar)
+        settle(); shot("foldable-pinned")
+        val controls = listOf(Res.string.tablet_unpin_sidebar, Res.string.search, Res.string.focus_mode, Res.string.today, Res.string.tasks).map(::where)
+        controls.zipWithNext { a, b -> assertTrue(a.right <= b.left, "$a covers $b") }
+        assertTrue(controls.last().right <= 740f, "$controls")
+        assertEquals(1, count(Res.string.agenda), "the views are there twice")
+        tapText(Res.string.agenda.text(defaultAppLocale()))
+        settle(); shot("foldable-pinned-agenda")
+        assertEquals(CalendarViewMode.Agenda, view())
+        // The column moves a good way in both directions.
+        val seam = panes(landscape = false).sidebarWidthDp + 8f
+        swipe(from = Offset(seam, 420f), to = Offset(seam + 300f, 420f))
+        assertTrue(panes(landscape = false).sidebarWidthDp > 400f, "${panes(landscape = false)}")
+        settle(); shot("foldable-sidebar-wide")
+    }
+
+    @Test
+    fun theCreateButtonStaysInTheCalendarsColumn() = tablet(1280, 800) {
+        val alone = where(Res.string.create)
+        tap(Res.string.tasks)
+        settle()
+        tap(Res.string.desktop_pin_tasks)
+        settle(); shot("landscape-create-beside-tasks")
+        val tasks = panes(landscape = true).tasksWidthDp
+        // The tasks' own button has another name.
+        val beside = where(Res.string.create)
+        assertEquals(alone.left - tasks - 16f, beside.left, 2f)
+        tap(Res.string.create)
+        settle(); shot("landscape-create-menu")
+        assertTrue(shows(Res.string.event) && shows(Res.string.task))
+    }
+
+    @Test
+    fun theSearchFillsTheCalendarsColumn() = tablet(740, 840) {
+        tap(Res.string.search)
+        frames(6); shot("foldable-search-opening")
+        settle(); shot("foldable-search")
+        val back = where(Res.string.back)
+        assertTrue(back.left >= 0f && back.top >= 0f, "$back")
+        tap(Res.string.back)
+        frames(6); shot("foldable-search-closing")
+        settle(); shot("foldable-search-closed")
+        assertTrue(shows(Res.string.agenda), "the toolbar didn't come back")
+    }
+
     @Test
     fun theYearViewIsForTheDesktopOnly() = tablet(1280, 800) {
         select(CalendarViewMode.Day)
         settle()
-        // Unpinned columns leave room for the full switcher.
-        tap(Res.string.tablet_unpin_sidebar)
-        settle(); shot("landscape-switcher")
         assertTrue(!shows(Res.string.desktop_year))
         press(Key.Y)
         assertTrue(!yearViewShown(), "the key opened the year view")
-        // A narrower calendar has the drop-down instead.
-        tap(Res.string.tasks)
-        settle()
-        tap(Res.string.desktop_pin_tasks)
-        settle()
-        tap(Res.string.menu)
-        settle()
-        tap(Res.string.tablet_pin_sidebar)
-        settle()
-        tapText(Res.string.day.text(defaultAppLocale()))
-        settle(); shot("landscape-switcher-menu")
-        assertTrue(shows(Res.string.month), "the menu didn't open")
-        assertTrue(!shows(Res.string.desktop_year))
-        tapText(Res.string.day.text(defaultAppLocale()))
-        settle()
         // The desktop keeps it, and it closes when the window turns into a tablet's.
         chrome = CalendarChrome.Desktop
         settle()
@@ -293,15 +338,17 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
     fun yearViewShown() = ui { nodes().any { it.has(SemanticsProperties.TestTag) { tag -> tag == DesktopYearViewTag } } }
 
     /** Whether this text is on the screen. */
-    fun shows(text: StringResource): Boolean {
+    fun shows(text: StringResource): Boolean = count(text) > 0
+
+    fun count(text: StringResource): Int {
         val label = text.text(defaultAppLocale())
-        return ui { nodes().any { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == label } } } }
+        return ui { nodes().count { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == label } } } }
     }
 
     /** The topmost control with this name. */
     fun where(label: StringResource): Rect {
         val name = label.text(defaultAppLocale())
-        return find("the control \"$name\"") { it.has(SemanticsProperties.ContentDescription) { names -> name in names } }
+        return find("the control \"$name\"", bottom = height.toFloat()) { it.has(SemanticsProperties.ContentDescription) { names -> name in names } }
     }
 
     /** Taps the first of the titles that is on the screen. */
@@ -320,9 +367,9 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
     }
 
-    private fun find(what: String, matches: (SemanticsNode) -> Boolean): Rect {
+    private fun find(what: String, bottom: Float = height - 60f, matches: (SemanticsNode) -> Boolean): Rect {
         // The drawers are drawn after what they cover.
-        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..height - 60f } }
+        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..bottom } }
         if (bounds == null) shot("missing")
         return assertNotNull(bounds, "$what is not on the screen")
     }
@@ -343,6 +390,8 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         frames(1)
         touch(PointerEventType.Release, to)
     }
+
+    fun view(): CalendarViewMode = ui { viewModel.uiState.value.selectedView }
 
     fun select(view: CalendarViewMode) = ui { viewModel.selectView(view) }
 

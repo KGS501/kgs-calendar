@@ -81,15 +81,19 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -104,6 +108,11 @@ import com.kgs.calendar.domain.model.contains
 import com.kgs.calendar.ui.agenda.AgendaNavigationRequest
 import com.kgs.calendar.ui.calendar.DayStartHour
 import com.kgs.calendar.ui.calendar.overviewPanelHeight
+import com.kgs.calendar.ui.desktop.ColumnButtonSlot
+import com.kgs.calendar.ui.desktop.TabletViewSwitcher
+import com.kgs.calendar.ui.desktop.TabletViewSwitcherGap
+import com.kgs.calendar.ui.desktop.tabletViewSwitcherWidth
+import com.kgs.calendar.ui.desktop.tabletViews
 import com.kgs.calendar.ui.layout.FoldPosture
 import com.kgs.calendar.ui.layout.LocalFoldPosture
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
@@ -173,6 +182,8 @@ fun CalendarShell(
     foregroundRecenterRequest: Int = 0,
     /** False where the window has its own toolbar and month navigation (the desktop). */
     showToolbar: Boolean = true,
+    /** On a tablet, what its columns change about the toolbar. */
+    tabletToolbar: TabletToolbar? = null,
     /** A date to move the month grid or agenda to, requested from outside, e.g. the desktop toolbar. */
     dateRequest: com.kgs.calendar.ui.shell.DateRequest? = null,
     /** The desktop's year view, shown instead of the selected view while [yearViewOpen]. */
@@ -491,6 +502,11 @@ fun CalendarShell(
         ) {
         if (showToolbar) CalendarToolbar(
             state = state,
+            tablet = tabletToolbar,
+            onViewSelected = { view ->
+                if (overdueTasksExpanded) onOverdueTasksExpandedChange(false)
+                onViewSelected(view)
+            },
             onMenu = {
                 if (overdueTasksExpanded) onOverdueTasksExpandedChange(false) else onMenu()
             },
@@ -515,7 +531,7 @@ fun CalendarShell(
             // The tabletop overview is always visible above the hinge, so it has no drop-down toggle.
             monthToggleEnabled = !tabletopSplit,
             // The book posture shows the task sidebar as a permanent pane, so it needs no button.
-            tasksButtonVisible = LocalFoldPosture.current !is FoldPosture.Book,
+            tasksButtonVisible = LocalFoldPosture.current !is FoldPosture.Book && tabletToolbar?.tasksPinned != true,
             showTimelineCompactControl = showLandscapeTimelineControl,
             timelineCompact = landscapeTimelineCompactRequested,
             onTimelineCompactToggle = {
@@ -788,9 +804,19 @@ fun Modifier.monthOverviewTimelineDismissGesture(
     }
 }
 
+/** A tablet's toolbar is the phone's with the views in it; a pinned column needs no button. */
+class TabletToolbar(
+    val sidebarPinned: Boolean,
+    val tasksPinned: Boolean,
+    /** Where the search button is, in the root: the search grows out of it. */
+    val onSearchBounds: (Rect) -> Unit,
+)
+
 @Composable
 private fun CalendarToolbar(
     state: CalendarUiState,
+    tablet: TabletToolbar?,
+    onViewSelected: (CalendarViewMode) -> Unit,
     onMenu: () -> Unit,
     onToday: () -> Unit,
     onSearch: () -> Unit,
@@ -818,6 +844,9 @@ private fun CalendarToolbar(
             state.showCalendarWeeks,
     )
     val labelledToggleMinWidth = if (showTimelineCompactControl) labelledTimelineToggleMinWidth() else 0.dp
+    val views = tablet?.let { tabletViews(state) }.orEmpty()
+    val viewSwitcherWidth = if (tablet != null) tabletViewSwitcherWidth(views.map { it.second }) else 0.dp
+    val monthWidth = if (tablet != null) widestToolbarMonth() else 0.dp
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -826,8 +855,12 @@ private fun CalendarToolbar(
             .height(58.dp + statusTop)
     ) {
         // Without room in the middle the toggle is an icon among the buttons, and the month makes way.
-        val toggleInRow = showTimelineCompactControl && maxWidth < labelledToggleMinWidth
-        val shortMonth = toggleInRow && maxWidth < 420.dp
+        val toggleInRow = showTimelineCompactControl && (tablet != null || maxWidth < labelledToggleMinWidth)
+        // A tablet's toolbar has the views in it while every month's name fits beside them and the buttons.
+        val buttons = 3 + (if (tasksButtonVisible) 1 else 0) + (if (tablet?.sidebarPinned == false) 1 else 0)
+        val widthWithoutViews = monthWidth + 42.dp * buttons + (if (toggleInRow) 34.dp else 0.dp) + 50.dp
+        val viewsShown = tablet != null && maxWidth >= widthWithoutViews + viewSwitcherWidth + TabletViewSwitcherGap
+        val shortMonth = if (tablet != null) maxWidth < widthWithoutViews else toggleInRow && maxWidth < 420.dp
         val showMonthChevron = monthToggleEnabled && !(toggleInRow && maxWidth < 360.dp)
         Row(
             modifier = Modifier
@@ -837,14 +870,18 @@ private fun CalendarToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(onClick = onMenu, modifier = Modifier.size(42.dp).desktopTooltip(stringResource(Res.string.menu))) {
-                Icon(
-                    Icons.Default.Menu,
-                    contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.menu),
-                    tint = WarmInk,
-                    modifier = Modifier.size(25.dp),
-                )
+            val menu: @Composable () -> Unit = {
+                IconButton(onClick = onMenu, modifier = Modifier.size(42.dp).desktopTooltip(stringResource(Res.string.menu))) {
+                    Icon(
+                        Icons.Default.Menu,
+                        contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.menu),
+                        tint = WarmInk,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
             }
+            // An unpinned sidebar slides in from here; pinned, its own pin puts it away.
+            if (tablet == null) menu() else ColumnButtonSlot(visible = !tablet.sidebarPinned, fromStart = true, content = menu)
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -904,6 +941,14 @@ private fun CalendarToolbar(
                     )
                 }
             }
+            if (tablet != null) ColumnButtonSlot(visible = viewsShown, fromStart = false) {
+                TabletViewSwitcher(
+                    views = views,
+                    selected = state.selectedView,
+                    onSelected = onViewSelected,
+                    modifier = Modifier.padding(end = TabletViewSwitcherGap).width(viewSwitcherWidth),
+                )
+            }
             AnimatedVisibility(
                 visible = toggleInRow,
                 enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
@@ -911,7 +956,13 @@ private fun CalendarToolbar(
             ) {
                 TimelineCompactToggle(timelineCompact, showLabel = false, onClick = onTimelineCompactToggle)
             }
-            IconButton(onClick = onSearch, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.search))) {
+            IconButton(
+                onClick = onSearch,
+                modifier = Modifier
+                    .then(if (tablet != null) Modifier.onGloballyPositioned { tablet.onSearchBounds(it.boundsInRoot()) } else Modifier)
+                    .size(40.dp)
+                    .desktopTooltip(stringResource(Res.string.search)),
+            ) {
                 Icon(
                     Icons.Default.Search,
                     contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.search),
@@ -921,11 +972,15 @@ private fun CalendarToolbar(
             }
             FocusButton()
             IconButton(onClick = onToday, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.today))) {
-                TodayDateIcon(day = LocalCalendarTimeSnapshot.current.today.dayOfMonth, modifier = Modifier.size(24.dp))
+                val description = stringResource(Res.string.today)
+                TodayDateIcon(
+                    day = LocalCalendarTimeSnapshot.current.today.dayOfMonth,
+                    modifier = Modifier.size(24.dp).semantics { contentDescription = description },
+                )
             }
             AnimatedVisibility(
                 visible = tasksButtonVisible,
-                enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
+                enter = expandHorizontally(tween(if (tablet != null) MotionLong else MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
                 exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
             ) {
                 IconButton(onClick = onTasks, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.tasks))) {
@@ -1042,21 +1097,33 @@ private fun toolbarMonthStyle() = MaterialTheme.typography.headlineLarge.copy(
     fontWeight = FontWeight.SemiBold,
 )
 
+/** How wide the longest month's name is in the toolbar. */
+@Composable
+private fun widestToolbarMonth(): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val locale = LocalAppLocale.current
+    val style = toolbarMonthStyle()
+    return remember(measurer, density, locale, style) {
+        val format = DateTimeFormatter.ofPattern("MMMM", locale)
+        with(density) {
+            (1..12).maxOf { measurer.measure(LocalDate(2026, it, 1).format(format), style, softWrap = false, maxLines = 1).size.width }.toDp()
+        }
+    }
+}
+
 /** The narrowest toolbar whose middle has room for the labelled toggle, beside every month's name and the buttons. */
 @Composable
 private fun labelledTimelineToggleMinWidth(): Dp {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val locale = LocalAppLocale.current
-    val monthStyle = toolbarMonthStyle()
+    val month = widestToolbarMonth()
     val toggleStyle = timelineCompactToggleStyle()
     val hide = stringResource(Res.string.hide_timeline_all_day_section)
     val show = stringResource(Res.string.show_timeline_all_day_section)
-    return remember(measurer, density, locale, monthStyle, toggleStyle, hide, show) {
+    return remember(measurer, density, month, toggleStyle, hide, show) {
         fun width(text: String, style: TextStyle) =
             with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() }
-        val format = DateTimeFormatter.ofPattern("MMMM", locale)
-        val month = (1..12).maxOf { width(LocalDate(2026, it, 1).format(format), monthStyle) }
         val toggle = maxOf(width(hide, toggleStyle), width(show, toggleStyle)) +
             TimelineCompactToggleIconSize + TimelineCompactToggleSpacing + TimelineCompactTogglePadding * 2
         // The menu button, the month and its chevron on the left; four buttons on the right.

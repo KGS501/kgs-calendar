@@ -23,10 +23,10 @@ class PaneLayoutTest {
     @Test
     fun columnsGetNarrowerBeforeOneGivesWay() {
         val panes = tablet(sidebar = true, tasks = true)
-        val narrower = panes.fitted(1080f)
+        val narrower = panes.fitted(920f)
         assertTrue(narrower.sidebarWidthDp!! in 248f..295f && narrower.tasksWidthDp!! in 280f..335f, "$narrower")
-        assertEquals(MinCalendarWidthDp, calendarWidth(1080f, narrower), 0.01f)
-        val one = panes.fitted(900f)
+        assertEquals(MinCalendarWidthDp, calendarWidth(920f, narrower), 0.01f)
+        val one = panes.fitted(850f)
         assertNotNull(one.sidebarWidthDp)
         assertNull(one.tasksWidthDp)
         // What the user set is kept for when there is room again.
@@ -63,11 +63,12 @@ class PaneLayoutTest {
     }
 
     @Test
-    fun aSmallTabletOffersNoPin() {
+    fun aWindowTooNarrowForAColumnOffersNoPin() {
         val panes = tablet()
-        assertFalse(panes.canPinSidebar(700f))
-        assertFalse(panes.canPinTasks(700f))
-        assertTrue(panes.canPinSidebar(800f) && panes.canPinTasks(800f))
+        assertFalse(panes.canPinSidebar(550f))
+        assertFalse(panes.canPinTasks(550f))
+        // The smallest tablet layout is 600 dp wide.
+        assertTrue(panes.canPinSidebar(600f) && panes.canPinTasks(600f))
     }
 
     @Test
@@ -80,11 +81,20 @@ class PaneLayoutTest {
     }
 
     @Test
+    fun aSmallFoldableHasRoomToMoveTheColumns() {
+        val panes = tablet(sidebar = true)
+        panes.dragSidebar(500f, 700f)
+        assertEquals(384f, panes.sidebarWidthDp)
+        panes.dragSidebar(-500f, 700f)
+        assertEquals(248f, panes.sidebarWidthDp)
+    }
+
+    @Test
     fun draggingStartsFromTheShownWidth() {
         val panes = PaneLayoutPreferences(sidebarWidthDp = 420f, tasksPanePinned = false, keepsCalendarRoom = true)
-        val shown = panes.fitted(800f).sidebarWidthDp!!
+        val shown = panes.fitted(700f).sidebarWidthDp!!
         assertTrue(shown < 420f)
-        panes.dragSidebar(-10f, 800f)
+        panes.dragSidebar(-10f, 700f)
         assertEquals(shown - 10f, panes.sidebarWidthDp, 0.01f)
     }
 
