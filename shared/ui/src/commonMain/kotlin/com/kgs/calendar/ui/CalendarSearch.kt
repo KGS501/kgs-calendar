@@ -155,6 +155,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.unit.TextUnit
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun CalendarSearchOverlay(
@@ -197,7 +198,8 @@ fun CalendarSearchOverlay(
                         enter = fadeIn(tween(MotionMedium, easing = MotionStandard)),
                         exit = fadeOut(tween(MotionMedium, easing = MotionStandardAccelerate)),
                     )
-                    .background(MaterialTheme.colorScheme.surface),
+                    .background(MaterialTheme.colorScheme.surface)
+                    .sideCutoutPadding(),
             ) {
                 SearchResultsList(
                     query = query,
@@ -230,7 +232,8 @@ fun CalendarSearchOverlay(
                     .onSizeChanged { headerHeightPx = it.height }
                     .shadow(10.dp, SearchHeaderShape, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
                     .background(MaterialTheme.colorScheme.background, SearchHeaderShape)
-                    .testTag("search-header"),
+                    .testTag("search-header")
+                    .sideCutoutPadding(),
             ) {
                 SearchTopBar(query = query, onQueryChange = onQueryChange, onClose = onClose)
                 SearchOptionsBar(

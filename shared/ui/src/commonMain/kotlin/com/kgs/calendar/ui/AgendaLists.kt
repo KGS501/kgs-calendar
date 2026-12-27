@@ -122,6 +122,7 @@ import com.kgs.calendar.ui.model.orderedOverdueTasks
 import com.kgs.calendar.ui.model.overdueEntryKey
 import com.kgs.calendar.ui.model.effectiveOverdueAtMillis
 import com.kgs.calendar.time.ZoneId
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun CompletionBurst(playKey: Int, color: Color, modifier: Modifier = Modifier) {
@@ -629,6 +630,7 @@ fun CompletedTasksView(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (embedded) Modifier else Modifier.sideCutoutPadding())
                 .padding(top = if (embedded) statusTop + 18.dp else statusTop),
         ) {
             Row(
