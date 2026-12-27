@@ -405,6 +405,10 @@ fun TimelineView(
         firstDayOfWeek = state.firstDayOfWeek,
     )
     val selectedPage = selectedAnchorDate.toDayPage()
+    // A fixed week moves by a few days for as long as that makes room for the editor beside its
+    // wireframe, and goes back afterwards. Its first day and those few days.
+    var weekShift by remember { mutableStateOf(selectedPage to 0) }
+    val pagerPage = selectedPage + if (fullWeekPagingEnabled && weekShift.first == selectedPage) weekShift.second else 0
     val pagerState = rememberPagerState(initialPage = selectedPage, pageCount = { DayPagerPageCount })
     val alignedWeekPageOffset = remember(state.firstDayOfWeek) {
         weekStartPageOffset(state.firstDayOfWeek)
@@ -433,6 +437,7 @@ fun TimelineView(
     val latestMorphContext by rememberUpdatedState(morphContext)
     val latestSelectedDate by rememberUpdatedState(state.selectedDate)
     val latestSelectedPage by rememberUpdatedState(selectedPage)
+    val latestPagerPage by rememberUpdatedState(pagerPage)
 
     LaunchedEffect(selectedPage, fullWeekPagingEnabled, fullWeekGestureState) {
         if (fullWeekPagingEnabled) fullWeekGestureState.resetAnchor(selectedPage)
@@ -594,35 +599,35 @@ fun TimelineView(
         if (hourHeightDp < minHourHeightDp) onHourHeightChange(minHourHeightDp)
     }
 
-    LaunchedEffect(selectedPage, morphContext, state.dateNavigationSerial, dayViewportWidthPx, timelineMode) {
+    LaunchedEffect(pagerPage, morphContext, state.dateNavigationSerial, dayViewportWidthPx, timelineMode) {
         // A morph owns the visible timeline until its final handoff, and moves the hidden pager itself.
         if (morphContext != null) return@LaunchedEffect
         if (state.dateNavigationSerial > handledWidgetDateNavigationSerial) {
             handledWidgetDateNavigationSerial = state.dateNavigationSerial
-            programmaticTargetPage = selectedPage
-            pagerState.scrollToPage(selectedPage)
+            programmaticTargetPage = pagerPage
+            pagerState.scrollToPage(pagerPage)
             programmaticTargetPage = null
             return@LaunchedEffect
         }
         // A resized viewport (e.g. a desktop pane dragged wider) keeps the pager's offset as a
         // fraction of the old page: snap back, so no sliver of the neighbouring day shows.
-        if (pagerState.currentPage == selectedPage &&
+        if (pagerState.currentPage == pagerPage &&
             !pagerState.isScrollInProgress &&
             abs(pagerState.currentPageOffsetFraction) > 0.001f
         ) {
-            programmaticTargetPage = selectedPage
-            pagerState.scrollToPage(selectedPage)
+            programmaticTargetPage = pagerPage
+            pagerState.scrollToPage(pagerPage)
             programmaticTargetPage = null
             return@LaunchedEffect
         }
-        if (pagerState.currentPage != selectedPage && pagerState.settledPage != selectedPage) {
-            programmaticTargetPage = selectedPage
-            val distance = selectedPage - pagerState.currentPage
+        if (pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
+            programmaticTargetPage = pagerPage
+            val distance = pagerPage - pagerState.currentPage
             if (abs(distance) > 8) {
-                pagerState.scrollToPage(selectedPage - distance.coerceIn(-3, 3))
+                pagerState.scrollToPage(pagerPage - distance.coerceIn(-3, 3))
             }
             pagerState.animateScrollToPage(
-                page = selectedPage,
+                page = pagerPage,
                 animationSpec = tween(durationMillis = 320, easing = MotionEmphasized),
             )
             programmaticTargetPage = null
@@ -794,6 +799,8 @@ fun TimelineView(
                     if (page == target) programmaticTargetPage = null
                     return@collect
                 }
+                if (page == latestPagerPage) return@collect
+                weekShift = latestSelectedPage to 0
                 // The programmatic move above clears its target as soon as its animation returns,
                 // which can be before this collector sees the new settled page. Comparing with the
                 // current selection's anchor page keeps that late echo from selecting the week's
@@ -804,6 +811,52 @@ fun TimelineView(
                     selectedDate = latestSelectedDate,
                 )?.let(onDateSelected)
             }
+    }
+
+    LocalItemContextMenu.current?.anchors?.let { anchors ->
+        val days = dayColumnsGeometry(rawDayViewportWidthPx, targetDayCount.toFloat(), spacingPx, minDayWidthPx)
+        val morphPage = morphContext?.targetAnchorDate?.toDayPage()
+        val page = morphPage ?: pagerPage
+        KeepEditorBeside(
+            anchors = anchors,
+            draftPage = draftEvent?.date?.toDayPage(),
+            basePage = morphPage ?: selectedPage,
+            page = page,
+            days = EditorDays(
+                left = timelineRootOffset.x + with(density) { TimeSidebarWidth.toPx() },
+                dayWidth = if (days.viewportWidthPx > 0) days.dayWidthPx.toFloat() else 0f,
+                dayStep = days.dayStepPx.toFloat(),
+                count = targetDayCount,
+            ),
+            canShift = !isDayMode,
+            settled = { pagerState.settledPage == page },
+            swiped = { pagerState.isScrollInProgress && programmaticTargetPage == null },
+            morphing = morphContext != null,
+            onShift = { shift ->
+                when {
+                    fullWeekPagingEnabled -> weekShift = selectedPage to shift
+                    // Like a swipe there, so the timeline also stays there when the editor closes.
+                    shift != 0 -> onDateSelected((selectedPage + shift).toDayDate())
+                }
+            },
+        )
+    }
+
+    // The wireframe is what the open editor is about: one that isn't on the screen, because the screen
+    // was turned or folded or the hours were scrolled elsewhere, comes into sight.
+    val editorOpen = LocalItemContextMenu.current?.anchors?.editor != null
+    val latestDraft by rememberUpdatedState(draftEvent)
+    LaunchedEffect(editorOpen, gridViewportHeightPx, initialTimeScrollApplied) {
+        if (!editorOpen || gridViewportHeightPx <= 0 || !initialTimeScrollApplied) return@LaunchedEffect
+        withFrameNanos { }
+        val draft = latestDraft?.takeIf { !it.allDay } ?: return@LaunchedEffect
+        val hourPx = with(density) { hourHeightDp.dp.toPx() }
+        val top = (draft.start.minuteOfDay() / 60f - DayStartHour) * hourPx
+        val bottom = (draft.end.minuteOfDay() / 60f - DayStartHour) * hourPx
+        if (bottom > timeScroll.value && top < timeScroll.value + gridViewportHeightPx) return@LaunchedEffect
+        val target = ((top + bottom - gridViewportHeightPx) / 2f).roundToInt()
+        timeScroll.animateScrollTo(target.coerceIn(0, timeScroll.maxValue), tween(320, easing = MotionEmphasized))
+        currentOnTimeScrollChanged.value(timeScroll.value)
     }
 
     // Shows [context]'s first frame, which looks exactly like the view before it, and starts the

@@ -15,12 +15,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -36,6 +40,8 @@ import com.kgs.calendar.time.defaultAppLocale
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopYearViewTag
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.desktop.LocalPaneLayout
+import com.kgs.calendar.ui.desktop.PaneLayoutPreferences
 import com.kgs.calendar.ui.platform.DefaultDesktopShortcuts
 import com.kgs.calendar.ui.platform.DesktopShortcuts
 import com.kgs.calendar.ui.platform.LocalDesktopShortcuts
@@ -265,29 +271,44 @@ class TabletLayoutTest {
         language: AppLanguageMode = AppLanguageMode.System,
         test: Tablet.() -> Unit,
     ) {
-        Tablet(width, height, fontScale, language).use { it.test() }
+        Tablet(width, height, fontScale = fontScale, language = language).use { it.test() }
     }
 }
 
-private class Tablet(private val width: Int, private val height: Int, fontScale: Float, private val language: AppLanguageMode) : AutoCloseable {
+/** With [startChrome] Desktop it is a window on Windows instead. Without [demo] the calendar is empty. */
+internal class Tablet(
+    private var width: Int,
+    private var height: Int,
+    // Not named like the property, which the scene has to read.
+    startChrome: CalendarChrome = CalendarChrome.Mobile,
+    demo: Boolean = true,
+    fontScale: Float = 1f,
+    language: AppLanguageMode = AppLanguageMode.System,
+) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-tablet").toFile()
     private val graph = DesktopAppGraph(folder)
-    private val viewModel: CalendarViewModel
+    val viewModel: CalendarViewModel
     private lateinit var scene: ImageComposeScene
     private var time = 0L
+    // Its own, so that no test finds the columns another one pinned.
+    private val panes = PaneLayoutPreferences()
+    private val info = object : WindowInfo {
+        override val isWindowFocused = true
+        override var containerSize by mutableStateOf(IntSize(width, height))
+    }
     private val shortcuts = DesktopShortcuts(ShortcutBindings(DefaultDesktopShortcuts, label = ::desktopShortcutLabel, isModifierOnly = ::isDesktopModifierKey))
 
     val locale = language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale()
 
     /** What the platform gives: a large touch screen makes a tablet of [CalendarChrome.Mobile]. */
-    var chrome by mutableStateOf(CalendarChrome.Mobile)
+    var chrome by mutableStateOf(startChrome)
     private val owner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this)
     }
 
     init {
         runBlocking {
-            seedDemoData(graph.repository)
+            if (demo) seedDemoData(graph.repository)
             graph.settingsStore.setColorMode(AppColorMode.Light)
             graph.settingsStore.setLanguageMode(language)
             graph.settingsStore.setWelcomeCompleted(true)
@@ -298,8 +319,8 @@ private class Tablet(private val width: Int, private val height: Int, fontScale:
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
             scene = ImageComposeScene(width, height, Density(1f, fontScale)) {
                 CompositionLocalProvider(
-                    LocalLifecycleOwner provides owner,
-                    LocalCalendarChrome provides chrome,
+                    LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info,
+                    LocalPaneLayout provides panes,
                     LocalDesktopShortcuts provides shortcuts,
                 ) { KgsCalendarApp(viewModel) }
             }
@@ -308,7 +329,7 @@ private class Tablet(private val width: Int, private val height: Int, fontScale:
         repeat(2) { settle() }
     }
 
-    private fun <T> ui(block: () -> T): T {
+    fun <T> ui(block: () -> T): T {
         var result: Result<T>? = null
         SwingUtilities.invokeAndWait { result = runCatching(block) }
         return result!!.getOrThrow()
@@ -335,6 +356,20 @@ private class Tablet(private val width: Int, private val height: Int, fontScale:
 
     private fun touch(type: PointerEventType, at: Offset) =
         ui { scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000, type = PointerType.Touch) }
+
+    fun press(at: Offset) = touch(PointerEventType.Press, at)
+    fun moveTo(at: Offset) = touch(PointerEventType.Move, at)
+    fun release(at: Offset) = touch(PointerEventType.Release, at)
+
+    /** Turns or folds the screen. */
+    fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        ui {
+            info.containerSize = IntSize(width, height)
+            scene.constraints = Constraints.fixed(width, height)
+        }
+    }
 
     fun tap(x: Float, y: Float) {
         touch(PointerEventType.Press, Offset(x, y))
@@ -374,7 +409,12 @@ private class Tablet(private val width: Int, private val height: Int, fontScale:
     }.center.let { tap(it.x, it.y) }
 
     /** Where the floating window is, or null without one. */
-    fun window(): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { tag -> tag == KgsModalBottomSheetSurfaceTag } }?.boundsInRoot }
+    fun window(): Rect? = tagged(KgsModalBottomSheetSurfaceTag)
+
+    fun tagged(tag: String): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { name -> name == tag } }?.boundsInRoot }
+
+    /** How far the selected day is from the timeline's first column. */
+    fun offsetOfSelectedDay(): Int? = ui { nodes().firstNotNullOfOrNull { it.config.getOrNull(TimelineSelectedDayOffsetPxSemanticsKey) } }
 
     /** The lines on the screen that end inside a word. */
     fun brokenWords(): List<String> = ui {

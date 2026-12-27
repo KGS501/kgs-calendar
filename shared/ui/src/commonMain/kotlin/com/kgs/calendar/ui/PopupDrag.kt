@@ -6,13 +6,27 @@ import androidx.compose.ui.geometry.Size
 import kotlin.math.exp
 
 /** A side of the draft that a floating window can stand on. */
-internal enum class PopupSide { Left, Right, Above, Below }
+internal enum class PopupSide {
+    Left, Right, Above, Below;
+
+    val isBeside get() = this == Left || this == Right
+    val opposite get() = when (this) {
+        Left -> Right
+        Right -> Left
+        Above -> Below
+        Below -> Above
+    }
+}
 
 /**
  * One drag of a floating window around the draft it edits ([avoid]). Away from the draft the window
  * goes where it is put. Against the draft it gives way less and less; pushed further than [push] it
  * goes over to the other side, and only as much of a push the other way brings it back. So it never
  * comes to rest over the draft and doesn't flicker between two sides either.
+ *
+ * Beside a draft that stands in a column of the timeline ([kept] is the window's side of it), a side
+ * counts even if the window has to be a little narrower there. When the other side has no room, a push
+ * that far asks for the draft to make some ([wantsOtherSide]).
  *
  * It says where the window belongs; [crossed] tells the caller to move it there in one motion.
  */
@@ -23,6 +37,8 @@ internal class PopupDrag(
     private val gap: Float,
     private val push: Float,
     start: Rect,
+    private val kept: PopupSide? = null,
+    private val canMirror: Boolean = false,
 ) {
     private val area: Rect = minOf(gap, window.width / 4, window.height / 4).let { inset ->
         Rect(inset, inset, window.width - inset, window.height - inset)
@@ -37,7 +53,13 @@ internal class PopupDrag(
             PopupSide.Above to area.copy(bottom = avoid.top - gap),
             PopupSide.Below to area.copy(top = avoid.bottom + gap),
         ).filterValues { !it.isEmpty }
-        all.filterValues { it.fits(full) }.ifEmpty { all.filterValues { sizeIn(it).isUsableFor(full) } }
+        if (kept != null) {
+            all.filter { (side, space) ->
+                side == kept || space.fits(full) || (side.isBeside && space.width >= full.width * ComfortableShare)
+            }
+        } else {
+            all.filterValues { it.fits(full) }.ifEmpty { all.filterValues { sizeIn(it).isUsableFor(full) } }
+        }
     }
 
     private var side: PopupSide? = freeSides(start.topLeft).firstOrNull() ?: nearestSide(start.topLeft)
@@ -51,11 +73,16 @@ internal class PopupDrag(
     var crossed = false
         private set
 
+    /** Whether the last [moveTo] pushed the window past the draft where there is no room for it yet. */
+    var wantsOtherSide = false
+        private set
+
     /** Where the window belongs while its top left corner is dragged to [pointed], or as near as the edges allow. */
     fun moveTo(pointed: Offset): Rect {
         val position = popupDragPosition(window, side?.let { sizeIn(spaces.getValue(it)) } ?: full, gap, pointed)
         requested = position
         crossed = false
+        wantsOtherSide = false
         val current = side ?: return popupPlacement(window, desired, avoid, gap, preferred = position)
         val nowFree = freeSides(position)
         if (nowFree.isNotEmpty()) {
@@ -73,6 +100,10 @@ internal class PopupDrag(
         reach = minOf(reach, depth)
         val pushed = depth - reach
         if (pushed <= pushToCross(current)) return placeOn(current, position).translate(inward(current) * give(pushed))
+        if (canMirror && current.isBeside && current.opposite !in spaces) {
+            wantsOtherSide = true
+            return placeOn(current, position).translate(inward(current) * give(pushed))
+        }
         val other = nearestSide(position, except = current)
             ?: return placeOn(current, position).translate(inward(current) * give(pushed))
         side = other
@@ -129,7 +160,7 @@ internal class PopupDrag(
 
     /** In a small window the pointer can't travel far, so less of a push is enough there. */
     private fun pushToCross(side: PopupSide): Float {
-        val travel = if (side == PopupSide.Left || side == PopupSide.Right) area.width - full.width else area.height - full.height
+        val travel = if (side.isBeside) area.width - full.width else area.height - full.height
         return minOf(push, travel * 0.4f)
     }
 
@@ -145,4 +176,4 @@ internal class PopupDrag(
 }
 
 /** Large enough to edit in, when there is no room for the [full] size. */
-internal fun Size.isUsableFor(full: Size): Boolean = width >= full.width * 0.7f && height >= full.height * 0.35f
+internal fun Size.isUsableFor(full: Size): Boolean = width >= full.width * 0.7f && height >= full.height * 0.5f
