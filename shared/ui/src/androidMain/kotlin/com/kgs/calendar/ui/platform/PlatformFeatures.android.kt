@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.platform
 
+import android.animation.ValueAnimator
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.StringResource
 
@@ -11,5 +12,6 @@ actual object PlatformFeatures {
     actual val systemColors: Boolean = true
     actual val systemColorsLabel: StringResource = Res.string.android_colors
     actual val haptics: Boolean = true
+    actual val reducedMotion: Boolean get() = !ValueAnimator.areAnimatorsEnabled()
     actual val privacyDeleteBody: StringResource = Res.string.privacy_delete_body
 }

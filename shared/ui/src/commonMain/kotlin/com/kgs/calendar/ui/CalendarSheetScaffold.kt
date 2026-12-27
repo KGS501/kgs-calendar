@@ -135,7 +135,7 @@ fun KgsModalBottomSheet(
     bookPane: BookPane = BookPane.Right,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
+    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes) {
         DesktopCalendarPopup(
             modifier, containerColor, onDismissRequest, onBackRequest, dismissOnOutsideTap,
             editor = anchorMode == SheetAnchorMode.Editor,
@@ -797,7 +797,7 @@ fun KgsModalBottomSheet(
                         // switch rows take the popup's colors to stand out from it (see popupFieldColor).
                         LocalOnPopupSurface provides (
                             LocalOnPopupSurface.current ||
-                                com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
+                                com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes
                             ),
                     ) {
                     Column(

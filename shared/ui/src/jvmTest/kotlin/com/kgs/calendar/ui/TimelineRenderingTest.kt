@@ -74,7 +74,7 @@ class TimelineRenderingTest {
         val today = java.time.LocalDate.now().let { LocalDate(it.year, it.monthValue, it.dayOfMonth) }
         TimelineScene(emptyList(), today, chrome = CalendarChrome.Mobile, width = 360, landscape = false).use { scene ->
             // The weekday and the circle, both in this colour.
-            fun date(bitmap: org.jetbrains.skia.Bitmap) = assertNotNull(bitmap.boundsOf(todayColor, untilY = 80))
+            fun date(bitmap: org.jetbrains.skia.Bitmap) = assertNotNull(bitmap.boundsOf(todayColor, untilY = 80, off = 24))
             fun assertSteady(view: CalendarViewMode, inOrder: (Int, Int) -> Boolean) {
                 scene.state = scene.state.copy(selectedView = view)
                 var before = date(scene.frame())

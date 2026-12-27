@@ -1329,7 +1329,7 @@ fun SettingsPage(
                         subtitle = explanation(Res.string.focus_choose),
                         onClick = { controls?.configure(false) },
                     )
-                    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current != com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
+                    if (!com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes) {
                         SettingsSwitchRow(
                             title = stringResource(Res.string.hide_create),
                             subtitle = explanation(Res.string.hide_create_help),
