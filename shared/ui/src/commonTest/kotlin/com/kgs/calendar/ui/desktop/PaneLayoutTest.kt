@@ -1,6 +1,7 @@
 package com.kgs.calendar.ui.desktop
 
 import com.kgs.calendar.ui.layout.FoldPosture
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -121,5 +122,13 @@ class PaneLayoutTest {
         assertEquals(CalendarChrome.Mobile, tabletChromeFor(CalendarChrome.Mobile, largeScreen = false, FoldPosture.Normal))
         assertEquals(CalendarChrome.Mobile, tabletChromeFor(CalendarChrome.Mobile, largeScreen = true, FoldPosture.Tabletop(500f, 520f)))
         assertEquals(CalendarChrome.Desktop, tabletChromeFor(CalendarChrome.Desktop, largeScreen = true, FoldPosture.Normal))
+    }
+
+    @Test
+    fun theMonthScrollsInALowSidebar() {
+        assertFalse(sidebarMonthScrolls(640.dp, fontScale = 1f))
+        assertTrue(sidebarMonthScrolls(480.dp, fontScale = 1f))
+        // Larger text needs more room for the same calendars.
+        assertTrue(sidebarMonthScrolls(640.dp, fontScale = 1.5f))
     }
 }
