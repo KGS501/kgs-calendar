@@ -34,10 +34,10 @@
     <string name="desktop_year_rows_lower">Niedrigere Monatszeilen</string>
     <string name="desktop_year_rows_taller">Höhere Monatszeilen</string>
     <string name="desktop_calendars">Kalender</string>
-    <string name="tablet_pin_sidebar">Seitenleiste neben dem Kalender offen halten</string>
-    <string name="tablet_unpin_sidebar">Seitenleiste schließen</string>
-    <string name="desktop_pin_tasks">Aufgaben neben dem Kalender offen halten</string>
-    <string name="desktop_unpin_tasks">Aufgabenbereich schließen</string>
+    <string name="tablet_pin_sidebar">Seitenleiste anheften</string>
+    <string name="tablet_unpin_sidebar">Seitenleiste lösen</string>
+    <string name="desktop_pin_tasks">Aufgaben anheften</string>
+    <string name="desktop_unpin_tasks">Aufgaben lösen</string>
     <string name="settings_shortcuts">Tastenkürzel</string>
     <string name="settings_shortcuts_summary">Tasten für Erstellen, Suche und Ansichten</string>
     <string name="shortcuts_help">Klicke auf eine Aktion und drücke dann ihre Tasten. Rücktaste entfernt ein Kürzel, Esc behält das bisherige. Hat schon eine andere Aktion diese Tasten, werden beide hervorgehoben, und nichts ändert sich, bis du dich entscheidest. Mit den Pfeiltasten bewegst du dich immer durch den Kalender.</string>
@@ -133,4 +133,6 @@
     <string name="desktop_reorder">Zum Sortieren ziehen</string>
     <string name="desktop_mark_done">Als erledigt markieren</string>
     <string name="desktop_reopen_task">Aufgabe wieder öffnen</string>
+    <string name="mark_named_task_done">„%1$s“ als erledigt markieren</string>
+    <string name="mark_named_task_not_done">„%1$s“ als nicht erledigt markieren</string>
 </resources>

@@ -14,7 +14,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +64,6 @@ fun SharedCreateFabMenu(
     /** What is right of the area the button belongs to, such as a tablet's tasks column. */
     endInset: Dp = 0.dp,
 ) {
-    val quietInteraction = remember { MutableInteractionSource() }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val fabSize by animateDpAsState(
         targetValue = if (expanded) 62.dp else 56.dp,
@@ -108,11 +106,7 @@ fun SharedCreateFabMenu(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(
-                        interactionSource = quietInteraction,
-                        indication = null,
-                        onClick = { onExpandedChange(false) },
-                    ),
+                    .dismissArea(named = false) { onExpandedChange(false) },
             ) {
                 Canvas(Modifier.fillMaxSize().sideCutoutPadding()) {
                     val center = Offset(size.width - 56.dp.toPx() - endInset.toPx(), size.height - 52.dp.toPx())
@@ -196,9 +190,7 @@ private fun CreateMenuButton(icon: ImageVector, text: String, onClick: () -> Uni
         label = "createMenuButtonScale",
     )
     val container = accentContainerColor()
-    // The accent container is light in both themes, so text/icon must be a dark glyph to stay
-    // legible (WarmInk/WarmBrown turn light in dark mode and disappeared into the fill).
-    val onContainer = if (container.isDark()) Color.White else Color(0xFF1C1A18)
+    val onContainer = onAccentContainerColor()
     Surface(
         onClick = onClick,
         modifier = Modifier

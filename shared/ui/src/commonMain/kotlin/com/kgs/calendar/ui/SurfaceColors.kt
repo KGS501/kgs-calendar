@@ -46,6 +46,10 @@ fun accentContainerColor(): Color =
         WarmBrown.blendWith(Color.White, 0.78f)
     }
 
+/** Text and icons on [accentContainerColor], which is light in both themes. */
+@Composable
+fun onAccentContainerColor(): Color = if (accentContainerColor().isDark()) Color.White else Color(0xFF1C1A18)
+
 
 @Composable
 fun editorSectionColor(): Color = when {

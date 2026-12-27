@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.kgs.calendar.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,11 +75,13 @@ fun SourceIdentityHeader(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // The picture opens the picture and color choice; a small pencil says so.
+        val changePicture = stringResource(Res.string.change_picture)
         Box(
             modifier = Modifier
                 .padding(bottom = 8.dp)
                 .clip(CircleShape)
-                .clickable(onClickLabel = stringResource(Res.string.change_picture), onClick = onAvatarClick),
+                .clickable(role = Role.Button, onClick = onAvatarClick)
+                .semantics { contentDescription = changePicture },
         ) {
             SourceAvatar(avatarName, image, 80.dp, color)
             Box(

@@ -1173,6 +1173,7 @@ fun TaskRow(
                         boxSize = checkboxBoxSize,
                         iconSize = checkboxIconSize,
                         enabled = statusToggleEnabled,
+                        title = task.title,
                     )
                     Spacer(Modifier.width(checkboxTextSpacing))
                     if (subtitleText.isBlank()) PriorityLabel(task, contentColor)

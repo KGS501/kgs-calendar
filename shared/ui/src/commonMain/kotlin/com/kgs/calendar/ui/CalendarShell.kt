@@ -28,7 +28,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -829,7 +828,6 @@ private fun CalendarToolbar(
     onTimelineCompactToggle: () -> Unit,
     onMonthClick: () -> Unit,
 ) {
-    val quietInteraction = remember { MutableInteractionSource() }
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val today = LocalCalendarTimeSnapshot.current.today
     val hasOpenTasks = remember(state.scheduledOpenTasks, state.missedTaskOccurrences, state.datedTasks, today) {
@@ -865,7 +863,7 @@ private fun CalendarToolbar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(interactionSource = quietInteraction, indication = null, onClick = {})
+                .blockTaps()
                 .padding(start = 4.dp, top = statusTop, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
