@@ -507,7 +507,7 @@ private val DesktopMonthCards = MonthCardMetrics(
 
 @Composable
 internal fun monthCardMetrics(): MonthCardMetrics =
-    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) DesktopMonthCards else PhoneMonthCards
+    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes) DesktopMonthCards else PhoneMonthCards
 private const val MonthVisiblePillLanes = 4
 
 internal data class MonthRowPillCandidate(

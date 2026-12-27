@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.ui.platform.PlatformFeatures
+import com.kgs.calendar.ui.platform.appStatusBars
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
 import kotlinx.coroutines.launch
@@ -240,11 +241,17 @@ internal fun DesktopCalendarPopup(
         }
     }
     BackHandler { if (back != null) back() else close(dismiss) }
-    BoxWithConstraints(Modifier.fillMaxSize().then(modifier)) {
+    // On tablets the window stays clear of the status bar, the navigation bar and the keyboard. Positions
+    // in here start below the status bar, while cards and drafts are known by where they are in the root.
+    val topInset = with(density) { WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding().toPx() }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.appStatusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).then(modifier),
+    ) {
         if (dismissOutside) Box(Modifier.matchParentSize().clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null,
         ) { close(dismiss) })
-        val draft = if (editor) anchors?.drafts?.values?.maxByOrNull { it.width * it.height } else null
+        val draft = if (editor) anchors?.drafts?.values?.maxByOrNull { it.width * it.height }?.translate(0f, -topInset) else null
         val window = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val margin = with(density) { 14.dp.toPx() }
         var measuredHeight by remember { mutableIntStateOf(0) }
@@ -271,7 +278,7 @@ internal fun DesktopCalendarPopup(
             if (!dragging.draftChanged(draft)) {
                 val preferred = manual[0] ?: before?.topLeft?.takeIf { editor }
                 val next = popupPlacement(
-                    window, desired, draft ?: clicked.takeIf { preferred == null }, margin,
+                    window, desired, draft ?: clicked?.takeIf { preferred == null }?.translate(0f, -topInset), margin,
                     preferred = preferred, preserveSize = !editor,
                 )
                 val draftMoved = before != null && shown[0] == window && shown[1] == desired
