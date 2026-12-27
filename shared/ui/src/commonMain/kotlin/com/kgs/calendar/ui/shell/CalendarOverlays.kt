@@ -6,6 +6,7 @@ package com.kgs.calendar.ui
 
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -182,6 +184,11 @@ fun SettingsOverlay(
         // Above the calendar's layers, as the page itself is.
         modifier = Modifier.zIndex(40f),
     ) {
+        val settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+        DisposableEffect(settled) {
+            shell.settingsSettled = settled
+            onDispose { shell.settingsSettled = false }
+        }
         val trash by viewModel.trash.state.collectAsStateWithLifecycle()
         // Problems opens from the settings too. They stay composed but are not placed underneath it,
         // so closing Problems returns to the same settings page.
