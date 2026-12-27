@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -476,6 +477,12 @@ internal class Tablet(
     fun window(): Rect? = tagged(KgsModalBottomSheetSurfaceTag)
 
     fun tagged(tag: String): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { name -> name == tag } }?.boundsInRoot }
+
+    /** Everything that can be clicked in the element with this tag, by where it is. */
+    fun clickable(tag: String): List<Rect> {
+        val area = assertNotNull(tagged(tag), "no $tag")
+        return ui { nodes().filter { SemanticsActions.OnClick in it.config }.map { it.boundsInRoot }.filter { !it.isEmpty && area.contains(it.center) } }
+    }
 
     /** How far the selected day is from the timeline's first column. */
     fun offsetOfSelectedDay(): Int? = ui { nodes().firstNotNullOfOrNull { it.config.getOrNull(TimelineSelectedDayOffsetPxSemanticsKey) } }
