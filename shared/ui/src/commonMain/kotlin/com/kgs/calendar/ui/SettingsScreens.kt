@@ -7,6 +7,7 @@ import com.kgs.calendar.ui.platform.PlatformFeatures
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.kgs.calendar.data.settings.ReminderPresets
@@ -189,6 +190,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lightbulb
 import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import com.kgs.calendar.ui.desktop.PaneSeam
+import com.kgs.calendar.ui.desktop.settingsListWidth
 import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
@@ -325,7 +327,7 @@ fun SettingsPage(
     val currentDestination = remember(navigationStack) {
         runCatching { SettingsDestination.valueOf(navigationStack.last()) }.getOrDefault(SettingsDestination.Main)
     }
-    val twoPane = currentCalendarWindowLayout().usesTwoPaneSettings
+    val twoPane = currentCalendarWindowLayout().usesTwoPaneSettings(LocalDensity.current.fontScale)
     val shortcutBindings = com.kgs.calendar.ui.platform.LocalShortcutBindings.current
     val paneDestination = currentDestination.takeUnless { it == SettingsDestination.Main } ?: SettingsDestination.Accounts
     // The section shown beside the main page, highlighted there.
@@ -1614,7 +1616,7 @@ fun SettingsPage(
                 val totalWidth = maxWidth
                 Row(Modifier.fillMaxSize()) {
                     // The seam between the columns can be dragged to share the width differently.
-                    Column(Modifier.width(totalWidth * panes.settingsListFraction)) {
+                    Column(Modifier.settingsListWidth(panes, totalWidth)) {
                         SettingsTopBar(
                             title = SettingsDestination.Main.localizedTitle(),
                             onBack = onClose,

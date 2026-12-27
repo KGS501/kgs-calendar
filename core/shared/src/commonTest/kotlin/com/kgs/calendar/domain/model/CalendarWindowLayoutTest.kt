@@ -91,11 +91,15 @@ class CalendarWindowLayoutTest {
 
     @Test
     fun settingsUseTwoColumnsOnlyOnLargeScreens() {
-        assertTrue(CalendarWindowLayout(isLandscape = false, widthDp = 800, heightDp = 1280).usesTwoPaneSettings)
-        assertTrue(CalendarWindowLayout(isLandscape = true, widthDp = 1280, heightDp = 800).usesTwoPaneSettings)
+        assertTrue(CalendarWindowLayout(isLandscape = false, widthDp = 800, heightDp = 1280).usesTwoPaneSettings(fontScale = 1f))
+        assertTrue(CalendarWindowLayout(isLandscape = true, widthDp = 1280, heightDp = 800).usesTwoPaneSettings(fontScale = 1f))
         // A rotated phone is wide, but not a large screen.
-        assertFalse(CalendarWindowLayout(isLandscape = true, widthDp = 891, heightDp = 411).usesTwoPaneSettings)
-        assertFalse(CalendarWindowLayout(isLandscape = false, widthDp = 411, heightDp = 891).usesTwoPaneSettings)
+        assertFalse(CalendarWindowLayout(isLandscape = true, widthDp = 891, heightDp = 411).usesTwoPaneSettings(fontScale = 1f))
+        assertFalse(CalendarWindowLayout(isLandscape = false, widthDp = 411, heightDp = 891).usesTwoPaneSettings(fontScale = 1f))
+        // The smallest large screen has room for both at normal text only, an unfolded foldable at the largest too.
+        assertTrue(CalendarWindowLayout(isLandscape = false, widthDp = 600, heightDp = 960).usesTwoPaneSettings(fontScale = 1.15f))
+        assertFalse(CalendarWindowLayout(isLandscape = false, widthDp = 600, heightDp = 960).usesTwoPaneSettings(fontScale = 1.3f))
+        assertTrue(CalendarWindowLayout(isLandscape = false, widthDp = 730, heightDp = 757).usesTwoPaneSettings(fontScale = 1.5f))
     }
 
     @Test

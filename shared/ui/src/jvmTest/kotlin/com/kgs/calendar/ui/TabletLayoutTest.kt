@@ -14,19 +14,24 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.data.settings.AppLanguageMode
 import com.kgs.calendar.data.settings.TabletPanes
 import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
 import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.time.appLocaleOf
 import com.kgs.calendar.time.defaultAppLocale
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopYearViewTag
@@ -186,11 +191,11 @@ class TabletLayoutTest {
         settle()
         tap(Res.string.tablet_pin_sidebar)
         settle()
-        tapText(Res.string.day.text(defaultAppLocale()))
+        tapText(Res.string.day.text(locale))
         settle(); shot("landscape-switcher-menu")
         assertTrue(shows(Res.string.month), "the menu didn't open")
         assertTrue(!shows(Res.string.desktop_year))
-        tapText(Res.string.day.text(defaultAppLocale()))
+        tapText(Res.string.day.text(locale))
         settle()
         // The desktop keeps it, and it closes when the window turns into a tablet's.
         chrome = CalendarChrome.Desktop
@@ -207,18 +212,40 @@ class TabletLayoutTest {
         assertTrue(!yearViewShown(), "the year view came back")
     }
 
-    private fun tablet(width: Int, height: Int, test: Tablet.() -> Unit) {
-        Tablet(width, height).use { it.test() }
+    /** On an unfolded foldable the list's longest German words didn't fit at large text; the smallest tablet shows one page then. */
+    @Test
+    fun theSettingsListBreaksNoWords() {
+        for (width in listOf(600, 730)) for (fontScale in listOf(1f, 1.3f, 1.5f)) {
+            tablet(width, 757, fontScale, AppLanguageMode.German) {
+                tap(Res.string.menu)
+                settle()
+                where(Res.string.app_settings.text(locale)).center.let { tap(it.x, it.y) }
+                settle(); shot("settings-$width-$fontScale")
+                assertEquals(emptyList(), brokenWords(), "at $width dp and text size $fontScale")
+            }
+        }
+    }
+
+    private fun tablet(
+        width: Int,
+        height: Int,
+        fontScale: Float = 1f,
+        language: AppLanguageMode = AppLanguageMode.System,
+        test: Tablet.() -> Unit,
+    ) {
+        Tablet(width, height, fontScale, language).use { it.test() }
     }
 }
 
-private class Tablet(private val width: Int, private val height: Int) : AutoCloseable {
+private class Tablet(private val width: Int, private val height: Int, fontScale: Float, private val language: AppLanguageMode) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-tablet").toFile()
     private val graph = DesktopAppGraph(folder)
     private val viewModel: CalendarViewModel
     private lateinit var scene: ImageComposeScene
     private var time = 0L
     private val shortcuts = DesktopShortcuts(ShortcutBindings(DefaultDesktopShortcuts, label = ::desktopShortcutLabel, isModifierOnly = ::isDesktopModifierKey))
+
+    val locale = language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale()
 
     /** What the platform gives: a large touch screen makes a tablet of [CalendarChrome.Mobile]. */
     var chrome by mutableStateOf(CalendarChrome.Mobile)
@@ -230,13 +257,14 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         runBlocking {
             seedDemoData(graph.repository)
             graph.settingsStore.setColorMode(AppColorMode.Light)
+            graph.settingsStore.setLanguageMode(language)
             graph.settingsStore.setWelcomeCompleted(true)
             graph.settingsStore.dismissWhatsNew()
         }
         viewModel = graph.createViewModel()
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
-            scene = ImageComposeScene(width, height) {
+            scene = ImageComposeScene(width, height, Density(1f, fontScale)) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner,
                     LocalCalendarChrome provides chrome,
@@ -294,15 +322,19 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
 
     /** Whether this text is on the screen. */
     fun shows(text: StringResource): Boolean {
-        val label = text.text(defaultAppLocale())
+        val label = text.text(locale)
         return ui { nodes().any { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == label } } } }
     }
 
     /** The topmost control with this name. */
     fun where(label: StringResource): Rect {
-        val name = label.text(defaultAppLocale())
+        val name = label.text(locale)
         return find("the control \"$name\"") { it.has(SemanticsProperties.ContentDescription) { names -> name in names } }
     }
+
+    /** Where this text is. */
+    fun where(text: String): Rect =
+        find("\"$text\"", bottom = height.toFloat()) { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == text } } }
 
     /** Taps the first of the titles that is on the screen. */
     fun tapText(vararg titles: String) = find("one of ${titles.toList()}") {
@@ -312,6 +344,19 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
     /** Where the floating window is, or null without one. */
     fun window(): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { tag -> tag == KgsModalBottomSheetSurfaceTag } }?.boundsInRoot }
 
+    /** The lines on the screen that end inside a word. */
+    fun brokenWords(): List<String> = ui {
+        nodes().filter { !it.boundsInRoot.isEmpty }.mapNotNull { node ->
+            val results = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+            val layout = results.firstOrNull() ?: return@mapNotNull null
+            val text = layout.layoutInput.text.text
+            (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
+                .firstOrNull { end -> text[end - 1].isLetter() && text[end].isLetter() }
+                ?.let { end -> text.take(end) + "|" + text.drop(end) }
+        }
+    }
+
     /** Every text on the screen, or only those in the element with this tag. */
     fun texts(tag: String? = null): List<String> = ui {
         fun texts(node: SemanticsNode): List<String> =
@@ -320,9 +365,9 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
     }
 
-    private fun find(what: String, matches: (SemanticsNode) -> Boolean): Rect {
+    private fun find(what: String, bottom: Float = height - 60f, matches: (SemanticsNode) -> Boolean): Rect {
         // The drawers are drawn after what they cover.
-        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..height - 60f } }
+        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..bottom } }
         if (bounds == null) shot("missing")
         return assertNotNull(bounds, "$what is not on the screen")
     }

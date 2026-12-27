@@ -6,6 +6,9 @@ package com.kgs.calendar.domain.model
  */
 const val LARGE_SCREEN_MIN_SMALLEST_WIDTH_DP = 600
 
+/** The narrowest window with settings in two columns, at normal text size. */
+const val TWO_PANE_SETTINGS_MIN_WIDTH_DP = 480
+
 /** Days in Multiple days on an upright large screen (tablet or unfolded foldable) until the user changes it. */
 const val DEFAULT_LARGE_PORTRAIT_MULTI_DAY_COUNT = 4
 
@@ -53,14 +56,17 @@ data class CalendarWindowLayout(
         get() = minOf(widthDp, heightDp) >= LARGE_SCREEN_MIN_SMALLEST_WIDTH_DP
 
     /**
+     * Settings show their main page in a left column and the chosen section beside it, as the system settings do,
+     * unless text of [fontScale] is too large for both.
+     */
+    fun usesTwoPaneSettings(fontScale: Float): Boolean =
+        isLargeScreen && widthDp >= TWO_PANE_SETTINGS_MIN_WIDTH_DP * fontScale
+
+    /**
      * The month drop-down fills the whole height beside a vertical month strip only when the window is low
      * (a rotated phone). On a large screen that would hide the timeline behind a mostly empty panel, so the
      * drop-down stacks above the timeline as it does upright.
      */
-    /** Settings show their main page in a left column and the chosen section beside it, as the system settings do. */
-    val usesTwoPaneSettings: Boolean
-        get() = isLargeScreen
-
     val usesSideBySideMonthOverview: Boolean
         get() = isLandscape && !isLargeScreen
 
