@@ -269,6 +269,26 @@ class EditorBesideWireframeTest {
         assertTrue(wireframe().left > assertNotNull(window()).right, "it went back instead")
     } }
 
+    /** Of four days only the outer ones have room: a swipe by one day goes on to the other end, also back again. */
+    @Test
+    fun aSwipeByOneOfFourDaysDoesNotTurnBack() = Tablet(730, 757, demo = false).use { it.run {
+        select(CalendarViewMode.ThreeDay)
+        ui { viewModel.settings.setMultiDayCount(4) }
+        settle()
+        open(column(0, 4))
+        settle()
+        val day = draftDate(4)
+        for ((from, to) in listOf(0 to 3, 3 to 0)) {
+            val start = Offset(if (from == 0) column(0, 4).left + 10f else column(3, 4).right - 10f, wireframe().bottom + 60f)
+            swipe(start, Offset(start.x + column(0, 4).width * if (from == 0) 0.9f else -0.9f, start.y))
+            repeat(2) { settle() }
+            shot("swiped-from-$from")
+            besideEachOther("from column $from")
+            assertTrue(wireframe().center.x in column(to, 4).let { c -> c.left..c.right }, "not in column $to")
+            assertEquals(day, draftDate(4), "the event was moved")
+        }
+    } }
+
     private fun Tablet.timeline() = assertNotNull(tagged("timeline-gesture-surface"))
 
     private fun Tablet.column(slot: Int, count: Int): Rect = timeline().let { all ->

@@ -33,6 +33,7 @@ import java.nio.file.Files
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -102,7 +103,7 @@ class SidewaysPhoneTest {
     @Test
     fun everythingToTapHasAName() = SidewaysPhone(width = 411, height = 900).use { phone ->
         with(phone) {
-            for (view in listOf(CalendarViewMode.Agenda, CalendarViewMode.Month)) {
+            for (view in CalendarViewMode.entries) {
                 select(view)
                 settle()
                 checkNames("$view")
@@ -127,6 +128,13 @@ class SidewaysPhoneTest {
             checkNames("editor")
             tap(where(Res.string.close).center)
             settle()
+            assertTrue(hasTag("calendar-toolbar-month"))
+            tap(where(Res.string.menu).center)
+            settle()
+            tap(whereText(Res.string.app_settings).center)
+            settle()
+            checkNames("settings")
+            assertFalse(hasTag("calendar-toolbar-month"), "The calendar is still there under the settings")
         }
     }
 
@@ -247,6 +255,9 @@ private class SidewaysPhone(
         val node = if (textInside) all(tagged).last { SemanticsProperties.Text in it.config } else tagged
         node.boundsInRoot
     }
+
+    /** Whether a screen reader finds it. */
+    fun hasTag(tag: String): Boolean = ui { merged().any { it.config.getOrNull(SemanticsProperties.TestTag) == tag } }
 
     /** The topmost node with this name on the screen. */
     private fun find(label: StringResource, names: (SemanticsNode) -> List<String>): Rect {
