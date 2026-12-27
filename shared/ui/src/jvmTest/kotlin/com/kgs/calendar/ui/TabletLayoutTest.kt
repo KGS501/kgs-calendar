@@ -210,6 +210,13 @@ class TabletLayoutTest {
         repeat(3) { settle() }
         assertEquals(CalendarViewMode.Day, viewModel.uiState.value.selectedView)
         assertEquals(first, opened(), "not the tapped day")
+        // So does one that was chosen while the week is shown, as in the small calendar.
+        val chosen = first.plusDays(5)
+        show(CalendarViewMode.ThreeDay)
+        ui { viewModel.selectDate(chosen) }
+        settle()
+        show(CalendarViewMode.Day)
+        assertEquals(chosen, opened(), "not the chosen day")
         // Another week has neither that day nor today.
         show(CalendarViewMode.ThreeDay, first.plusDays(7))
         show(CalendarViewMode.Day)

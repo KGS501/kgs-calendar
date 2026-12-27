@@ -977,8 +977,10 @@ fun TimelineView(
         val context = when {
             !betweenTimelines || rawDayViewportWidthPx <= 0 -> null
             playing != null -> reversedMorph(playing)
+            // A week has its first day selected, unless the user chose another one, say in the small calendar.
             selectedView == CalendarViewMode.Day -> expandDraftMorph() ?: expandMorph(
-                if (state.weekViewEnabled) dayAfterWeek(visibleStartDate, dayBeforeWeek, calendarTime.today) else state.selectedDate,
+                state.selectedDate.takeUnless { state.weekViewEnabled && it == visibleStartDate }
+                    ?: dayAfterWeek(visibleStartDate, dayBeforeWeek, calendarTime.today),
             )
             // The day is only selected once its column is where it belongs.
             visibleStartDate != state.selectedDate -> null
