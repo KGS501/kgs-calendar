@@ -14,12 +14,15 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
@@ -27,10 +30,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.data.settings.AppLanguageMode
 import com.kgs.calendar.data.settings.TabletPanes
 import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
 import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.time.appLocaleOf
 import com.kgs.calendar.time.defaultAppLocale
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopYearViewTag
@@ -319,8 +324,28 @@ class TabletLayoutTest {
         }
     }
 
-    private fun tablet(width: Int, height: Int, test: Tablet.() -> Unit) {
-        Tablet(width, height).use { it.test() }
+    /** On an unfolded foldable the list's longest German words didn't fit at large text; the smallest tablet shows one page then. */
+    @Test
+    fun theSettingsListBreaksNoWords() {
+        for (width in listOf(600, 730)) for (fontScale in listOf(1f, 1.3f, 1.5f)) {
+            tablet(width, 757, fontScale, AppLanguageMode.German) {
+                tap(Res.string.menu)
+                settle()
+                where(Res.string.app_settings.text(locale)).center.let { tap(it.x, it.y) }
+                settle(); shot("settings-$width-$fontScale")
+                assertEquals(emptyList(), brokenWords(), "at $width dp and text size $fontScale")
+            }
+        }
+    }
+
+    private fun tablet(
+        width: Int,
+        height: Int,
+        fontScale: Float = 1f,
+        language: AppLanguageMode = AppLanguageMode.System,
+        test: Tablet.() -> Unit,
+    ) {
+        Tablet(width, height, fontScale = fontScale, language = language).use { it.test() }
     }
 }
 
@@ -331,6 +356,8 @@ internal class Tablet(
     // Not named like the property, which the scene has to read.
     startChrome: CalendarChrome = CalendarChrome.Mobile,
     demo: Boolean = true,
+    fontScale: Float = 1f,
+    language: AppLanguageMode = AppLanguageMode.System,
 ) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-tablet").toFile()
     private val graph = DesktopAppGraph(folder)
@@ -345,6 +372,8 @@ internal class Tablet(
     }
     private val shortcuts = DesktopShortcuts(ShortcutBindings(DefaultDesktopShortcuts, label = ::desktopShortcutLabel, isModifierOnly = ::isDesktopModifierKey))
 
+    val locale = language.localeTag?.let(::appLocaleOf) ?: defaultAppLocale()
+
     /** What the platform gives: a large touch screen makes a tablet of [CalendarChrome.Mobile]. */
     var chrome by mutableStateOf(startChrome)
     private val owner = object : LifecycleOwner {
@@ -355,13 +384,14 @@ internal class Tablet(
         runBlocking {
             if (demo) seedDemoData(graph.repository)
             graph.settingsStore.setColorMode(AppColorMode.Light)
+            graph.settingsStore.setLanguageMode(language)
             graph.settingsStore.setWelcomeCompleted(true)
             graph.settingsStore.dismissWhatsNew()
         }
         viewModel = graph.createViewModel()
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
-            scene = ImageComposeScene(width, height) {
+            scene = ImageComposeScene(width, height, Density(1f, fontScale)) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info,
                     LocalPaneLayout provides panes,
@@ -435,13 +465,13 @@ internal class Tablet(
     fun shows(text: StringResource): Boolean = count(text) > 0
 
     fun count(text: StringResource): Int {
-        val label = text.text(defaultAppLocale())
+        val label = text.text(locale)
         return ui { nodes().count { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == label } } } }
     }
 
     /** The topmost control with this name. */
     fun where(label: StringResource): Rect {
-        val name = label.text(defaultAppLocale())
+        val name = label.text(locale)
         return find("the control \"$name\"", bottom = height.toFloat()) { it.has(SemanticsProperties.ContentDescription) { names -> name in names } }
     }
 
@@ -461,6 +491,19 @@ internal class Tablet(
 
     /** How far the selected day is from the timeline's first column. */
     fun offsetOfSelectedDay(): Int? = ui { nodes().firstNotNullOfOrNull { it.config.getOrNull(TimelineSelectedDayOffsetPxSemanticsKey) } }
+
+    /** The lines on the screen that end inside a word. */
+    fun brokenWords(): List<String> = ui {
+        nodes().filter { !it.boundsInRoot.isEmpty }.mapNotNull { node ->
+            val results = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+            val layout = results.firstOrNull() ?: return@mapNotNull null
+            val text = layout.layoutInput.text.text
+            (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
+                .firstOrNull { end -> text[end - 1].isLetter() && text[end].isLetter() }
+                ?.let { end -> text.take(end) + "|" + text.drop(end) }
+        }
+    }
 
     /** Every text on the screen, or only those in the element with this tag. */
     fun texts(tag: String? = null): List<String> = ui {

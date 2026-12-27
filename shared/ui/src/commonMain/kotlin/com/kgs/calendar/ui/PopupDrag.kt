@@ -62,7 +62,8 @@ internal class PopupDrag(
         }
     }
 
-    private var side: PopupSide? = freeSides(start.topLeft).firstOrNull() ?: nearestSide(start.topLeft)
+    var side: PopupSide? = freeSides(start.topLeft).firstOrNull() ?: nearestSide(start.topLeft)
+        private set
     private var free: Set<PopupSide> = freeSides(start.topLeft)
     private var requested = start.topLeft
 

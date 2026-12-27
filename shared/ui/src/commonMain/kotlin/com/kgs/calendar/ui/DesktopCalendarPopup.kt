@@ -229,7 +229,9 @@ private class PopupDragSession(private val motion: PopupMotion, private val onWa
         pointed = position
         val drag = drag
         val next = drag?.moveTo(position) ?: free(position)
-        if (drag?.wantsOtherSide == true) return otherSide(position)
+        // The timeline has to know of it even where there is room: it may have moved for the side the window leaves.
+        val mirrors = drag?.crossed == true && mirrored != null && drag.side == kept?.opposite
+        if (drag?.wantsOtherSide == true || mirrors) return otherSide(position)
         if (drag?.crossed == true) motion.glideTo(next) else motion.follow(next)
     }
 
@@ -267,6 +269,9 @@ private class PopupDragSession(private val motion: PopupMotion, private val onWa
         motion.release()
         val here = motion.resting ?: Rect.Zero
         val rest = if (pointed == null) here else drag?.rest() ?: here
+        // Around a corner of the draft it got to the other side without having crossed it.
+        val side = drag?.side
+        if (pointed != null && side != null && side == kept?.opposite) onWantsSide(side)
         if (rest != here) motion.glideTo(rest)
         return rest
     }
