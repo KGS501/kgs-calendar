@@ -1,10 +1,17 @@
+@file:OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.kgs.calendar.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsNode
@@ -21,6 +28,15 @@ import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.defaultAppLocale
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.DesktopYearViewTag
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.platform.DefaultDesktopShortcuts
+import com.kgs.calendar.ui.platform.DesktopShortcuts
+import com.kgs.calendar.ui.platform.LocalDesktopShortcuts
+import com.kgs.calendar.ui.platform.ShortcutBindings
+import com.kgs.calendar.ui.platform.desktopShortcutLabel
+import com.kgs.calendar.ui.platform.isDesktopModifierKey
 import com.kgs.calendar.ui.res.*
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -151,6 +167,46 @@ class TabletLayoutTest {
         assertEquals(null, window())
     }
 
+    @Test
+    fun theYearViewIsForTheDesktopOnly() = tablet(1280, 800) {
+        select(CalendarViewMode.Day)
+        settle()
+        // Unpinned columns leave room for the full switcher.
+        tap(Res.string.tablet_unpin_sidebar)
+        settle(); shot("landscape-switcher")
+        assertTrue(!shows(Res.string.desktop_year))
+        press(Key.Y)
+        assertTrue(!yearViewShown(), "the key opened the year view")
+        // A narrower calendar has the drop-down instead.
+        tap(Res.string.tasks)
+        settle()
+        tap(Res.string.desktop_pin_tasks)
+        settle()
+        tap(Res.string.menu)
+        settle()
+        tap(Res.string.tablet_pin_sidebar)
+        settle()
+        tapText(Res.string.day.text(defaultAppLocale()))
+        settle(); shot("landscape-switcher-menu")
+        assertTrue(shows(Res.string.month), "the menu didn't open")
+        assertTrue(!shows(Res.string.desktop_year))
+        tapText(Res.string.day.text(defaultAppLocale()))
+        settle()
+        // The desktop keeps it, and it closes when the window turns into a tablet's.
+        chrome = CalendarChrome.Desktop
+        settle()
+        assertTrue(shows(Res.string.desktop_year))
+        press(Key.Y)
+        shot("desktop-year")
+        assertTrue(yearViewShown(), "the key didn't open the year view")
+        chrome = CalendarChrome.Mobile
+        settle(); shot("landscape-year-closed")
+        assertTrue(!yearViewShown() && !shows(Res.string.desktop_year))
+        chrome = CalendarChrome.Desktop
+        settle()
+        assertTrue(!yearViewShown(), "the year view came back")
+    }
+
     private fun tablet(width: Int, height: Int, test: Tablet.() -> Unit) {
         Tablet(width, height).use { it.test() }
     }
@@ -162,6 +218,10 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
     private val viewModel: CalendarViewModel
     private lateinit var scene: ImageComposeScene
     private var time = 0L
+    private val shortcuts = DesktopShortcuts(ShortcutBindings(DefaultDesktopShortcuts, label = ::desktopShortcutLabel, isModifierOnly = ::isDesktopModifierKey))
+
+    /** What the platform gives: a large touch screen makes a tablet of [CalendarChrome.Mobile]. */
+    var chrome by mutableStateOf(CalendarChrome.Mobile)
     private val owner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this)
     }
@@ -177,7 +237,11 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
             scene = ImageComposeScene(width, height) {
-                CompositionLocalProvider(LocalLifecycleOwner provides owner) { KgsCalendarApp(viewModel) }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner,
+                    LocalCalendarChrome provides chrome,
+                    LocalDesktopShortcuts provides shortcuts,
+                ) { KgsCalendarApp(viewModel) }
             }
         }
         until("the calendar is loaded") { viewModel.uiState.value.initialDataLoaded && viewModel.tabletPanes.value != null }
@@ -220,6 +284,20 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
 
     fun tap(label: StringResource) = where(label).center.let { tap(it.x, it.y) }
 
+    /** Presses a key that nothing in the calendar has the focus for. */
+    fun press(key: Key) {
+        ui { shortcuts.handleOutsideCalendar(KeyEvent(key, KeyEventType.KeyDown), scene.semanticsOwners) }
+        settle()
+    }
+
+    fun yearViewShown() = ui { nodes().any { it.has(SemanticsProperties.TestTag) { tag -> tag == DesktopYearViewTag } } }
+
+    /** Whether this text is on the screen. */
+    fun shows(text: StringResource): Boolean {
+        val label = text.text(defaultAppLocale())
+        return ui { nodes().any { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == label } } } }
+    }
+
     /** The topmost control with this name. */
     fun where(label: StringResource): Rect {
         val name = label.text(defaultAppLocale())
@@ -251,7 +329,6 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
 
     private fun <T> SemanticsNode.has(key: SemanticsPropertyKey<T>, matches: (T) -> Boolean) = config.getOrNull(key)?.let(matches) == true
 
-    @OptIn(ExperimentalComposeUiApi::class)
     private fun nodes(): List<SemanticsNode> = scene.semanticsOwners.flatMap { owner ->
         fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
         all(owner.unmergedRootSemanticsNode)
