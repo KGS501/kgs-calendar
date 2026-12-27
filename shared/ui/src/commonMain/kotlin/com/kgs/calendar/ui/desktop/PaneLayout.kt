@@ -33,13 +33,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionMedium
 import com.kgs.calendar.ui.WarmInk
 import com.kgs.calendar.ui.WarmBrown
 import com.kgs.calendar.ui.platform.ResizeHorizontalPointerIcon
+import kotlin.math.ceil
 
 /**
  * The sizes of the side-by-side panes the user can drag: the desktop's sidebar and pinned task
@@ -70,6 +73,9 @@ class PaneLayoutPreferences(
     var sidebarPinned by mutableStateOf(sidebarPinned)
         private set
     var settingsListFraction by mutableFloatStateOf(settingsListFraction.coerceIn(SettingsListFractionRange))
+
+    /** The least the settings' list gets, for the longest word in it (see [settingsListWidth]). */
+    internal var minSettingsListFraction by mutableFloatStateOf(0f)
 
     /**
      * Where bottom sheets sit on screens wider than a sheet: 0 at the left edge, 1 at the right,
@@ -167,7 +173,9 @@ class PaneLayoutPreferences(
 
     fun dragSettingsList(deltaDp: Float, totalWidthDp: Float) {
         if (totalWidthDp <= 0f) return
-        settingsListFraction = (settingsListFraction + deltaDp / totalWidthDp).coerceIn(SettingsListFractionRange)
+        val least = minSettingsListFraction.coerceIn(SettingsListFractionRange)
+        settingsListFraction = (settingsListFraction.coerceAtLeast(least) + deltaDp / totalWidthDp)
+            .coerceIn(least, SettingsListFractionRange.endInclusive)
     }
 
     fun pinTasksPane(pinned: Boolean) {
@@ -190,6 +198,19 @@ class PaneLayoutPreferences(
         val TasksPaneWidthRangeDp = 280f..520f
         val SettingsListFractionRange = 0.28f..0.6f
     }
+}
+
+/**
+ * The width of the settings' list beside its page: as the user shared it, but no less than its longest word takes,
+ * so that large text doesn't break inside words. The page keeps its share of at least two fifths.
+ */
+internal fun Modifier.settingsListWidth(panes: PaneLayoutPreferences, totalWidth: Dp): Modifier = layout { measurable, constraints ->
+    val total = totalWidth.toPx()
+    val least = (measurable.minIntrinsicWidth(constraints.maxHeight) / total).coerceAtMost(PaneLayoutPreferences.SettingsListFractionRange.endInclusive)
+    panes.minSettingsListFraction = least
+    val width = ceil(total * maxOf(panes.settingsListFraction, least)).toInt()
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** The widths of the side columns that are open beside the calendar; null for one that isn't. */

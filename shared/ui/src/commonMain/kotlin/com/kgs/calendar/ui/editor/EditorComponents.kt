@@ -5,6 +5,7 @@ package com.kgs.calendar.ui
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.StringResource
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateContentSize
@@ -36,7 +37,14 @@ import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.runtime.CompositionLocalProvider
 import com.kgs.calendar.ui.components.ClearableOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
@@ -352,8 +360,8 @@ fun DatePickerField(
 }
 
 /**
- * Material's date picker in the app's language, which leaves out its header where the window is too low for it:
- * the month needs its whole height, and otherwise pushes its first week onto the weekdays.
+ * The date picker in the app's language and with its first day of the week. It leaves out its header where the
+ * window is too low for it. Typing a date is Material's.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -381,16 +389,54 @@ private fun DatePickerContent(state: DatePickerState) {
                     )
                 }
             }
-            DatePicker(
-                state = state,
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                dateFormatter = formatter,
-                title = title.takeIf { header == DatePickerHeader.Full },
-                headline = date.takeIf { header != DatePickerHeader.None },
-                showModeToggle = header != DatePickerHeader.None,
-            )
+            AnimatedContent(state.displayMode, label = "datePickerMode") { mode ->
+                if (mode == DisplayMode.Input) {
+                    DatePicker(
+                        state = state,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        dateFormatter = formatter,
+                        title = title,
+                        headline = date,
+                    )
+                } else {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (header != DatePickerHeader.None) {
+                            DatePickerTop(title.takeIf { header == DatePickerHeader.Full }, date, onType = { state.displayMode = DisplayMode.Input })
+                        }
+                        DatePickerMonths(state, formatter, LocalFirstDayOfWeek.current)
+                    }
+                }
+            }
         }
     }
+}
+
+/** The title, the chosen date and the button to type it instead, like the top of Material's date picker. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DatePickerTop(title: (@Composable () -> Unit)?, date: @Composable () -> Unit, onType: () -> Unit) {
+    val colors = DatePickerDefaults.colors()
+    Column(
+        modifier = Modifier.fillMaxWidth().then(if (title != null) Modifier.heightIn(min = 119.dp) else Modifier),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (title != null) {
+            CompositionLocalProvider(LocalContentColor provides colors.titleContentColor) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge, title)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                CompositionLocalProvider(LocalContentColor provides colors.headlineContentColor) {
+                    ProvideTextStyle(MaterialTheme.typography.headlineLarge, date)
+                }
+            }
+            IconButton(onClick = onType, modifier = Modifier.padding(end = 12.dp, bottom = 12.dp)) {
+                Icon(Icons.Default.Edit, stringResource(Res.string.date_picker_type_date), tint = colors.navigationContentColor)
+            }
+        }
+    }
+    HorizontalDivider(color = colors.dividerColor)
 }
 
 /** What the date picker shows above its month. */

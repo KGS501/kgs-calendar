@@ -78,6 +78,7 @@ fun CalendarAppContent(
         LocalDesktopTooltips provides tooltips,
         LocalPriorityClock provides priorityClock,
         LocalViewOptions provides options,
+        LocalFirstDayOfWeek provides state.firstDayOfWeek,
         LocalViewControls provides controls,
         LocalItemContextMenu provides itemMenu.takeIf { panes },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
