@@ -184,32 +184,44 @@ class TabletLayoutTest {
         val task = "Prepare slides"
         select(CalendarViewMode.ThreeDay)
         settle()
-        for ((width, height) in listOf(800 to 1280, 1280 to 800)) {
+        for ((width, height, edited) in listOf(
+            Triple(800, 1280, false), Triple(1280, 800, false), Triple(800, 1280, true), Triple(1280, 800, true),
+        )) {
             tapText(task)
-            settle(); shot("before-turning-to-$width")
+            settle()
+            if (edited) { tap(Res.string.edit); repeat(2) { settle() } }
+            shot("before-turning-to-$width-$edited")
             resize(width, height)
             repeat(3) { settle() }
-            shot("turned-to-$width")
+            shot("turned-to-$width-$edited")
             val window = assertNotNull(window(), "the window closed")
-            // A tap beside it closes it, and the card can be found.
-            tap(18f, height - 20f)
+            // Closed, so that the card can be found. A tap beside it doesn't close an editor.
+            if (edited) tap(Res.string.close) else tap(18f, height - 20f)
             repeat(2) { settle() }
             assertEquals(null, window(), "still open")
             val card = where(task)
-            assertTrue(!window.overlaps(card), "turned to $width: $window covers $card")
+            assertTrue(!window.overlaps(card), "turned to $width, edited $edited: $window covers $card")
         }
         // Where the user puts it, it stays.
-        tapText(task)
-        settle()
-        val opened = assertNotNull(window())
-        val handle = Offset(opened.center.x, opened.top + 10f)
-        swipe(from = handle, to = Offset(260f, handle.y))
-        settle()
-        val put = assertNotNull(window())
-        resize(800, 1280)
-        repeat(3) { settle() }
-        shot("turned-after-moving")
-        assertEquals(put.topLeft, assertNotNull(window()).topLeft)
+        for (edited in listOf(false, true)) {
+            resize(1280, 800)
+            repeat(3) { settle() }
+            tapText(task)
+            settle()
+            if (edited) { tap(Res.string.edit); repeat(2) { settle() } }
+            val opened = assertNotNull(window())
+            val handle = Offset(opened.center.x, opened.top + 10f)
+            swipe(from = handle, to = Offset(260f, handle.y))
+            settle()
+            val put = assertNotNull(window())
+            assertTrue(put.left < opened.left, "not moved")
+            resize(800, 1280)
+            repeat(3) { settle() }
+            shot("turned-after-moving-$edited")
+            assertEquals(put.topLeft, assertNotNull(window()).topLeft, "edited $edited")
+            if (!edited) tap(780f, 1260f)
+            repeat(2) { settle() }
+        }
     }
 
     /** An unfolded foldable: the phone's toolbar, with the views in it while no column is pinned. */

@@ -430,12 +430,15 @@ internal fun DesktopCalendarPopup(
         // On a turned screen the card is somewhere else, once the calendar has settled there.
         val widthBefore = remember { floatArrayOf(window.width) }
         val wobble = with(density) { CardWobble.toPx() }
-        if (!editor && anchors != null && clickedKey != null) LaunchedEffect(window.width) {
+        // An editor with a draft on the timeline keeps to that instead.
+        val drafted = remember { booleanArrayOf(false) }
+        if (anchors != null && clickedKey != null) LaunchedEffect(window.width) {
             if (widthBefore[0] == window.width) return@LaunchedEffect
             widthBefore[0] = window.width
             val turned = withFrameNanos { it }
             // A card that is gone, or is just being laid out again, leaves the window where it is.
             while (withFrameNanos { it } - turned < TurnNanos) {
+                if (drafted[0]) break
                 val here = anchors.whereIs(clickedKey) ?: continue
                 // A card that only wobbles doesn't take the window along.
                 if (clicked?.isAbout(here, wobble) != true) clicked = here
@@ -481,7 +484,7 @@ internal fun DesktopCalendarPopup(
                 anchors?.flip = side
             }
         }
-        val shown = remember { arrayOfNulls<Any>(2) }
+        val shown = remember { arrayOfNulls<Any>(3) }
         val passed = remember(window, desired, draft, margin, moving, spot, clicked) {
             val draft = draft
             // Keep a stable text width while measuring notes. A detail window may cover
@@ -490,25 +493,28 @@ internal fun DesktopCalendarPopup(
             // is scrolled out of sight.
             val before = motion.resting.takeIf { !opening || !editor }
             val side = spot?.stand?.side
+            if (spot != null || draft != null) drafted[0] = true
             dragging.surroundings(window, desired, margin, push, glideFrom, side.takeIf { !moving }, mirrored)
             if (!dragging.draftChanged(draft)) {
                 val resized = before == null || shown[0] != window || shown[1] != desired
                 if (before != null && !resized) home.note(before.topLeft, window)
-                val preferred = manual[0] ?: home.place?.takeIf { editor && before != null }
+                val cardMoved = before != null && shown[2] != clicked
+                val preferred = manual[0] ?: home.place?.takeIf { editor && before != null && !cardMoved }
                 val next = when {
                     before != null && moving && draft != null -> popupBesideMoving(window, desired, draft, margin, before)
-                    before != null && editor && draft == null && !resized -> before
+                    before != null && editor && draft == null && !resized && !cardMoved -> before
                     else -> popupPlacement(
                         window, desired, draft ?: clicked?.takeIf { preferred == null }?.translate(-leftInset, -topInset), margin,
                         preferred = preferred, preserveSize = !editor || draft == null, side = side.takeIf { draft != null },
                     )
                 }
-                if (before == null) home.note(next.topLeft, window)
+                if (before == null || cardMoved) home.note(next.topLeft, window)
                 val draftMoved = before != null && !resized
                 if (draftMoved && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.place(next)
             }
             shown[0] = window
             shown[1] = desired
+            shown[2] = clicked
             moving && draft != null && motion.resting?.overlaps(draft) == true
         }
         // A draft that passes under the window stays in sight.
