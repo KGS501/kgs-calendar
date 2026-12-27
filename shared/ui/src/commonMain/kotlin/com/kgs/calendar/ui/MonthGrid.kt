@@ -505,9 +505,20 @@ private val DesktopMonthCards = MonthCardMetrics(
     fontSize = 12.sp, lineHeight = 15.sp, corner = 8.dp, textPadding = 7.dp, moreSize = 11.sp,
 )
 
+/** Between the two: a whole month fits on a tablet and on an unfolded phone. */
+private val TabletMonthCards = MonthCardMetrics(
+    rowHeight = 132.dp, dayNumberBox = 24.dp, dayNumberSize = 13.5.sp,
+    cardTop = 30.dp, cardHeight = 17.dp, cardStep = 19.5.dp,
+    fontSize = 10.5.sp, lineHeight = 13.sp, corner = 7.dp, textPadding = 5.dp, moreSize = 10.sp,
+)
+
 @Composable
 internal fun monthCardMetrics(): MonthCardMetrics =
-    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes) DesktopMonthCards else PhoneMonthCards
+    when (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current) {
+        com.kgs.calendar.ui.desktop.CalendarChrome.Mobile -> PhoneMonthCards
+        com.kgs.calendar.ui.desktop.CalendarChrome.Tablet -> TabletMonthCards
+        com.kgs.calendar.ui.desktop.CalendarChrome.Desktop -> DesktopMonthCards
+    }
 private const val MonthVisiblePillLanes = 4
 
 internal data class MonthRowPillCandidate(
