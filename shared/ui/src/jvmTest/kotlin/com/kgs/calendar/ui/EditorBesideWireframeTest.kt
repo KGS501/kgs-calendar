@@ -174,6 +174,33 @@ class EditorBesideWireframeTest {
         }
     } }
 
+    /** Upright the day view, sideways several days: both show the wireframe's day, wherever it is taken. */
+    @Test
+    fun turningBetweenTheDayViewAndSeveralDays() = Tablet(740, 840, demo = false).use { it.run {
+        select(CalendarViewMode.Day)
+        settle()
+        resize(840, 740)
+        repeat(2) { settle() }
+        val count = viewModel.uiState.value.multiDayCount
+        assertEquals(CalendarViewMode.ThreeDay, viewModel.uiState.value.selectedView)
+        val first = viewModel.uiState.value.selectedDate
+        open(column(count - 1, count))
+        repeat(2) { settle() }
+        shot("turning-sideways")
+        besideEachOther("sideways")
+        for (turn in 1..2) {
+            resize(740, 840)
+            repeat(2) { settle() }
+            shot("turning-upright-$turn")
+            assertEquals(CalendarViewMode.Day, viewModel.uiState.value.selectedView)
+            assertEquals(count - 1, (viewModel.uiState.value.selectedDate.toEpochDays() - first.toEpochDays()).toInt(), "another day than the wireframe's")
+            besideEachOther("upright")
+            resize(840, 740)
+            repeat(2) { settle() }
+            besideEachOther("sideways again")
+        }
+    } }
+
     /** Pinned columns leave the calendar less than 400 dp. */
     @Test
     fun besideANarrowCalendar() {
