@@ -208,6 +208,19 @@ class TabletLayoutTest {
         assertTrue(!yearViewShown(), "the year view came back")
     }
 
+    /** The lowest that a desktop window gets, less its title bar. */
+    @Test
+    fun theCalendarsStayReachableInALowWindow() = tablet(1000, 520) {
+        chrome = CalendarChrome.Desktop
+        settle(); shot("low-window")
+        val settings = where(Res.string.app_settings.text(defaultAppLocale()))
+        swipe(from = Offset(150f, 400f), to = Offset(150f, 100f))
+        settle(); shot("low-window-scrolled")
+        val calendar = where("Lokal")
+        assertTrue(calendar.bottom < settings.top, "$calendar is below the button at $settings")
+        assertEquals(settings, where(Res.string.app_settings.text(defaultAppLocale())), "the button scrolled along")
+    }
+
     @Test
     fun theSearchOpensAtTheFirstResultFromToday() {
         // An unfolded foldable, a phone and a desktop window.
@@ -323,6 +336,10 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         return find("the control \"$name\"") { it.has(SemanticsProperties.ContentDescription) { names -> name in names } }
     }
 
+    /** Where this text is. */
+    fun where(text: String): Rect =
+        find("\"$text\"", bottom = height.toFloat()) { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == text } } }
+
     /** Taps the first of the titles that is on the screen. */
     fun tapText(vararg titles: String) = find("one of ${titles.toList()}") {
         it.has(SemanticsProperties.Text) { texts -> texts.any { text -> text.text in titles } }
@@ -339,9 +356,9 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
     }
 
-    private fun find(what: String, matches: (SemanticsNode) -> Boolean): Rect {
+    private fun find(what: String, bottom: Float = height - 60f, matches: (SemanticsNode) -> Boolean): Rect {
         // The drawers are drawn after what they cover.
-        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..height - 60f } }
+        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..bottom } }
         if (bounds == null) shot("missing")
         return assertNotNull(bounds, "$what is not on the screen")
     }
