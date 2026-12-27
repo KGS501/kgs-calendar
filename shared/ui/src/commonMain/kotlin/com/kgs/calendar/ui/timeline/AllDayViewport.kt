@@ -542,9 +542,10 @@ fun AllDayViewportOverlay(
         draftEvent?.takeIf { it.allDay }?.let { draft ->
             val draftPage = draft.date.toDayPage()
             val left = allDayPageLeftX(draftPage, anchorPage, anchorOffsetPx, dayStepPx)
-            val visibleLeft = left.coerceAtLeast(0f)
-            val visibleRight = (left + dayWidthPx).coerceAtMost(viewportWidthPx)
-            val draftLane = if (renderExpandedItems) {
+            val (laneStart, laneEnd) = draftLane()
+            val visibleLeft = (left + laneStart.value * dayWidthPx).coerceAtLeast(0f)
+            val visibleRight = (left + laneEnd.value * dayWidthPx).coerceAtMost(viewportWidthPx)
+            val draftRow = if (renderExpandedItems) {
                 firstFreeLaneIndex(
                     overlayItems
                         .filter { draftPage in it.startPage..it.endPage }
@@ -560,9 +561,9 @@ fun AllDayViewportOverlay(
                 }
                 if (pageItems.size < visibleDraftSlots) pageItems.size else null
             }
-            if (visibleRight - visibleLeft > 1f && draftLane != null) {
+            if (visibleRight - visibleLeft > 1f && draftRow != null) {
                 val animatedDraftLane by steadyFloatAsState(
-                    targetValue = draftLane.toFloat(),
+                    targetValue = draftRow.toFloat(),
                     animationSpec = tween(MotionMedium, easing = MotionEmphasized),
                     label = "allDayDraftLane",
                 )
@@ -577,6 +578,7 @@ fun AllDayViewportOverlay(
                         .width(with(density) { (visibleRight - visibleLeft).toDp() })
                         .height(24.dp)
                         .reportDraftBounds()
+                        .testTag("editor-wireframe-all-day")
                         .zIndex(20f)
                         .padding(horizontal = 2.dp)
                         .clip(RoundedCornerShape(8.dp))
