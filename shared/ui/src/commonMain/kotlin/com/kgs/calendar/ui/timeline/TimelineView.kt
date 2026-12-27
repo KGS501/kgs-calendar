@@ -286,6 +286,7 @@ fun TimelineView(
         showCalendarWeeks = state.showCalendarWeeks,
         weekdayLineHeight = with(density) { RegularDayHeaderSizes.weekdayLine.toDp() },
     )
+    val headerRowWidths = if (headerPresentation.mode == TimelineDayHeaderMode.Portrait) null else dayHeaderRowWidths(LocalAppLocale.current)
     val animatedDayHeaderHeight by steadyDpAsState(
         targetValue = headerPresentation.height,
         animationSpec = tween(340, easing = MotionEmphasized),
@@ -1335,6 +1336,7 @@ fun TimelineView(
                     dayHeaderHeight = animatedDayHeaderHeight,
                     weekLabelHeight = animatedWeekLabelHeight,
                     dayHeaderMode = headerPresentation.mode,
+                    dayHeaderRowWidths = headerRowWidths,
                     dayHeaderCompactness = headerCompactness,
                 )
                 }
@@ -1784,7 +1786,7 @@ private fun LocalDate.headerWeekday(locale: com.kgs.calendar.time.AppLocale): St
 /** How a sideways day header writes the weekday and the date: beside each other, the same smaller, or stacked. */
 private enum class DayHeaderFit { Regular, Small, Stacked }
 
-/** The widths a sideways day header needs for the widest weekday, so that all columns look the same. */
+/** The widths a sideways day header needs for the widest weekday, so that all columns look the same. Measured once for all. */
 private data class DayHeaderRowWidths(val regular: Float, val small: Float) {
     fun fit(width: Float) = when {
         width >= regular -> DayHeaderFit.Regular
@@ -1818,6 +1820,7 @@ private fun DayHeader(
     day: LocalDate,
     selected: Boolean,
     mode: TimelineDayHeaderMode,
+    rowWidths: DayHeaderRowWidths?,
     initialWidthPx: Float,
     morphCompactness: (() -> Float)? = null,
     modifier: Modifier = Modifier,
@@ -1828,7 +1831,6 @@ private fun DayHeader(
     val compact = morphCompactness == null && compactWidth
     val locale = LocalAppLocale.current
     val weekday = remember(day, locale) { day.headerWeekday(locale) }
-    val rowWidths = if (mode == TimelineDayHeaderMode.Portrait) null else dayHeaderRowWidths(locale)
     var rowFit by remember(rowWidths) { mutableStateOf(rowWidths?.fit(initialWidthPx)) }
     Box(
         modifier = modifier.onSizeChanged {
@@ -2016,6 +2018,7 @@ private fun DayPagerColumn(
     dayHeaderHeight: Dp = DayHeaderHeight,
     weekLabelHeight: Dp = 0.dp,
     dayHeaderMode: TimelineDayHeaderMode = TimelineDayHeaderMode.Portrait,
+    dayHeaderRowWidths: DayHeaderRowWidths? = null,
     dayHeaderCompactness: (() -> Float)? = null,
 ) {
     // Just the day's own content (header + timed grid + cards). The month-cell <-> day morph is
@@ -2035,6 +2038,7 @@ private fun DayPagerColumn(
             day = day,
             selected = day == LocalCalendarTimeSnapshot.current.today,
             mode = dayHeaderMode,
+            rowWidths = dayHeaderRowWidths,
             initialWidthPx = dayWidthPx,
             morphCompactness = dayHeaderCompactness,
             modifier = Modifier
