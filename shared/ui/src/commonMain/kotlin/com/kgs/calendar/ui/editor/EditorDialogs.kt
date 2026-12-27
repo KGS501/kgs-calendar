@@ -101,6 +101,7 @@ import com.kgs.calendar.ui.labels.recurrencePart
 import com.kgs.calendar.ui.labels.toIsoUntilDate
 import com.kgs.calendar.ui.labels.toRecurrenceUntilValue
 import com.kgs.calendar.ui.labels.toReminderAmountUnit
+import com.kgs.calendar.ui.platform.dialogAboveKeyboard
 import kotlinx.coroutines.flow.map
 
 private val ReminderPresets = listOf(0, 5, 10, 15, 30, 60, 120, 1440)
@@ -339,7 +340,7 @@ fun ModalEditorDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = WideDialogProperties) {
         Surface(
-            modifier = Modifier.wideDialogWidth().dialogEntrance(),
+            modifier = Modifier.wideDialogWidth().dialogAboveKeyboard().dialogEntrance(),
             shape = DialogShape,
             color = popupSurfaceColor(),
         ) {

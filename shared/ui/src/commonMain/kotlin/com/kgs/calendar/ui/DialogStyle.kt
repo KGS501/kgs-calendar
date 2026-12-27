@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.kgs.calendar.ui.platform.dialogAboveKeyboard
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -101,11 +102,12 @@ fun KgsAlertDialog(
         modifier = modifier.wideDialogWidth().dialogEntrance(),
         properties = WideDialogProperties,
     ) {
-        Surface(shape = DialogShape, color = containerColor) {
+        Surface(Modifier.dialogAboveKeyboard(), shape = DialogShape, color = containerColor) {
             BoxWithConstraints(propagateMinConstraints = true) {
                 var typing by remember { mutableStateOf(false) }
                 val room = dialogRoom(maxHeight)
                 val tight = maxHeight < DialogTitleMinHeight
+                val fieldOnly = typing && maxHeight < DialogButtonsMinHeight
                 Column(Modifier.padding(horizontal = 24.dp, vertical = lerp(10.dp, 24.dp, room))) {
                     // Above the keyboard of a small phone held sideways, there is no room for more than the field and the buttons.
                     if (title != null && !(typing && tight)) {
@@ -127,7 +129,10 @@ fun KgsAlertDialog(
                             }
                         }
                     }
-                    DialogButtons(Modifier.align(Alignment.End), confirmButton, dismissButton)
+                    // With a number row above it, the keyboard leaves room for the field alone; the buttons are back once it closes.
+                    if (!fieldOnly) {
+                        DialogButtons(Modifier.align(Alignment.End), confirmButton, dismissButton)
+                    }
                 }
             }
         }
@@ -141,6 +146,7 @@ fun KgsAlertDialog(
 internal fun dialogRoom(height: Dp): Float = ((height - 200.dp) / 120.dp).coerceIn(0f, 1f)
 
 private val DialogTitleMinHeight = 180.dp
+private val DialogButtonsMinHeight = 120.dp
 
 /** The buttons in a row, or below each other with the main action on top if they are too wide for one. */
 @Composable

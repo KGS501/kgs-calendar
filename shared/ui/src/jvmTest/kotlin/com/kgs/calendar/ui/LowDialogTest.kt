@@ -22,6 +22,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -48,6 +49,20 @@ class LowDialogTest {
                 assertTrue(button.bottom <= height && button.top >= field.bottom - 1f, "$name, $height dp at $fontScale: $button, field $field")
                 assertEquals(height >= 180, window.has(TITLES.getValue(name)), "$name, $height dp: title")
             }
+        }
+    }
+
+    /** A keyboard with a number row, as for passwords, leaves 97 dp on a common Android phone. */
+    @Test
+    fun theFieldHasTheLowestWindowsForItself() {
+        for ((name, dialog) in dialogs) for (height in listOf(119, 97)) LowWindow(height, 1f, dialog).use { window ->
+            val button = if (name == "password") "Save" else "Create"
+            assertTrue(window.has(button), "$name, $height dp: no button before typing")
+            window.focusField()
+            window.shot("dialog-$name-$height")
+            // The text and all around it; a field that was scrolled to before the buttons left may lack some of its edge.
+            assertTrue(window.field().height >= 44f, "$name, $height dp: only ${window.field().height} dp of the field are visible")
+            assertFalse(window.has(button), "$name, $height dp: the button takes the field's room")
         }
     }
 
