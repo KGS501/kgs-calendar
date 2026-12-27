@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -24,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.kgs.calendar.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,11 +76,13 @@ fun SourceIdentityHeader(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // The picture opens the picture and color choice; a small pencil says so.
+        val changePicture = stringResource(Res.string.change_picture)
         Box(
             modifier = Modifier
                 .padding(bottom = 8.dp)
                 .clip(CircleShape)
-                .clickable(onClickLabel = stringResource(Res.string.change_picture), onClick = onAvatarClick),
+                .clickable(role = Role.Button, onClick = onAvatarClick)
+                .semantics { contentDescription = changePicture },
         ) {
             SourceAvatar(avatarName, image, 80.dp, color)
             Box(
@@ -134,7 +140,7 @@ fun AccountFieldDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (edit.field == AccountField.Password) {
                     if (!LocalProMode.current) Text(stringResource(Res.string.change_password_help), fontSize = 14.sp, lineHeight = 20.sp)
                     SecurePasswordField(
@@ -186,7 +192,7 @@ fun CreateServerCalendarDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.create_server_calendar)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ClearableOutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

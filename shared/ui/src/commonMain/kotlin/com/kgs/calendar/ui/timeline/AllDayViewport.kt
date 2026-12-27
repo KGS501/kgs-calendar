@@ -2,6 +2,7 @@
 
 package com.kgs.calendar.ui
 
+import androidx.compose.ui.semantics.hideFromAccessibility
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.time.dayMonthFormatter
@@ -595,6 +596,9 @@ fun AllDayViewportOverlay(
     }
 }
 
+/** A card's title that is already the name of the card's tap area, so a screen reader says it once. */
+private fun Modifier.namedByCard(): Modifier = semantics { hideFromAccessibility() }
+
 @Composable
 private fun AllDayOverflowChip(
     modifier: Modifier,
@@ -1048,7 +1052,8 @@ private fun AllDayViewportChip(
                 .clickable {
                     item.event?.let { onDetail(DetailSheet.Event(it)) }
                     item.task?.let { onDetail(DetailSheet.Task(it)) }
-                },
+                }
+                .semantics { contentDescription = item.title },
         )
         if (showPrimaryContent) {
             TaskCardCompletionBurst(burstKey, color = textColor, modifier = Modifier.matchParentSize())
@@ -1072,6 +1077,7 @@ private fun AllDayViewportChip(
                         onStatusChange = { onTaskStatusChanged(item.task, it) },
                         boxSize = 18.dp,
                         iconSize = 15.dp,
+                        title = item.title,
                     )
                     Spacer(Modifier.width(if (showsPriorityLabel(item.task)) 2.dp else 4.dp))
                     PriorityLabel(item.task, textColor)
@@ -1087,6 +1093,7 @@ private fun AllDayViewportChip(
                     overflow = TextOverflow.Clip,
                     textDecoration = item.task?.cardTextDecoration() ?: eventVisuals?.textDecoration,
                     style = eventTextStyle,
+                    modifier = Modifier.namedByCard(),
                 )
             }
         }
@@ -1110,7 +1117,6 @@ private fun AllDayArea(
     modifier: Modifier = Modifier,
 ) {
     var taskPopupOpen by remember(day) { mutableStateOf(false) }
-    val quietInteraction = remember { MutableInteractionSource() }
     val allDayEvents = events.filter { it.isAllDayTopItemOn(day) }.take(2)
     val allDayTasks = tasks.filter { it.isFullDayTaskOn(day) }
     // Only the single day being morphed into/out of the month grid registers per-item shared
@@ -1121,7 +1127,7 @@ private fun AllDayArea(
             modifier
                 .height(height)
                 .fillMaxWidth()
-                .clickable(interactionSource = quietInteraction, indication = null, onClick = {}),
+                .blockTaps(),
         )
         return
     }
@@ -1146,7 +1152,7 @@ private fun AllDayArea(
             .fillMaxWidth()
             .height(height)
             .verticalClipAllowHorizontalOverflow()
-            .clickable(interactionSource = quietInteraction, indication = null, onClick = {})
+            .blockTaps()
             .padding(top = 7.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -1623,7 +1629,8 @@ private fun OverdueTaskChip(
             Modifier
                 .matchParentSize()
                 .clip(shape)
-                .clickable(onClick = onClick),
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = task.title },
         )
         Row(
             modifier = Modifier
@@ -1637,6 +1644,7 @@ private fun OverdueTaskChip(
                 onStatusChange = onStatusChange,
                 boxSize = 18.dp,
                 iconSize = 15.dp,
+                title = task.title,
             )
             Spacer(Modifier.width(if (showsPriorityLabel(task)) 2.dp else 4.dp))
             PriorityLabel(task, textColor)
@@ -1646,7 +1654,7 @@ private fun OverdueTaskChip(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 lineHeight = 13.sp,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).namedByCard(),
             )
         }
         PendingMutationBadge(
@@ -1718,7 +1726,8 @@ private fun AllDayChip(
                 .matchParentSize()
                 .clip(shape)
                 .then(event?.let { Modifier.itemContextMenu(it) } ?: Modifier)
-                .clickable(onClick = onClick),
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = title },
         )
         Text(
             text = title,
@@ -1732,6 +1741,7 @@ private fun AllDayChip(
             textDecoration = visuals?.textDecoration,
             style = eventTextStyle,
             modifier = Modifier
+                .namedByCard()
                 .padding(horizontal = 6.dp, vertical = 3.dp)
                 .wrapContentWidth(unbounded = true),
         )
@@ -1805,7 +1815,8 @@ private fun AllDayTaskChip(
                 .matchParentSize()
                 .clip(shape)
                 .then(task?.let { Modifier.itemContextMenu(it) } ?: Modifier)
-                .clickable(onClick = onClick),
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = title },
         )
         Row(
             modifier = Modifier
@@ -1821,6 +1832,7 @@ private fun AllDayTaskChip(
                     onStatusChange = onStatusChange,
                     boxSize = 20.dp,
                     iconSize = 16.dp,
+                    title = title,
                 )
             } else {
                 Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
@@ -1844,7 +1856,7 @@ private fun AllDayTaskChip(
                 softWrap = false,
                 overflow = TextOverflow.Clip,
                 textDecoration = if (status.equals("CANCELLED", ignoreCase = true)) TextDecoration.LineThrough else null,
-                modifier = Modifier.wrapContentWidth(unbounded = true),
+                modifier = Modifier.namedByCard().wrapContentWidth(unbounded = true),
             )
         }
         task?.let {

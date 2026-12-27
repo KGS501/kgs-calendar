@@ -14,7 +14,6 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsNode
@@ -277,6 +276,18 @@ class TabletLayoutTest {
         settle()
         assertTrue(!yearViewShown(), "the year view came back")
     }
+
+    /** Turning a phone sideways shows more days, but a window is wider than tall most of the time. */
+    @Test
+    fun aDesktopWindowKeepsTheDayView() = Tablet(800, 1000, startChrome = CalendarChrome.Desktop).use { it.run {
+        select(CalendarViewMode.Day)
+        settle()
+        for ((width, height) in listOf(1280 to 800, 800 to 1000, 1280 to 800)) {
+            resize(width, height)
+            settle()
+            assertEquals(CalendarViewMode.Day, ui { viewModel.uiState.value.selectedView }, "$width x $height")
+        }
+    } }
 
     @Test
     fun theCalendarComesBackFromUnderTheSettings() = tablet(1280, 800) {

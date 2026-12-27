@@ -902,7 +902,6 @@ fun SettingsProblemsButton(count: Int, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .semantics { contentDescription = description }
                 .testTag(SettingsProblemsButtonTag),
             contentAlignment = Alignment.Center,
         ) {
@@ -911,7 +910,8 @@ fun SettingsProblemsButton(count: Int, onClick: () -> Unit) {
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(color.copy(alpha = if (MaterialTheme.colorScheme.background.isDark()) 0.34f else 0.18f))
-                    .clickable(role = Role.Button, onClick = onClick),
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = description },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))

@@ -393,6 +393,14 @@ fun TimelineView(
         }
     }
     val dayViewportWidthPx = pagerGeometry.viewportWidthPx
+    // In the 1-day view overlapping cards move next to each other as far as there is room. Only the day that
+    // stays does so during a morph.
+    val sideBySideColumns = if (isDayMode) {
+        with(density) { (rawDayViewportWidthPx.toDp() / SideBySideCardMinWidth).toInt() }
+    } else {
+        1
+    }
+    val sideBySideDay = playingMorph?.let { it.days[it.expandSlot] }
     val clampedDayCount = ceil(pagerColumns).roundToInt().coerceIn(1, MAX_MULTI_DAY_COUNT)
     val pagerDayWidthPx = pagerGeometry.dayWidthPx.toFloat()
     val pagerDayStepPx = pagerGeometry.dayStepPx.toFloat()
@@ -1333,6 +1341,7 @@ fun TimelineView(
                     onDetail = onDetail,
                     onGridViewportHeight = { gridViewportHeightPx = it },
                     drawTimedGrid = true,
+                    sideBySideColumns = if (sideBySideDay == null || sideBySideDay == day) sideBySideColumns else 1,
                     dayHeaderHeight = animatedDayHeaderHeight,
                     weekLabelHeight = animatedWeekLabelHeight,
                     dayHeaderMode = headerPresentation.mode,
@@ -2015,6 +2024,7 @@ private fun DayPagerColumn(
     onGridViewportHeight: (Int) -> Unit,
     taskColorMode: TaskColorMode,
     drawTimedGrid: Boolean = true,
+    sideBySideColumns: Int = 1,
     dayHeaderHeight: Dp = DayHeaderHeight,
     weekLabelHeight: Dp = 0.dp,
     dayHeaderMode: TimelineDayHeaderMode = TimelineDayHeaderMode.Portrait,
@@ -2107,6 +2117,7 @@ private fun DayPagerColumn(
                 onTaskMovedAllDay = onTaskMovedAllDay,
                 onDetail = onDetail,
                 drawGrid = drawTimedGrid,
+                sideBySideColumns = sideBySideColumns,
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(0, -timeScroll.value) }
@@ -2121,6 +2132,9 @@ private fun DayPagerColumn(
 
 /** Half the distance between the imagined fingers of a wheel zoom; any positive value works. */
 private const val WheelZoomSpanPx = 100f
+
+/** The least a card gets in the 1-day view when overlapping cards stand side by side. */
+private val SideBySideCardMinWidth = 150.dp
 
 /** How much one wheel notch zooms. */
 private const val WheelZoomStep = 1.18f

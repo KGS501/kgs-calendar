@@ -2,6 +2,8 @@
 
 package com.kgs.calendar.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.animation.AnimatedContent
@@ -317,9 +319,11 @@ fun EventEditorSheet(
                     EditorSection {
                         EditorLine(Icons.Default.AccessTime) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(Res.string.all_day), color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                                val allDayLabel = stringResource(Res.string.all_day)
+                                Text(allDayLabel, color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                                 Switch(
                                     checked = allDay,
+                                    modifier = Modifier.semantics { contentDescription = allDayLabel },
                                     onCheckedChange = {
                                         onScheduleChange(
                                             schedule.copy(

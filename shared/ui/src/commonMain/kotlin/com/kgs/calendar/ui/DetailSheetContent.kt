@@ -330,6 +330,7 @@ private fun TaskDetailHeaderCard(
                     boxSize = checkboxBoxSize,
                     iconSize = checkboxIconSize,
                     enabled = editable,
+                    title = task.title,
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -22,6 +22,8 @@ import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.ui.haptics.LocalKgsHaptics
 import com.kgs.calendar.ui.haptics.rememberKgsHaptics
 import com.kgs.calendar.ui.layout.FoldPosture
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.desktop.ProvideTabletChrome
 import com.kgs.calendar.ui.layout.LocalFoldPosture
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
@@ -62,11 +64,13 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
     }
     // Forgotten when the Activity is recreated, so a new window re-applies the landscape entry view
     // exactly like an orientation change; plain resizes (split screen, freeform) only update the size class.
+    // A desktop window is almost always wider than tall and keeps the view the user picked.
+    val turns = LocalCalendarChrome.current != CalendarChrome.Desktop
     var reportedWindowOrientation by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(windowLayout) {
         val orientationChanged = reportedWindowOrientation != windowLayout.isLandscape
         reportedWindowOrientation = windowLayout.isLandscape
-        viewModel.setWindowLayout(windowLayout, applyOrientationEntryView = orientationChanged)
+        viewModel.setWindowLayout(windowLayout, applyOrientationEntryView = orientationChanged && turns)
     }
     val appLocale = remember(state.languageMode, baseContext) {
         state.languageMode.resolveLocale(baseContext)

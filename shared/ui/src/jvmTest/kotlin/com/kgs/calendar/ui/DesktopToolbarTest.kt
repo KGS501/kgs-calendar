@@ -37,7 +37,8 @@ class DesktopToolbarTest {
                 for ((index, one) in controls.withIndex()) for (other in controls.drop(index + 1)) {
                     assertTrue(!one.overlaps(other), "$what: $one covers $other")
                 }
-                if (pinned && width == 970) assertEquals(7, controls.size, "$what: something is missing")
+                // The columns get narrower first, so that the calendar has room for all of it.
+                if (pinned && width in 860..1000) assertEquals(7, controls.size, "$what: something is missing")
             }
         }
     } }

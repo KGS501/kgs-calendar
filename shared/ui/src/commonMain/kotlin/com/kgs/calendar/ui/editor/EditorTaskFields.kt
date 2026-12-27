@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,9 +97,11 @@ fun TaskScheduleEditor(
         if (scheduled) {
             EditorLine(Icons.Default.AccessTime) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(Res.string.all_day), color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                    val allDayLabel = stringResource(Res.string.all_day)
+                    Text(allDayLabel, color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                     Switch(
                         checked = schedule.allDay,
+                        modifier = Modifier.semantics { contentDescription = allDayLabel },
                         onCheckedChange = { allDay ->
                             onScheduleChange(
                                 schedule.copy(
@@ -259,9 +262,13 @@ fun TaskParentPickerDialog(
             shape = DialogShape,
             color = popupSurfaceColor(),
         ) {
-            ProvidePopupSurface {
+            ProvidePopupSurface { BoxWithConstraints {
+                // In a low window all of it scrolls instead of the list, so that the results can be reached above the keyboard.
+                val low = maxHeight < 320.dp
                 Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                    modifier = Modifier
+                        .then(if (low) Modifier.fadingScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Row(
@@ -322,8 +329,7 @@ fun TaskParentPickerDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 430.dp)
-                                .fadingScroll(rememberScrollState())
+                                .then(if (low) Modifier else Modifier.heightIn(max = 430.dp).fadingScroll(rememberScrollState()))
                                 .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
                                 .then(if (motion) Modifier.padding(horizontal = 14.dp, vertical = 6.dp) else Modifier)
                                 .graphicsLayer { clip = false },
@@ -351,7 +357,7 @@ fun TaskParentPickerDialog(
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }
