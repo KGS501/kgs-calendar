@@ -2,7 +2,7 @@
 
 package com.kgs.calendar.ui
 
-import com.kgs.calendar.ui.platform.deviceCalendarsName
+import com.kgs.calendar.ui.platform.PlatformFeatures
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.data.settings.TaskDefaultDates
@@ -41,7 +41,6 @@ import com.kgs.calendar.domain.source.isReadOnlyCollection
 import com.kgs.calendar.domain.source.isReadOnlyCollectionHref
 import kotlinx.datetime.DayOfWeek
 import com.kgs.calendar.time.AppLocale as Locale
-import com.kgs.calendar.ui.platform.PlatformFeatures
 
 @Composable
 fun CalendarViewMode.localizedLabel(weekViewEnabled: Boolean = false): String =
@@ -341,7 +340,7 @@ fun CollectionEntity.localizedPermissionMetadataRows(): List<Pair<String, String
 @Composable
 private fun CollectionEntity.localizedSourceTypeLabel(): String = when {
     href.isLocalCollectionHref() || sourceType == SourceType.Local -> stringResource(Res.string.local_calendar)
-    isAndroidProviderCollection() -> stringResource(deviceCalendarsName)
+    isAndroidProviderCollection() -> stringResource(PlatformFeatures.deviceCalendarsName)
     href.isReadOnlyCollectionHref() || sourceType == SourceType.ReadOnlyUrl -> stringResource(Res.string.read_only_url)
     else -> stringResource(Res.string.caldav)
 }

@@ -63,6 +63,9 @@ class CalendarShellUiState(
      */
     var yearViewScroll: YearViewScroll? = null
 
+    /** Where the calendar's search button is, in the root: on tablets the search grows out of it. */
+    var searchButtonBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+
     /** A date the shown view should move to, from outside it (the desktop toolbar and keys). */
     var dateRequest by mutableStateOf<DateRequest?>(null)
         private set

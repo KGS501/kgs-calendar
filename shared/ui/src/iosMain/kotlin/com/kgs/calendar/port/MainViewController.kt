@@ -20,6 +20,7 @@ import kotlin.time.Instant
 import platform.Foundation.NSFileManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kgs.calendar.ios.IosAppGraph
@@ -223,7 +224,8 @@ fun MainViewController(): UIViewController {
     NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, `object` = null, queue = NSOperationQueue.mainQueue) { _ ->
         graph.sync.onBackground()
     }
+    // The screens make room for the keyboard themselves; by default iOS would push the whole page up on top of that.
     // parallelRendering stays off: in Compose 1.10 it uses one drawing context from two threads at once, which now
     // and then crashes the app (CMP-7598). It can go back on with Compose 1.11, once iosX64 isn't needed.
-    return ComposeUIViewController { CalendarRootContent(graph) }
+    return ComposeUIViewController(configure = { onFocusBehavior = OnFocusBehavior.DoNothing }) { CalendarRootContent(graph) }
 }

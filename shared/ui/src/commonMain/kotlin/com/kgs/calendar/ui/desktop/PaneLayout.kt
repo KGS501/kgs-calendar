@@ -207,8 +207,8 @@ internal fun Modifier.settingsListWidth(panes: PaneLayoutPreferences, totalWidth
 /** The widths of the side columns that are open beside the calendar; null for one that isn't. */
 data class FittedPanes(val sidebarWidthDp: Float?, val tasksWidthDp: Float?)
 
-/** The calendar's own column never gets narrower than this on a tablet: its toolbar needs the room. */
-internal const val MinCalendarWidthDp = 456f
+/** The calendar's own column never gets narrower than this on a tablet, about a small phone's width. */
+internal const val MinCalendarWidthDp = 300f
 
 /**
  * Fits the wanted columns into a tablet's window: both get narrower first, down to their smallest widths,

@@ -8,6 +8,7 @@ actual object PlatformFeatures {
     actual val isIos: Boolean = false
     actual val isWindows: Boolean = false
     actual val deviceCalendars: Boolean = true
+    actual val deviceCalendarsName: StringResource = Res.string.android_device_calendars
     actual val homeScreenWidgets: Boolean = true
     actual val systemColors: Boolean = true
     actual val systemColorsLabel: StringResource = Res.string.android_colors

@@ -1,9 +1,8 @@
 package com.kgs.calendar.ui
 
 import com.kgs.calendar.data.settings.WidgetWeekSpan
-import com.kgs.calendar.ui.platform.deviceCalendarsName
-import androidx.compose.material.icons.filled.AutoAwesome
 import com.kgs.calendar.ui.platform.PlatformFeatures
+import androidx.compose.material.icons.filled.AutoAwesome
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.foundation.layout.heightIn
@@ -43,6 +42,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -713,7 +715,7 @@ fun SettingsPage(
                         navigateTo(SettingsDestination.AddAccount)
                     }
                     if (PlatformFeatures.deviceCalendars) SourceOptionCard(
-                        title = stringResource(deviceCalendarsName),
+                        title = stringResource(PlatformFeatures.deviceCalendarsName),
                         leadingIcon = if (PlatformFeatures.isIos) Icons.Default.PhoneIphone else Icons.Default.PhoneAndroid,
                         color = SettingsColors.NewItems,
                         chips = listOf(stringResource(Res.string.events) to SourceChipColors.Events, stringResource(Res.string.source_full_sync) to SourceChipColors.FullSync),
@@ -1332,7 +1334,7 @@ fun SettingsPage(
                         subtitle = explanation(Res.string.focus_choose),
                         onClick = { controls?.configure(false) },
                     )
-                    if (!com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes) {
+                    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current != com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
                         SettingsSwitchRow(
                             title = stringResource(Res.string.hide_create),
                             subtitle = explanation(Res.string.hide_create_help),
@@ -1568,6 +1570,12 @@ fun SettingsPage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Fields stay above the keyboard. The page already ends above the navigation bar, and the main
+                    // list has no fields, so it stays put while one beside it is typed in.
+                    .then(
+                        if (page == SettingsDestination.Main) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
+                    )
                     .onGloballyPositioned { scrollHost.viewport = it.boundsInWindow() }
                     .fadingScroll(scrollState)
                     .padding(top = 8.dp, bottom = 24.dp),
@@ -1813,7 +1821,7 @@ private const val CustomDurationOption = -1
 @Composable
 private fun AccountEntity.sourceDescription(collections: List<CollectionEntity>, single: Boolean): String = when {
     id == UiLocalAccountId -> stringResource(Res.string.local_source)
-    isAndroidProviderAccount() -> stringResource(deviceCalendarsName)
+    isAndroidProviderAccount() -> stringResource(PlatformFeatures.deviceCalendarsName)
     sourceType == SourceType.ReadOnlyUrl || username == "Read-only URL" ->
         collections.firstOrNull { it.accountId == id }
             ?.let { readOnlyFeedStatus(this, it) }

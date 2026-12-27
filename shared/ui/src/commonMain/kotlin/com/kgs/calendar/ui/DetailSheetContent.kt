@@ -2,7 +2,7 @@
 
 package com.kgs.calendar.ui
 
-import com.kgs.calendar.ui.platform.deviceCalendarsName
+import com.kgs.calendar.ui.platform.PlatformFeatures
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.ContentCopy
 import com.kgs.calendar.domain.source.CalendarSourceGroup
@@ -1217,7 +1217,7 @@ private fun DetailSheet.sourceFootnoteText(
     val account = accounts.firstOrNull { it.id == collection.accountId }
     val source = when {
         collection.href.isLocalCollectionHref() -> stringResource(Res.string.local_calendar)
-        collection.isAndroidProviderCollection() -> account?.displayName ?: stringResource(deviceCalendarsName)
+        collection.isAndroidProviderCollection() -> account?.displayName ?: stringResource(PlatformFeatures.deviceCalendarsName)
         // A subscription is known by its group, as in the sidebar; its own source name is not shown anywhere.
         collection.isReadOnlyCollection() -> groups.groupOf(collection)?.displayName() ?: account?.displayName ?: collection.displayName
         else -> account?.displayName ?: account?.username ?: stringResource(Res.string.source)
