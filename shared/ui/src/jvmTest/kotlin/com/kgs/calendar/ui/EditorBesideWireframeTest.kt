@@ -103,6 +103,34 @@ class EditorBesideWireframeTest {
         } }
     }
 
+    /** Pushed to one side the window makes the week move. Pushed back it stays there, and the week comes back. */
+    @Test
+    fun theWindowStaysOnTheSideItWasPushedBackTo() = Tablet(937, 633, CalendarChrome.Desktop, demo = false).use { it.run {
+        select(CalendarViewMode.ThreeDay)
+        ui { viewModel.settings.setWeekViewEnabled(true); viewModel.settings.setFullWeekSwipeEnabled(true) }
+        settle()
+        open(column(2, 7))
+        settle()
+        besideEachOther("opened")
+        fun push(by: Float) {
+            val from = assertNotNull(window())
+            drag(Offset(from.center.x, from.top + 10f), Offset(by, 0f))
+            repeat(2) { settle() }
+        }
+        push(500f); shot("pushed-right")
+        besideEachOther("pushed to the right")
+        assertTrue(assertNotNull(window()).left > wireframe().right, "the window is not on the right")
+        assertTrue(offsetOfSelectedDay() != 0, "the week had no need to move")
+        push(-600f); shot("pushed-back")
+        besideEachOther("pushed back")
+        for (by in listOf(-60f, 60f)) {
+            drag(wireframe().center, Offset(0f, by)); settle(); shot("pushed-back-moved$by")
+            besideEachOther("moved by $by")
+            assertTrue(assertNotNull(window()).right < wireframe().left, "the window went back to the right")
+        }
+        assertEquals(0, offsetOfSelectedDay(), "the week did not come back")
+    } }
+
     @Test
     fun allDayWireframesToo() {
         for ((width, height) in listOf(700 to 840, 1280 to 800)) for (view in listOf(CalendarViewMode.Day, CalendarViewMode.ThreeDay)) {
