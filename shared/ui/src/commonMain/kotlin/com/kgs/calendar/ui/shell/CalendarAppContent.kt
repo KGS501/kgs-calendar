@@ -70,7 +70,7 @@ fun CalendarAppContent(
     val panes = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes
     val scope = rememberCoroutineScope()
     val tooltips = remember(desktop) { if (desktop) DesktopTooltips() else null }
-    val priorityClock = remember(desktop) { if (desktop) DesktopPriorityClock(scope) else null }
+    val priorityClock = remember(desktop) { PriorityClock(scope, desktop) }
     val readOnlyHrefs = remember(state.collections) { state.collections.readOnlyHrefs() }
     CompositionLocalProvider(
         LocalDesktopTooltips provides tooltips,

@@ -25,6 +25,7 @@ import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.appLocaleOf
 import com.kgs.calendar.ui.layout.LocalSideCutout
 import com.kgs.calendar.ui.res.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.EncodedImageFormat
@@ -204,7 +205,8 @@ private class SidewaysPhone(
         viewModel = graph.createViewModel()
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
-            scene = ImageComposeScene(width, height, Density(1f, fontScale)) {
+            // On the UI thread, as in the apps. By default, coroutines go on where their delay ended, and the pulse would lock up with a frame.
+            scene = ImageComposeScene(width, height, Density(1f, fontScale), coroutineContext = Dispatchers.Main.immediate) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner,
                     LocalSideCutout provides WindowInsets(left = left, right = right),
