@@ -2265,12 +2265,16 @@ private object SettingsColors {
     val GoodToKnow = Color(0xFFB8892E)
 }
 
-/** The installed version name, e.g. "V.1.4.5-2". */
+/** The installed version, e.g. "V.1.4.5" (see [releaseVersion]). */
 @Composable
 private fun appVersionName(): String {
     val context = LocalPlatformContext.current
-    return remember(context) { context.platformAppVersionName() }
+    return remember(context) { releaseVersion(context.platformAppVersionName()) }
 }
+
+/** The version people see: "V.2.1.1" for the test build "V.2.1.1-3" and for Apple's plain "2.1.1". */
+internal fun releaseVersion(installed: String): String =
+    Regex("""\d+(\.\d+)*""").find(installed)?.let { "V." + it.value } ?: installed
 
 /** The app's mark, name and version at the top of the about page. */
 @Composable
