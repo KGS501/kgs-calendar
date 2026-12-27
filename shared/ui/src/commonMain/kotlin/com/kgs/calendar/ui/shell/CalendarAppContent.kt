@@ -314,6 +314,10 @@ private fun CalendarAppBody(
     }
     val controls = LocalViewControls.current
     val options = LocalViewOptions.current
+    // Tablets have no year view: one that is still open when the window turns into a tablet's makes way
+    // for the selected view, and stays closed when it turns back.
+    val tablet = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Tablet
+    LaunchedEffect(tablet) { if (tablet) shell.yearViewOpen = false }
     val editorSave by viewModel.edits.editorSave.collectAsState()
     var replacementOfEditor by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -361,7 +365,7 @@ private fun CalendarAppBody(
                 shell.yearViewOpen = false
                 viewModel.selectView(view)
             },
-            yearView = { shell.yearViewOpen = true },
+            yearView = { if (!tablet) shell.yearViewOpen = true },
             changeDayCount = { delta ->
                 if (state.selectedView == CalendarViewMode.ThreeDay && !shell.yearViewOpen) {
                     viewModel.settings.setMultiDayCount((state.multiDayCount + delta).coerceMultiDayCount())

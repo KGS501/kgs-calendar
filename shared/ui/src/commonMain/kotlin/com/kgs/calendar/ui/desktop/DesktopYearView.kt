@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -96,6 +97,8 @@ import kotlinx.datetime.YearMonth
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.Res
+
+internal const val DesktopYearViewTag = "desktopYearView"
 
 private const val YearViewFirstYear = 1800
 private const val YearViewYearCount = 401
@@ -263,7 +266,7 @@ internal fun DesktopYearView(
                 revealedRows.intValue++
             }
         }
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().testTag(DesktopYearViewTag)) {
             Row(Modifier.height(YearWeekdayHeaderHeight)) {
                 YearRowHeightControl(
                     onSmaller = { panes.zoomYearRows(-1) },

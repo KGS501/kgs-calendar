@@ -54,7 +54,7 @@ class CalendarShellUiState(
         private set
     var overdueTasksExpanded by mutableStateOf(false)
 
-    /** The desktop's year view, shown instead of the selected view; Android has none. */
+    /** The desktop's year view, shown instead of the selected view; phones and tablets have none. */
     var yearViewOpen by mutableStateOf(false)
 
     /**

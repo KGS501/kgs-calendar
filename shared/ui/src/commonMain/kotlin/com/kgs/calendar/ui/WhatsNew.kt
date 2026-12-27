@@ -7,10 +7,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.TabletMac
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -75,20 +76,22 @@ internal fun WhatsNewDialog(onDismiss: () -> Unit) {
                             block(22, 45, 28, 8, colors.secondary)
                         }
                     }
-                    Highlight(Icons.Outlined.CenterFocusStrong, colors.primaryContainer, colors.onPrimaryContainer,
-                        stringResource(Res.string.news_focus),
-                        stringResource(if (PlatformFeatures.isWindows) Res.string.focus_choose_help else Res.string.news_focus_body))
-                    Highlight(Icons.Default.Schedule, colors.tertiaryContainer, colors.onTertiaryContainer,
-                        stringResource(Res.string.news_overdue), stringResource(Res.string.news_overdue_body))
-                    Highlight(Icons.Default.Sort, colors.secondaryContainer, colors.onSecondaryContainer,
-                        stringResource(Res.string.news_order), stringResource(Res.string.news_order_body))
-                    if (PlatformFeatures.homeScreenWidgets) {
-                        Highlight(Icons.Default.Widgets, colors.primaryContainer, colors.onPrimaryContainer,
-                            stringResource(Res.string.news_widgets), stringResource(Res.string.news_widgets_body))
-                    } else if (PlatformFeatures.isWindows) {
-                        Highlight(Icons.Default.Check, colors.primaryContainer, colors.onPrimaryContainer,
-                            stringResource(Res.string.news_desktop), stringResource(Res.string.news_desktop_body))
+                    // The news of this release; see SettingsStore.WHATS_NEW_RELEASE for when to add to them.
+                    if (PlatformFeatures.isWindows) {
+                        Highlight(Icons.Default.PictureInPictureAlt, colors.primaryContainer, colors.onPrimaryContainer,
+                            stringResource(Res.string.news_windows), stringResource(Res.string.news_windows_body))
+                        Highlight(Icons.Default.Keyboard, colors.tertiaryContainer, colors.onTertiaryContainer,
+                            stringResource(Res.string.news_shortcuts), stringResource(Res.string.news_shortcuts_body))
+                    } else {
+                        Highlight(Icons.Default.TabletMac, colors.primaryContainer, colors.onPrimaryContainer,
+                            stringResource(Res.string.news_tablet), stringResource(Res.string.news_tablet_body))
                     }
+                    Highlight(Icons.Default.RestoreFromTrash, colors.secondaryContainer, colors.onSecondaryContainer,
+                        stringResource(Res.string.news_series), stringResource(Res.string.news_series_body))
+                    Highlight(Icons.Outlined.CenterFocusStrong, colors.primaryContainer, colors.onPrimaryContainer,
+                        stringResource(Res.string.news_selection), stringResource(Res.string.news_selection_body))
+                    Highlight(Icons.Default.Layers, colors.tertiaryContainer, colors.onTertiaryContainer,
+                        stringResource(Res.string.news_overlap), stringResource(Res.string.news_overlap_body))
                 }
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

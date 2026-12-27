@@ -149,7 +149,7 @@ class EditorBesideWireframeTest {
     /** Pinned columns leave the calendar less than 400 dp. */
     @Test
     fun besideANarrowCalendar() {
-        for (width in listOf(1000, 940)) for (view in listOf(CalendarViewMode.Day, CalendarViewMode.ThreeDay)) {
+        for (width in listOf(1000, 970)) for (view in listOf(CalendarViewMode.Day, CalendarViewMode.ThreeDay)) {
             Tablet(width, 757, CalendarChrome.Desktop, demo = false).use { it.run {
                 select(CalendarViewMode.Day)
                 ui { viewModel.settings.setMultiDayCount(3) }

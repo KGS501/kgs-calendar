@@ -41,12 +41,10 @@ class SettingsStoreWhatsNewTest {
         prefs.edit { it[booleanPreferencesKey("welcome_completed")] = true }
         val store = SettingsStore(prefs)
         assertTrue(store.whatsNewPending.first())
-        prefs.edit { it[stringPreferencesKey("last_whats_new")] = "2.0" }
-        assertTrue(store.whatsNewPending.first())
-        // The V.2.1.0 previews showed these same highlights, the first one under a shorter marker.
-        for (preview in listOf("2.1", "V.2.1.0")) {
-            prefs.edit { it[stringPreferencesKey("last_whats_new")] = preview }
-            assertFalse(store.whatsNewPending.first())
+        // Neither the release before nor an earlier edition of this one (which had fewer news) counts as seen.
+        for (earlier in listOf("2.0", "V.2.1.0", "V.2.1.1")) {
+            prefs.edit { it[stringPreferencesKey("last_whats_new")] = earlier }
+            assertTrue(store.whatsNewPending.first())
         }
         prefs.edit { it.remove(stringPreferencesKey("last_whats_new")) }
         store.dismissWhatsNew()
