@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
@@ -40,6 +42,7 @@ class FloatingWindowDragTest {
     private var measured = 0
     private var drawn = 0
     private var place = Offset.Zero
+    private var size = IntSize.Zero
     private var time = 0L
     private val menu = ItemContextMenuState()
     private val dispatcher = QueueDispatcher()
@@ -210,6 +213,39 @@ class FloatingWindowDragTest {
             check("closing", List(12) { frame() })
         } finally {
             scene.close()
+        }
+    }
+
+    /** An editor opened from a card in the agenda, on an unfolded phone and an upright tablet. */
+    @Test
+    fun afterTheKeyboardTheEditorIsWhereItWas() {
+        for (height in listOf(757, 1280)) for (card in listOf(Rect(14f, 300f, 716f, 360f), Rect(14f, 60f, 716f, 120f))) {
+            menu.anchors.card = card
+            var keyboard by mutableStateOf(0.dp)
+            val scene = ImageComposeScene(730, height, coroutineContext = dispatcher) {
+                KgsCalendarTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalCalendarChrome provides CalendarChrome.Tablet, LocalItemContextMenu provides menu) {
+                        DesktopCalendarPopup(
+                            Modifier.padding(bottom = keyboard), Color.White, dismiss = {}, back = null, dismissOutside = false,
+                            editor = true, preferredHeight = null,
+                        ) { Box(Modifier.fillMaxSize().onGloballyPositioned { place = it.positionInRoot(); size = it.size }) }
+                    }
+                }
+            }
+            try {
+                repeat(30) { scene.frame() }
+                val before = place to size
+                // Not squeezed in above or below the card it came from.
+                assertTrue(size.height > minOf(height - 80, 740), "${size.height} of $height")
+                for (step in 1..10) { keyboard = (step * 30).dp; scene.frame() }
+                repeat(30) { scene.frame() }
+                assertTrue(place.y + size.height <= height - 300f && size.height > 330, "under the keyboard: $place, $size")
+                for (step in 9 downTo 0) { keyboard = (step * 30).dp; scene.frame() }
+                repeat(30) { scene.frame() }
+                assertEquals(before, place to size)
+            } finally {
+                scene.close()
+            }
         }
     }
 }

@@ -1,16 +1,23 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -21,6 +28,8 @@ import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.defaultAppLocale
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.res.*
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -140,19 +149,29 @@ class TabletLayoutTest {
     }
 }
 
-private class Tablet(private val width: Int, private val height: Int) : AutoCloseable {
+/** With [chrome] Desktop it is a window on Windows instead. Without [demo] the calendar is empty. */
+internal class Tablet(
+    private var width: Int,
+    private var height: Int,
+    private val chrome: CalendarChrome = CalendarChrome.Mobile,
+    demo: Boolean = true,
+) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-tablet").toFile()
     private val graph = DesktopAppGraph(folder)
-    private val viewModel: CalendarViewModel
+    val viewModel: CalendarViewModel
     private lateinit var scene: ImageComposeScene
     private var time = 0L
+    private val info = object : WindowInfo {
+        override val isWindowFocused = true
+        override var containerSize by mutableStateOf(IntSize(width, height))
+    }
     private val owner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this)
     }
 
     init {
         runBlocking {
-            seedDemoData(graph.repository)
+            if (demo) seedDemoData(graph.repository)
             graph.settingsStore.setColorMode(AppColorMode.Light)
             graph.settingsStore.setWelcomeCompleted(true)
             graph.settingsStore.dismissWhatsNew()
@@ -161,14 +180,14 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
             scene = ImageComposeScene(width, height) {
-                CompositionLocalProvider(LocalLifecycleOwner provides owner) { KgsCalendarApp(viewModel) }
+                CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info) { KgsCalendarApp(viewModel) }
             }
         }
         until("the calendar is loaded") { viewModel.uiState.value.initialDataLoaded && viewModel.tabletPanes.value != null }
         repeat(2) { settle() }
     }
 
-    private fun <T> ui(block: () -> T): T {
+    fun <T> ui(block: () -> T): T {
         var result: Result<T>? = null
         SwingUtilities.invokeAndWait { result = runCatching(block) }
         return result!!.getOrThrow()
@@ -196,6 +215,20 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
     private fun touch(type: PointerEventType, at: Offset) =
         ui { scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000, type = PointerType.Touch) }
 
+    fun press(at: Offset) = touch(PointerEventType.Press, at)
+    fun moveTo(at: Offset) = touch(PointerEventType.Move, at)
+    fun release(at: Offset) = touch(PointerEventType.Release, at)
+
+    /** Turns or folds the screen. */
+    fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        ui {
+            info.containerSize = IntSize(width, height)
+            scene.constraints = Constraints.fixed(width, height)
+        }
+    }
+
     fun tap(x: Float, y: Float) {
         touch(PointerEventType.Press, Offset(x, y))
         frames(2)
@@ -216,7 +249,12 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
     }.center.let { tap(it.x, it.y) }
 
     /** Where the floating window is, or null without one. */
-    fun window(): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { tag -> tag == KgsModalBottomSheetSurfaceTag } }?.boundsInRoot }
+    fun window(): Rect? = tagged(KgsModalBottomSheetSurfaceTag)
+
+    fun tagged(tag: String): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { name -> name == tag } }?.boundsInRoot }
+
+    /** How far the selected day is from the timeline's first column. */
+    fun offsetOfSelectedDay(): Int? = ui { nodes().firstNotNullOfOrNull { it.config.getOrNull(TimelineSelectedDayOffsetPxSemanticsKey) } }
 
     private fun find(what: String, matches: (SemanticsNode) -> Boolean): Rect {
         // The drawers are drawn after what they cover.
