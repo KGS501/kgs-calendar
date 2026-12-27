@@ -221,6 +221,11 @@ private fun CalendarAppBody(
     BackHandler(enabled = shell.canNavigateBack) {
         shell.navigateBack(closeSearch = ::closeSearch, selectView = viewModel::selectView)
     }
+    // With items selected, Escape gives up the selection before it goes back to another view.
+    val selection = itemMenu.selection
+    BackHandler(enabled = selection.items.isNotEmpty() && !shell.anyOverlayOpen) {
+        if (!selection.saving) selection.items.clear()
+    }
 
     LaunchedEffect(state.externalLoginUrl) {
         val url = state.externalLoginUrl ?: return@LaunchedEffect
