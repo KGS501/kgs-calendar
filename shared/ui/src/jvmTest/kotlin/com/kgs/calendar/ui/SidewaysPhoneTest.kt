@@ -35,8 +35,8 @@ private const val Width = 874
 private const val Height = 402
 private const val Cutout = 62
 
-/** Overdue cards pulse this much larger than their place. */
-private const val Pulse = 1f
+/** Overdue cards pulse up to 0.9 % of their width beyond their place on each side, and shake by 1.6 dp. */
+private fun pulse(bounds: Rect) = 2f + bounds.width * 0.01f
 
 /** The whole app with demo data on a phone turned sideways, one dp per pixel, with its camera cutout left or right. */
 class SidewaysPhoneTest {
@@ -164,7 +164,7 @@ private class SidewaysPhone(private val left: Int, private val right: Int) : Aut
                     ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
                     ?: return@mapNotNull null
                 val bounds = node.boundsInRoot
-                "$name $bounds".takeIf { name.isNotBlank() && (bounds.left < left - Pulse || bounds.right > Width - right + Pulse) }
+                "$name $bounds".takeIf { name.isNotBlank() && (bounds.left < left - pulse(bounds) || bounds.right > Width - right + pulse(bounds)) }
             }
         }
         assertEquals(emptyList(), covered, "Under the cutout: $screen")
