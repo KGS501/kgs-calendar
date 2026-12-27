@@ -156,32 +156,64 @@ class FullWeekPagerFlingBehavior(
             settledPage = pagerState.settledPage,
             velocity = initialVelocity,
         )
-        val initialDistance = pagerState.distanceToPage(targetPage)
-        if (initialDistance == 0f) {
-            onRemainingDistanceUpdated(0f)
-            return 0f
-        }
-
-        var consumedDistance = 0f
-        var velocityLeft = initialVelocity
-        onRemainingDistanceUpdated(initialDistance)
-        animate(
-            initialValue = 0f,
-            targetValue = initialDistance,
-            initialVelocity = initialVelocity,
-            animationSpec = animationSpec,
-        ) { value, velocity ->
-            val consumed = scrollBy(value - consumedDistance)
-            consumedDistance += consumed
-            velocityLeft = velocity
-            onRemainingDistanceUpdated(pagerState.distanceToPage(targetPage))
-        }
-
-        val correction = pagerState.distanceToPage(targetPage)
-        val remaining = correction - scrollBy(correction)
-        onRemainingDistanceUpdated(remaining)
-        return if (abs(remaining) <= GesturePositionEpsilon) 0f else velocityLeft
+        return settleOn(pagerState, targetPage, initialVelocity, animationSpec, onRemainingDistanceUpdated)
     }
+}
+
+/**
+ * [flings] with one repair: a drag that ends without a throw stays on the nearest day. The pager itself compares
+ * the finger's way with a day without the gap beside it, takes a drag by hardly more than a whole day for the start
+ * of the next one, and goes back by a day.
+ */
+class NearestDayFlingBehavior(
+    private val pagerState: PagerState,
+    private val flings: TargetedFlingBehavior,
+    private val animationSpec: AnimationSpec<Float>,
+    private val minimumFlingVelocity: Float,
+) : TargetedFlingBehavior {
+    override suspend fun ScrollScope.performFling(
+        initialVelocity: Float,
+        onRemainingDistanceUpdated: (Float) -> Unit,
+    ): Float = if (abs(initialVelocity) < minimumFlingVelocity) {
+        settleOn(pagerState, pagerState.currentPage, initialVelocity, animationSpec, onRemainingDistanceUpdated)
+    } else {
+        with(flings) { performFling(initialVelocity, onRemainingDistanceUpdated) }
+    }
+}
+
+/** Animates to exactly [targetPage]; returns the velocity that is left. */
+private suspend fun ScrollScope.settleOn(
+    pagerState: PagerState,
+    targetPage: Int,
+    initialVelocity: Float,
+    animationSpec: AnimationSpec<Float>,
+    onRemainingDistanceUpdated: (Float) -> Unit,
+): Float {
+    val initialDistance = pagerState.distanceToPage(targetPage)
+    if (initialDistance == 0f) {
+        onRemainingDistanceUpdated(0f)
+        return 0f
+    }
+
+    var consumedDistance = 0f
+    var velocityLeft = initialVelocity
+    onRemainingDistanceUpdated(initialDistance)
+    animate(
+        initialValue = 0f,
+        targetValue = initialDistance,
+        initialVelocity = initialVelocity,
+        animationSpec = animationSpec,
+    ) { value, velocity ->
+        val consumed = scrollBy(value - consumedDistance)
+        consumedDistance += consumed
+        velocityLeft = velocity
+        onRemainingDistanceUpdated(pagerState.distanceToPage(targetPage))
+    }
+
+    val correction = pagerState.distanceToPage(targetPage)
+    val remaining = correction - scrollBy(correction)
+    onRemainingDistanceUpdated(remaining)
+    return if (abs(remaining) <= GesturePositionEpsilon) 0f else velocityLeft
 }
 
 fun PagerState.pagePosition(): Float = currentPage + currentPageOffsetFraction

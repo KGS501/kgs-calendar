@@ -132,6 +132,7 @@ import com.kgs.calendar.ui.calendar.toDayDate
 import com.kgs.calendar.ui.calendar.toDayPage
 import com.kgs.calendar.ui.timeline.fallbackPagerSnapPageLimit
 import com.kgs.calendar.ui.timeline.FullWeekPagerFlingBehavior
+import com.kgs.calendar.ui.timeline.NearestDayFlingBehavior
 import com.kgs.calendar.ui.timeline.FullWeekPagerGestureState
 import com.kgs.calendar.ui.timeline.pagePosition
 import com.kgs.calendar.ui.timeline.timelineSettledPageSelection
@@ -437,11 +438,20 @@ fun TimelineView(
             animationSpec = tween(durationMillis = 320, easing = MotionEmphasized),
         )
     }
-    val fallbackPagerFlingBehavior = PagerDefaults.flingBehavior(
+    val pagerFlings = PagerDefaults.flingBehavior(
         state = pagerState,
         pagerSnapDistance = PagerSnapDistance.atMost(fallbackSnapPageLimit),
         snapAnimationSpec = tween(durationMillis = 240, easing = MotionEmphasized),
     )
+    val fallbackPagerFlingBehavior = remember(pagerState, pagerFlings, density) {
+        NearestDayFlingBehavior(
+            pagerState = pagerState,
+            flings = pagerFlings,
+            animationSpec = tween(durationMillis = 240, easing = MotionEmphasized),
+            // The pager's own limit between a drag and a throw.
+            minimumFlingVelocity = with(density) { 400.dp.toPx() },
+        )
+    }
     var programmaticTargetPage by remember { mutableStateOf<Int?>(null) }
     var handledWidgetDateNavigationSerial by remember { mutableStateOf(0) }
     val latestMorphContext by rememberUpdatedState(morphContext)
