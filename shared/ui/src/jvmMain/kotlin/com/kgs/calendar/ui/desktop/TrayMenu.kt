@@ -75,6 +75,7 @@ import com.kgs.calendar.ui.isDark
 import com.kgs.calendar.ui.platform.ShortcutAction
 import com.kgs.calendar.ui.platform.ShortcutBindings
 import com.kgs.calendar.ui.platform.desktopShortcutLabel
+import com.kgs.calendar.ui.platform.focusContent
 import com.kgs.calendar.ui.popupSurfaceColor
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -187,7 +188,7 @@ fun KgsTrayMenu(
                 return@LaunchedEffect
             }
             window.toFront()
-            window.requestFocus()
+            window.focusContent()
             reveal.snapTo(0f)
             reveal.animateTo(1f, tween(RevealMs, easing = MotionEmphasized))
         }

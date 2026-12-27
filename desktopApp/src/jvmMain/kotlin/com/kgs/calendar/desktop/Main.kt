@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.kgs.calendar.ui.platform.LocalDesktopWindowBehaviour
 import com.kgs.calendar.ui.platform.LocalShortcutBindings
 import com.kgs.calendar.ui.platform.LocalWindowChrome
+import com.kgs.calendar.ui.platform.focusContent
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import com.kgs.calendar.ui.theme.LocalAppPlatformTextStyle
 import java.awt.AWTEvent
@@ -189,7 +190,7 @@ fun main(args: Array<String>) {
                 if (frame.extendedState and Frame.ICONIFIED != 0) frame.extendedState = frame.extendedState and Frame.ICONIFIED.inv()
             }
             window.toFront()
-            window.requestFocus()
+            window.focusContent()
         }
         fun quit() {
             placementStore.save(windowState)
