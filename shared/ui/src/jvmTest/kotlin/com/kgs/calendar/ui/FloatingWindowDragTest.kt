@@ -187,7 +187,8 @@ class FloatingWindowDragTest {
         /** How dark it is in the window and just below it, from 0 to 1. */
         fun frame(): Pair<Float, Float> {
             dispatcher.runQueued()
-            time += 16_000_000
+            // Short steps: the offscreen scene may draw a frame late, which leaves too few to look at.
+            time += 5_000_000
             val image = scene.render(time)
             val pixels = image.toComposeImageBitmap().toPixelMap()
             image.close()
@@ -195,7 +196,7 @@ class FloatingWindowDragTest {
             return 1f - pixels[500, 600].red to 1f - pixels[500, 776].red
         }
         try {
-            val opening = List(30) { frame() }
+            val opening = List(80) { frame() }
             val full = opening.last().second
             assertTrue(full > 0.02f, "no shadow at all: $full")
             fun check(phase: String, frames: List<Pair<Float, Float>>) {
@@ -207,7 +208,7 @@ class FloatingWindowDragTest {
             }
             check("opening", opening)
             close!!.invoke { closed = true }
-            check("closing", List(12) { frame() })
+            check("closing", List(40) { frame() })
         } finally {
             scene.close()
         }
