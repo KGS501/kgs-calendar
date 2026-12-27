@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,12 +18,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -32,17 +36,25 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
@@ -66,7 +78,12 @@ val WideDialogProperties = DialogProperties(usePlatformDefaultWidth = false)
 
 private val WideDialogMaxWidth = 520.dp
 
-/** An [AlertDialog] in the app's popup style. */
+/**
+ * Material's alert dialog in the app's popup style. Unlike Material's, it gives up its spacing in a
+ * low window, so that a text field stays visible above the keyboard of a phone held sideways.
+ * A [text] that can be higher than a low window has to scroll.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KgsAlertDialog(
     onDismissRequest: () -> Unit,
@@ -79,22 +96,81 @@ fun KgsAlertDialog(
     titleContentColor: Color = WarmInk,
     textContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    AlertDialog(
+    BasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        confirmButton = confirmButton,
         modifier = modifier.wideDialogWidth().dialogEntrance(),
         properties = WideDialogProperties,
-        dismissButton = dismissButton,
-        title = title?.let { content ->
-            { ProvideTextStyle(DialogTitleStyle.copy(fontFamily = LocalAppFontFamily.current)) { content() } }
-        },
-        text = text?.let { content -> { ProvidePopupSurface(content) } },
-        shape = DialogShape,
-        containerColor = containerColor,
-        tonalElevation = 0.dp,
-        titleContentColor = titleContentColor,
-        textContentColor = textContentColor,
-    )
+    ) {
+        Surface(shape = DialogShape, color = containerColor) {
+            BoxWithConstraints(propagateMinConstraints = true) {
+                var typing by remember { mutableStateOf(false) }
+                val room = dialogRoom(maxHeight)
+                val tight = maxHeight < DialogTitleMinHeight
+                Column(Modifier.padding(horizontal = 24.dp, vertical = lerp(10.dp, 24.dp, room))) {
+                    // Above the keyboard of a small phone held sideways, there is no room for more than the field and the buttons.
+                    if (title != null && !(typing && tight)) {
+                        CompositionLocalProvider(LocalContentColor provides titleContentColor) {
+                            ProvideTextStyle(
+                                MaterialTheme.typography.headlineSmall.merge(DialogTitleStyle.copy(fontFamily = LocalAppFontFamily.current)),
+                            ) { Box(Modifier.padding(bottom = lerp(6.dp, 16.dp, room))) { title() } }
+                        }
+                    }
+                    if (text != null) {
+                        CompositionLocalProvider(LocalContentColor provides textContentColor) {
+                            ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                                Box(
+                                    Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(bottom = lerp(8.dp, 24.dp, room))
+                                        .onFocusChanged { typing = it.hasFocus },
+                                ) { ProvidePopupSurface(text) }
+                            }
+                        }
+                    }
+                    DialogButtons(Modifier.align(Alignment.End), confirmButton, dismissButton)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * How much spacing a popup in a window of this height can have: all of it at 1, the least at 0.
+ * A phone held sideways has around 190 dp above its keyboard.
+ */
+internal fun dialogRoom(height: Dp): Float = ((height - 200.dp) / 120.dp).coerceIn(0f, 1f)
+
+private val DialogTitleMinHeight = 180.dp
+
+/** The buttons in a row, or below each other with the main action on top if they are too wide for one. */
+@Composable
+private fun DialogButtons(modifier: Modifier, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
+    ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+        Layout(
+            contents = listOf(dismiss ?: {}, confirm),
+            modifier = modifier,
+        ) { slots, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val (first, last) = slots.map { slot -> slot.map { it.measure(loose) } }
+            val placeables = first + last
+            val gap = 8.dp.roundToPx()
+            val rowWidth = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
+            if (rowWidth <= constraints.maxWidth) {
+                val height = placeables.maxOfOrNull { it.height } ?: 0
+                layout(rowWidth.coerceAtLeast(0), height) {
+                    var x = 0
+                    placeables.forEach { it.placeRelative(x, 0); x += it.width + gap }
+                }
+            } else {
+                val rowGap = 12.dp.roundToPx()
+                val width = placeables.maxOf { it.width }
+                layout(width, placeables.sumOf { it.height } + rowGap * (placeables.size - 1)) {
+                    var y = 0
+                    (last + first).forEach { it.placeRelative(width - it.width, y); y += it.height + rowGap }
+                }
+            }
+        }
+    }
 }
 
 /**

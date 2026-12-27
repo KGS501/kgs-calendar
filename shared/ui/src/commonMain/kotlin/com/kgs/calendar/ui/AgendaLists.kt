@@ -36,7 +36,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -629,7 +632,9 @@ fun CompletedTasksView(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (embedded) Modifier else Modifier.sideCutoutPadding())
-                .padding(top = if (embedded) statusTop + 18.dp else statusTop),
+                .padding(top = if (embedded) statusTop + 18.dp else statusTop)
+                // The list has its own space for the navigation bar.
+                .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
         ) {
             Row(
                 modifier = Modifier

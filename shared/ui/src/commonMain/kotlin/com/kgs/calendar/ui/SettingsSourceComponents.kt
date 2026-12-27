@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -134,7 +135,7 @@ fun AccountFieldDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (edit.field == AccountField.Password) {
                     if (!LocalProMode.current) Text(stringResource(Res.string.change_password_help), fontSize = 14.sp, lineHeight = 20.sp)
                     SecurePasswordField(
@@ -186,7 +187,7 @@ fun CreateServerCalendarDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.create_server_calendar)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ClearableOutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
