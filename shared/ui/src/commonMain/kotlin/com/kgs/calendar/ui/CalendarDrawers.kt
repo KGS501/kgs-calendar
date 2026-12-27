@@ -108,6 +108,10 @@ import kotlin.math.roundToInt
 import com.kgs.calendar.ui.platform.onSecondaryClick
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.unit.Dp
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.desktop.PaneDrawer
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.mutableStateOf
@@ -531,15 +535,33 @@ private fun DrawerGlyph(selected: Boolean, modifier: Modifier = Modifier) {
 fun TaskDrawer(
     visible: Boolean,
     state: CalendarUiState,
+    /** On tablets the drawer is as wide as the pane it becomes when it is pinned ([docking]). */
+    width: Dp = 336.dp,
+    docking: Boolean = false,
     onDismiss: () -> Unit,
     onTaskStatusChanged: (TaskEntity, String) -> Unit,
     onTaskClick: (TaskEntity) -> Unit,
     onShowCompleted: () -> Unit,
     onCreateTask: () -> Unit,
-    /** Pins the sidebar as a permanent pane (the desktop); null where it can't be pinned. */
+    /** Pins the sidebar as a permanent pane (desktop and tablets); null where it can't be pinned. */
     onPin: (() -> Unit)? = null,
     completedInline: Boolean = false,
 ) {
+    if (LocalCalendarChrome.current == CalendarChrome.Tablet) {
+        PaneDrawer(visible = visible, docking = docking, end = true, width = width, onDismiss = onDismiss) {
+            TaskSidebarContent(
+                state = state,
+                onTaskStatusChanged = onTaskStatusChanged,
+                onTaskClick = onTaskClick,
+                onShowCompleted = onShowCompleted,
+                onCreateTask = onCreateTask,
+                pinned = docking,
+                onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
+                completedInline = completedInline,
+            )
+        }
+        return
+    }
     val drawerProgress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(if (visible) 145 else 115, easing = if (visible) MotionStandard else MotionStandardAccelerate),

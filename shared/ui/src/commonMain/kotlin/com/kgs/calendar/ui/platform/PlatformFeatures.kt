@@ -26,6 +26,9 @@ expect object PlatformFeatures {
     /** Vibration on touch (not on the desktop). */
     val haptics: Boolean
 
+    /** The user has asked the system for less motion. */
+    val reducedMotion: Boolean
+
     /** What removing a source and uninstalling the app delete here. */
     val privacyDeleteBody: StringResource
 }

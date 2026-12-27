@@ -5,6 +5,7 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -62,6 +63,10 @@ import com.kgs.calendar.ui.hasTaskToolbarAttention
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopFrame
+import com.kgs.calendar.ui.desktop.FrameSidebar
+import com.kgs.calendar.ui.desktop.PaneDrawer
+import com.kgs.calendar.ui.desktop.PaneSide
+import com.kgs.calendar.ui.MotionLong
 import com.kgs.calendar.ui.desktop.DesktopYearPane
 import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import com.kgs.calendar.ui.desktop.CalendarChrome
@@ -108,8 +113,33 @@ fun CalendarAppScaffold(
     val density = LocalDensity.current
     val quietInteraction = remember { MutableInteractionSource() }
     // Narrow desktop windows have no room for the sidebar and use the phone layout instead.
-    val desktop = LocalCalendarChrome.current == CalendarChrome.Desktop && currentCalendarWindowLayout().widthDp >= DesktopFrameMinWidthDp
+    val chrome = LocalCalendarChrome.current
+    val windowWidth = currentCalendarWindowLayout().widthDp
+    val tablet = chrome == CalendarChrome.Tablet
+    val desktop = tablet || chrome == CalendarChrome.Desktop && windowWidth >= DesktopFrameMinWidthDp
     val paneLayout = LocalPaneLayout.current
+    val fittedPanes = paneLayout.fitted(windowWidth.toFloat())
+    // A tablet's drawer that is being pinned stays where it is until its column has opened below it.
+    var docking by remember(paneLayout) { mutableStateOf<PaneSide?>(null) }
+    LaunchedEffect(docking) {
+        val side = docking ?: return@LaunchedEffect
+        // Counted in frames like the column's own animation, so on a slow device the drawer still outlasts it.
+        animate(0f, 1f, animationSpec = tween(MotionLong)) { _, _ -> }
+        when (side) {
+            PaneSide.Sidebar -> shell.closeDrawer()
+            PaneSide.Tasks -> shell.closeTaskDrawer()
+        }
+        docking = null
+    }
+    if (tablet) {
+        // Turned to an orientation where the column is open already, its drawer has nothing left to show.
+        LaunchedEffect(fittedPanes.sidebarWidthDp == null) {
+            if (fittedPanes.sidebarWidthDp != null && docking == null) shell.closeDrawer()
+        }
+        LaunchedEffect(fittedPanes.tasksWidthDp == null) {
+            if (fittedPanes.tasksWidthDp != null && docking == null) shell.closeTaskDrawer()
+        }
+    }
     // The drawer shows how many items "Recently deleted" holds.
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp),
@@ -317,15 +347,47 @@ fun CalendarAppScaffold(
                     onCreateTask(today, false, SheetOrigin.Calendar)
                 },
                 completedInline = desktop,
-                onPin = if (desktop) {
-                    {
-                        shell.closeTaskDrawer()
-                        paneLayout.pinTasksPane(true)
+                width = if (tablet) (fittedPanes.tasksWidthDp ?: paneLayout.tasksPaneWidthDp).dp else 336.dp,
+                docking = docking == PaneSide.Tasks,
+                onPin = when {
+                    !desktop || !paneLayout.canPinTasks(windowWidth.toFloat()) -> null
+                    tablet -> {
+                        {
+                            docking = PaneSide.Tasks
+                            paneLayout.pinTasksPane(true, windowWidth.toFloat())
+                        }
                     }
-                } else {
-                    null
+                    else -> {
+                        {
+                            shell.closeTaskDrawer()
+                            paneLayout.pinTasksPane(true)
+                        }
+                    }
                 },
             )
+            if (tablet) {
+                val width = (fittedPanes.sidebarWidthDp ?: paneLayout.sidebarWidthDp).dp
+                PaneDrawer(
+                    visible = shell.drawerOpen,
+                    docking = docking == PaneSide.Sidebar,
+                    end = false,
+                    width = width,
+                    onDismiss = shell::closeDrawer,
+                ) {
+                    FrameSidebar(
+                        viewModel, renderState, shell, today,
+                        pinned = docking == PaneSide.Sidebar,
+                        onPinnedChange = if (paneLayout.canPinSidebar(windowWidth.toFloat())) {
+                            {
+                                docking = PaneSide.Sidebar
+                                paneLayout.pinSidebar(true, windowWidth.toFloat())
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
             // The desktop searches in the calendar's column (DesktopSearchPanel).
             if (!desktop) CalendarSearchOverlay(
                 visible = shell.searchOpen,

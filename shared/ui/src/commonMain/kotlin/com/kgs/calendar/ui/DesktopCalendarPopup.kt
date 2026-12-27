@@ -27,14 +27,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.kgs.calendar.ui.platform.PlatformFeatures
+import com.kgs.calendar.ui.platform.appStatusBars
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 // Detail sheets report their actual laid-out height inside the scrollable viewport.
@@ -131,73 +129,6 @@ internal fun popupPlacement(
     } ?: centered
 }
 
-/**
- * Where a floating window is drawn. It belongs at [resting]; it is drawn off from there by how far it
- * still has to glide, past the draft or back from it, so it never disappears in one spot to appear in
- * another. Pointer moves only write where it belongs. One loop, frame by frame, takes the rest of the way
- * down to nothing; it is never started anew while it runs, also when the window turns round in mid-glide.
- */
-@Stable
-internal class PopupMotion(private val scope: CoroutineScope) {
-    var resting by mutableStateOf<Rect?>(null)
-        private set
-    private var behind by mutableStateOf(Rect.Zero)
-    private var speed = Rect.Zero
-    private var gliding = false
-
-    /** Read while placing the window only, so that a drag neither recomposes nor measures it. */
-    val bounds: Rect? get() = resting?.combine(behind) { place, off -> place + off }
-
-    /** Changes only where a side has less room than the window needs. */
-    val size: IntSize by derivedStateOf {
-        bounds?.let { IntSize(it.width.roundToInt(), it.height.roundToInt()) } ?: IntSize.Zero
-    }
-
-    fun moveTo(next: Rect) {
-        resting = next
-    }
-
-    fun glideTo(next: Rect) {
-        val from = bounds
-        resting = next
-        if (from == null) return
-        behind = from.combine(next) { drawn, place -> drawn - place }
-        if (gliding || behind == Rect.Zero) return
-        gliding = true
-        scope.launch {
-            try {
-                var last = withFrameNanos { it }
-                while (!settled()) withFrameNanos { now ->
-                    advance((now - last) / 1e9f)
-                    last = now
-                }
-            } finally {
-                behind = Rect.Zero
-                speed = Rect.Zero
-                gliding = false
-            }
-        }
-    }
-
-    /** A spring without overshoot over [seconds], exact for any frame length. */
-    private fun advance(seconds: Float) {
-        val fade = exp(-GlideRate * seconds)
-        val push = speed.combine(behind) { v, x -> v + GlideRate * x }
-        speed = speed.combine(push) { v, p -> (v - GlideRate * p * seconds) * fade }
-        behind = behind.combine(push) { x, p -> (x + p * seconds) * fade }
-    }
-
-    private fun settled() = listOf(behind.left, behind.top, behind.right, behind.bottom).all { abs(it) < 0.5f }
-
-    private inline fun Rect.combine(other: Rect, with: (Float, Float) -> Float) =
-        Rect(with(left, other.left), with(top, other.top), with(right, other.right), with(bottom, other.bottom))
-
-    private companion object {
-        /** From side to side in about a third of a second. */
-        const val GlideRate = 20f
-    }
-}
-
 /** A floating window being dragged. A draft it mustn't cover may move or go away meanwhile. */
 private class PopupDragSession(private val motion: PopupMotion) {
     private var window = Size.Zero
@@ -220,6 +151,7 @@ private class PopupDragSession(private val motion: PopupMotion) {
     fun start(draft: Rect?) {
         active = true
         pointed = null
+        motion.grab()
         avoid(draft)
     }
 
@@ -227,7 +159,7 @@ private class PopupDragSession(private val motion: PopupMotion) {
         pointed = position
         val drag = drag
         val next = drag?.moveTo(position) ?: free(position)
-        if (drag?.crossed == true) motion.glideTo(next) else motion.moveTo(next)
+        if (drag?.crossed == true) motion.glideTo(next) else motion.follow(next)
     }
 
     /** Whether a drag is going on, which then goes on around the changed [draft] or window. */
@@ -237,13 +169,14 @@ private class PopupDragSession(private val motion: PopupMotion) {
         val position = pointed ?: return true
         val next = drag?.moveTo(position) ?: free(position)
         val before = motion.resting
-        if (before != null && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.moveTo(next)
+        if (before != null && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.place(next)
         return true
     }
 
     /** Lets go of the window, which then settles clear of the draft. Returns where. */
     fun end(): Rect {
         active = false
+        motion.release()
         val here = motion.resting ?: Rect.Zero
         val rest = if (pointed == null) here else drag?.rest() ?: here
         if (rest != here) motion.glideTo(rest)
@@ -264,6 +197,9 @@ private class PopupDragSession(private val motion: PopupMotion) {
 /** How far the pointer pushes a floating window into the draft before it goes over to the other side. */
 private val PushToCross = 96.dp
 
+/** How far a dragged window can fall behind the pointer, however fast that moves. */
+private val MaxTrail = 48.dp
+
 /** A moved draft pushes the window along; from here on it glides instead. */
 private val GlideFrom = 16.dp
 
@@ -276,6 +212,8 @@ internal fun DesktopCalendarPopup(
     dismissOutside: Boolean,
     editor: Boolean,
     preferredHeight: Dp?,
+    // Read when the window opens.
+    weighted: Boolean = !PlatformFeatures.reducedMotion,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val anchors = LocalItemContextMenu.current?.anchors
@@ -284,7 +222,11 @@ internal fun DesktopCalendarPopup(
     val manual = remember { arrayOfNulls<Offset>(1) }
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val motion = remember { PopupMotion(scope) }
+    val density = LocalDensity.current
+    val motion = remember {
+        PopupMotion(maxTrail = with(density) { MaxTrail.toPx() }, weighted = weighted)
+    }
+    LaunchedEffect(motion) { motion.run() }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(145, easing = MotionStandard)) }
     val close: (() -> Unit) -> Unit = { action ->
@@ -299,12 +241,17 @@ internal fun DesktopCalendarPopup(
         }
     }
     BackHandler { if (back != null) back() else close(dismiss) }
-    BoxWithConstraints(Modifier.fillMaxSize().then(modifier)) {
+    // On tablets the window stays clear of the status bar, the navigation bar and the keyboard. Positions
+    // in here start below the status bar, while cards and drafts are known by where they are in the root.
+    val topInset = with(density) { WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding().toPx() }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.appStatusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).then(modifier),
+    ) {
         if (dismissOutside) Box(Modifier.matchParentSize().clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null,
         ) { close(dismiss) })
-        val density = LocalDensity.current
-        val draft = if (editor) anchors?.drafts?.values?.maxByOrNull { it.width * it.height } else null
+        val draft = if (editor) anchors?.drafts?.values?.maxByOrNull { it.width * it.height }?.translate(0f, -topInset) else null
         val window = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val margin = with(density) { 14.dp.toPx() }
         var measuredHeight by remember { mutableIntStateOf(0) }
@@ -331,11 +278,11 @@ internal fun DesktopCalendarPopup(
             if (!dragging.draftChanged(draft)) {
                 val preferred = manual[0] ?: before?.topLeft?.takeIf { editor }
                 val next = popupPlacement(
-                    window, desired, draft ?: clicked.takeIf { preferred == null }, margin,
+                    window, desired, draft ?: clicked?.takeIf { preferred == null }?.translate(0f, -topInset), margin,
                     preferred = preferred, preserveSize = !editor,
                 )
                 val draftMoved = before != null && shown[0] == window && shown[1] == desired
-                if (draftMoved && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.moveTo(next)
+                if (draftMoved && (next.topLeft - before.topLeft).getDistance() > glideFrom) motion.glideTo(next) else motion.place(next)
             }
             shown[0] = window
             shown[1] = desired

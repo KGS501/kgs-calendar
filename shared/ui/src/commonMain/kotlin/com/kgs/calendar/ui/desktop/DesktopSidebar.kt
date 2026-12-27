@@ -54,6 +54,14 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +73,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -121,8 +132,15 @@ internal fun DesktopSidebar(
     onGroupSettings: (String) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    pinned: Boolean = true,
+    /** Pins or unpins the sidebar; null where it always stays (the desktop) or has no room to stay. */
+    onPinnedChange: ((Boolean) -> Unit)? = null,
+    /** Fetches changes now; the desktop has a key for it. */
+    onRefresh: (() -> Unit)? = null,
 ) {
-    Column(modifier = modifier.fillMaxHeight()) {
+    val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Column(modifier = modifier.fillMaxHeight().padding(top = statusTop, bottom = navBottom)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -132,16 +150,31 @@ internal fun DesktopSidebar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             KgsLogoBurstButton(contentDescription = null)
-            Text(
+            // Beside the pin or in a narrow sidebar the name shrinks rather than being cut off.
+            BasicText(
                 "KGS Calendar",
-                fontSize = 20.sp,
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = com.kgs.calendar.ui.theme.LocalAppFontFamily.current ?: FontFamily.SansSerif,
-                color = WarmInk,
+                style = TextStyle(
+                    color = WarmInk,
+                    fontSize = 20.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = com.kgs.calendar.ui.theme.LocalAppFontFamily.current ?: FontFamily.SansSerif,
+                ),
                 maxLines = 1,
                 softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 20.sp, stepSize = 0.5.sp),
+                modifier = Modifier.weight(1f),
             )
+            if (onPinnedChange != null) {
+                IconButton(onClick = { onPinnedChange(!pinned) }, modifier = Modifier.offset(x = 6.dp).size(44.dp)) {
+                    Icon(
+                        if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = stringResource(if (pinned) Res.string.tablet_unpin_sidebar else Res.string.tablet_pin_sidebar),
+                        tint = if (pinned) WarmBrown else WarmInk,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         // The month stays put; only the calendars below it scroll.
         MiniMonth(
@@ -171,6 +204,7 @@ internal fun DesktopSidebar(
                 onGroupSettings = onGroupSettings,
             )
         }
+        if (onRefresh != null) SidebarAction(stringResource(Res.string.refresh), Icons.Default.Refresh, onRefresh)
         SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
         Spacer(Modifier.height(10.dp))
     }
