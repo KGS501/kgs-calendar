@@ -58,6 +58,7 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.format.DateTimeFormatter
 import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -262,6 +263,27 @@ class TabletLayoutTest {
         chrome = CalendarChrome.Desktop
         settle()
         assertTrue(!yearViewShown(), "the year view came back")
+    }
+
+    /** A drag by exactly one day or a little more went back to where it began. */
+    @Test
+    fun aDragEndsOnTheNearestDay() = tablet(740, 840) {
+        select(CalendarViewMode.ThreeDay)
+        ui { viewModel.settings.setMultiDayCount(4) }
+        settle()
+        val timeline = assertNotNull(tagged("timeline-gesture-surface"))
+        val day = (timeline.right - timeline.left - TimeSidebarWidth.value) / 4
+        val wrong = mutableListOf<String>()
+        for (way in listOf(0.3f, 0.9f, 0.98f, 1f, 1.02f, 1.05f, 1.08f, 1.11f, 1.3f, 2f, 2.05f, 2.1f)) {
+            val before = viewModel.uiState.value.selectedDate.toEpochDays().toInt()
+            // The finger's first few pixels only start the drag.
+            val start = Offset(timeline.left + TimeSidebarWidth.value + 20f, timeline.center.y)
+            swipe(start, Offset(start.x + way * day, start.y), rest = 6)
+            repeat(2) { settle() }
+            val moved = before - viewModel.uiState.value.selectedDate.toEpochDays().toInt()
+            if (moved != way.roundToInt()) wrong += "$way days: $moved"
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     /** Turning a phone sideways shows more days, but a window is wider than tall most of the time. */
@@ -533,13 +555,14 @@ internal class Tablet(
         all(owner.unmergedRootSemanticsNode)
     }
 
-    fun swipe(from: Offset, to: Offset) {
+    /** With [rest], the finger lies still for that many frames before it goes up, so nothing is thrown. */
+    fun swipe(from: Offset, to: Offset, rest: Int = 1) {
         touch(PointerEventType.Press, from)
         for (step in 1..12) {
             frames(1)
             touch(PointerEventType.Move, from + (to - from) * (step / 12f))
         }
-        frames(1)
+        frames(rest)
         touch(PointerEventType.Release, to)
     }
 
