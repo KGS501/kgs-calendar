@@ -63,6 +63,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-${{ hashFiles('tools/fetch-robolectric-jars.sh') }}
+
+      - name: Fetch Robolectric's Android jars
+        run: bash tools/fetch-robolectric-jars.sh
+
       # One Gradle invocation shares compilation work when both groups are selected.
       - name: Run selected checks
         env:
