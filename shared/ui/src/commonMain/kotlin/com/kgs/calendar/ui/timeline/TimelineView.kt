@@ -133,6 +133,7 @@ import com.kgs.calendar.ui.calendar.toDayDate
 import com.kgs.calendar.ui.calendar.toDayPage
 import com.kgs.calendar.ui.timeline.fallbackPagerSnapPageLimit
 import com.kgs.calendar.ui.timeline.FullWeekPagerFlingBehavior
+import com.kgs.calendar.ui.timeline.NearestDayFlingBehavior
 import com.kgs.calendar.ui.timeline.FullWeekPagerGestureState
 import com.kgs.calendar.ui.timeline.pagePosition
 import com.kgs.calendar.ui.timeline.timelineSettledPageSelection
@@ -175,6 +176,7 @@ import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import com.kgs.calendar.ui.platform.mouseDragScroll
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import kotlin.math.pow
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -286,6 +288,7 @@ fun TimelineView(
         showCalendarWeeks = state.showCalendarWeeks,
         weekdayLineHeight = with(density) { RegularDayHeaderSizes.weekdayLine.toDp() },
     )
+    val headerRowWidths = if (headerPresentation.mode == TimelineDayHeaderMode.Portrait) null else dayHeaderRowWidths(LocalAppLocale.current)
     val animatedDayHeaderHeight by steadyDpAsState(
         targetValue = headerPresentation.height,
         animationSpec = tween(340, easing = MotionEmphasized),
@@ -436,11 +439,20 @@ fun TimelineView(
             animationSpec = tween(durationMillis = 320, easing = MotionEmphasized),
         )
     }
-    val fallbackPagerFlingBehavior = PagerDefaults.flingBehavior(
+    val pagerFlings = PagerDefaults.flingBehavior(
         state = pagerState,
         pagerSnapDistance = PagerSnapDistance.atMost(fallbackSnapPageLimit),
         snapAnimationSpec = tween(durationMillis = 240, easing = MotionEmphasized),
     )
+    val fallbackPagerFlingBehavior = remember(pagerState, pagerFlings, density) {
+        NearestDayFlingBehavior(
+            pagerState = pagerState,
+            flings = pagerFlings,
+            animationSpec = tween(durationMillis = 240, easing = MotionEmphasized),
+            // The pager's own limit between a drag and a throw.
+            minimumFlingVelocity = with(density) { 400.dp.toPx() },
+        )
+    }
     var programmaticTargetPage by remember { mutableStateOf<Int?>(null) }
     var handledWidgetDateNavigationSerial by remember { mutableStateOf(0) }
     val latestMorphContext by rememberUpdatedState(morphContext)
@@ -1353,6 +1365,7 @@ fun TimelineView(
                     dayHeaderHeight = animatedDayHeaderHeight,
                     weekLabelHeight = animatedWeekLabelHeight,
                     dayHeaderMode = headerPresentation.mode,
+                    dayHeaderRowWidths = headerRowWidths,
                     dayHeaderCompactness = headerCompactness,
                 )
                 }
@@ -1792,6 +1805,36 @@ private val CompactDayHeaderSizes = DayHeaderSizes(32.dp, 11.sp, 13.sp, 17.sp, 1
 
 private fun isCompactDayHeader(width: Dp): Boolean = width < 44.dp
 
+private fun LocalDate.headerWeekday(locale: com.kgs.calendar.time.AppLocale): String =
+    format(DateTimeFormatter.ofPattern("EE", locale)).replace(".", "")
+
+/** How a sideways day header writes the weekday and the date: beside each other, the same smaller, or stacked. */
+private enum class DayHeaderFit { Regular, Small, Stacked }
+
+/** The widths a sideways day header needs for the widest weekday, so that all columns look the same. Measured once for all. */
+private data class DayHeaderRowWidths(val regular: Float, val small: Float) {
+    fun fit(width: Float) = when {
+        width >= regular -> DayHeaderFit.Regular
+        width >= small -> DayHeaderFit.Small
+        else -> DayHeaderFit.Stacked
+    }
+}
+
+@Composable
+private fun dayHeaderRowWidths(locale: com.kgs.calendar.time.AppLocale): DayHeaderRowWidths {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val style = LocalTextStyle.current
+    return remember(measurer, density, style, locale) {
+        val week = LocalDate(2026, 1, 5).let { monday -> (0L until 7L).map { monday.plusDays(it).headerWeekday(locale) } }
+        fun width(text: String, size: Float, weight: FontWeight) =
+            measurer.measure(text, style.copy(fontSize = size.sp, fontWeight = weight), maxLines = 1).size.width
+        fun row(weekdaySize: Float, dateSize: Float, space: Dp) =
+            week.maxOf { width(it, weekdaySize, FontWeight.Bold) } + width("28", dateSize, FontWeight.SemiBold) + with(density) { space.toPx() }
+        DayHeaderRowWidths(regular = row(13f, 19f, 18.dp), small = row(9f, 14f, 8.dp))
+    }
+}
+
 /**
  * [morphCompactness] is set while the timeline zooms between the day and columns with a compact header:
  * 0 draws the regular header, 1 exactly the compact one. Only drawing follows it, nothing is composed or
@@ -1802,6 +1845,7 @@ private fun DayHeader(
     day: LocalDate,
     selected: Boolean,
     mode: TimelineDayHeaderMode,
+    rowWidths: DayHeaderRowWidths?,
     initialWidthPx: Float,
     morphCompactness: (() -> Float)? = null,
     modifier: Modifier = Modifier,
@@ -1811,11 +1855,13 @@ private fun DayHeader(
     var compactWidth by remember { mutableStateOf(isCompactDayHeader(with(density) { initialWidthPx.toDp() })) }
     val compact = morphCompactness == null && compactWidth
     val locale = LocalAppLocale.current
-    val weekday = remember(day, locale) {
-        day.format(DateTimeFormatter.ofPattern("EE", locale)).replace(".", "")
-    }
+    val weekday = remember(day, locale) { day.headerWeekday(locale) }
+    var rowFit by remember(rowWidths) { mutableStateOf(rowWidths?.fit(initialWidthPx)) }
     Box(
-        modifier = modifier.onSizeChanged { compactWidth = isCompactDayHeader(with(density) { it.width.toDp() }) },
+        modifier = modifier.onSizeChanged {
+            compactWidth = isCompactDayHeader(with(density) { it.width.toDp() })
+            rowFit = rowWidths?.fit(it.width.toFloat())
+        },
         contentAlignment = Alignment.Center,
     ) {
         val selectedDayTextColor = if (MaterialTheme.colorScheme.background.isDark()) {
@@ -1890,31 +1936,45 @@ private fun DayHeader(
             }
             TimelineDayHeaderMode.Landscape,
             TimelineDayHeaderMode.LandscapeCompact -> {
-                val landscapeCompact = mode == TimelineDayHeaderMode.LandscapeCompact
+                val small = mode == TimelineDayHeaderMode.LandscapeCompact || rowFit != DayHeaderFit.Regular
                 val horizontalPadding by steadyDpAsState(
-                    targetValue = if (landscapeCompact || compact) 3.dp else 7.dp,
+                    targetValue = if (small) 3.dp else 7.dp,
                     animationSpec = tween(300, easing = MotionEmphasized),
                     label = "dayDateHorizontalPadding",
                 )
                 val weekdaySize by steadyFloatAsState(
-                    targetValue = if (landscapeCompact || compact) 9f else 13f,
+                    targetValue = if (small) 9f else 13f,
                     animationSpec = tween(300, easing = MotionEmphasized),
                     label = "dayDateWeekdaySize",
                 )
                 val dateSize by steadyFloatAsState(
-                    targetValue = if (landscapeCompact || compact) 14f else 19f,
+                    targetValue = if (small) 14f else 19f,
                     animationSpec = tween(300, easing = MotionEmphasized),
                     label = "dayDateDateSize",
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) WarmBrown else Color.Transparent)
-                        .padding(horizontal = horizontalPadding, vertical = 2.dp),
+                val landscapeTextColor = if (selected) selectedDayTextColor else WarmInk
+                val pill = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (selected) WarmBrown else Color.Transparent)
+                if (rowFit == DayHeaderFit.Stacked) {
+                    // Both lines have to fit into a low header, so they don't grow with the font size.
+                    fun size(dp: Float) = with(density) { dp.dp.toSp() }
+                    Column(pill.padding(horizontal = 3.dp, vertical = 1.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(weekday, color = landscapeTextColor, fontWeight = FontWeight.Bold, fontSize = size(9f), lineHeight = size(11f), maxLines = 1)
+                        Text(
+                            day.dayOfMonth.toString(),
+                            color = landscapeTextColor,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = size(14f),
+                            lineHeight = size(16f),
+                            maxLines = 1,
+                        )
+                    }
+                } else Row(
+                    modifier = pill.padding(horizontal = horizontalPadding, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (landscapeCompact || compact) 2.dp else 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (small) 2.dp else 4.dp),
                 ) {
-                    val landscapeTextColor = if (selected) selectedDayTextColor else WarmInk
                     Text(
                         weekday,
                         color = landscapeTextColor,
@@ -1984,6 +2044,7 @@ private fun DayPagerColumn(
     dayHeaderHeight: Dp = DayHeaderHeight,
     weekLabelHeight: Dp = 0.dp,
     dayHeaderMode: TimelineDayHeaderMode = TimelineDayHeaderMode.Portrait,
+    dayHeaderRowWidths: DayHeaderRowWidths? = null,
     dayHeaderCompactness: (() -> Float)? = null,
 ) {
     // Just the day's own content (header + timed grid + cards). The month-cell <-> day morph is
@@ -2003,6 +2064,7 @@ private fun DayPagerColumn(
             day = day,
             selected = day == LocalCalendarTimeSnapshot.current.today,
             mode = dayHeaderMode,
+            rowWidths = dayHeaderRowWidths,
             initialWidthPx = dayWidthPx,
             morphCompactness = dayHeaderCompactness,
             modifier = Modifier

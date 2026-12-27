@@ -37,8 +37,8 @@ private const val DayLaneShare = 0.4f
  * Where no column has enough room beside it, as in the day view, the wireframe takes only a part of
  * its day, at least [minLane] wide. Null when even that isn't enough.
  *
- * Between two equal choices the timeline goes on the way it was just moved ([heading], by its sign),
- * the window stays on its [side], and otherwise the hours stay in sight. With [flip] the window goes to
+ * A timeline that was just moved goes on that way ([heading], by its sign), if there is a place, however far.
+ * Between two equal choices the window stays on its [side], and otherwise the hours stay in sight. With [flip] the window goes to
  * [side] whatever that takes. A day that isn't shown has no place, unless the timeline has to [follow] it.
  */
 internal fun editorSpot(
@@ -81,8 +81,8 @@ internal fun editorSpot(
     }
     val order = compareBy<EditorStand>(
         { flip && it.side != side },
+        { heading != 0 && it.shift != 0 && it.shift.sign != heading.sign },
         { abs(it.shift) },
-        { heading != 0 && it.shift.sign != heading.sign },
         { side != null && it.side != side },
         // With room where it is, the window takes the larger side. Else it leaves the hours in sight.
         { if (it.shift == 0 && it.lane == FullLane) -minOf(area.width, room(slot, it.side)) else 0f },
