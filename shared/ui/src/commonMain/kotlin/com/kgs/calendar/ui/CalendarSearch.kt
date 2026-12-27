@@ -978,7 +978,6 @@ fun SearchResultsList(
         }
     }
     val firstAgendaDate = results.firstNotNullOfOrNull(CalendarSearchResult::date)
-    val agendaDateStackHeight = resolvedAgendaDateStackHeight(density.fontScale)
     val agendaDayElementHeightPx = with(density) {
         resolvedAgendaDatePushDistance(density.fontScale).roundToPx()
     }
@@ -1009,6 +1008,7 @@ fun SearchResultsList(
                 firstVisibleItemIndex = layout.visibleItemsInfo.firstOrNull()?.index ?: 0,
                 // Positions count from below a floating header, where the date overlay starts.
                 viewportStartOffset = layout.viewportStartOffset + topInsetPx,
+                dayPinInset = (-layout.viewportStartOffset - topInsetPx).coerceAtLeast(0),
                 informationContentTopInset = agendaInformationContentTopInsetPx,
                 dayElementHeight = agendaDayElementHeightPx,
                 informationElementHeight = agendaInformationElementHeightPx,
@@ -1037,7 +1037,9 @@ fun SearchResultsList(
         contentPadding = PaddingValues(
             start = listSidePadding,
             top = topInset + if (agendaDateHierarchy) {
-                agendaDateStackHeight + 16.dp + agendaHeaderTopSpacing
+                // As in the agenda: the row it scrolls to rests right below the month, which covers
+                // the past/future divider above that row completely.
+                agendaChronologyPresentation.topHeaderHeight + 6.dp + agendaHeaderTopSpacing
             } else {
                 20.dp
             },
