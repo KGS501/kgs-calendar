@@ -32,6 +32,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kgs.calendar.KgsCalendarApplication
 import com.kgs.calendar.MainActivity
 import com.kgs.calendar.R
+import com.kgs.calendar.data.settings.TabletPanes
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.EventEditPayload
 import com.kgs.calendar.time.*
@@ -87,6 +88,10 @@ class TabletOnDeviceInstrumentedTest {
                 ),
             )
             graph.settingsStore.setSelectedView(CalendarViewMode.Day)
+            // The columns as in a new installation, whatever an earlier test or a person left on the device.
+            for (landscape in listOf(false, true)) {
+                graph.settingsStore.setTabletPanes(landscape, TabletPanes(sidebarWidthDp = 296f, sidebarPinned = landscape, tasksWidthDp = 336f, tasksPinned = false))
+            }
         }
         automation.setRotation(Surface.ROTATION_0)
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -130,11 +135,13 @@ class TabletOnDeviceInstrumentedTest {
     @Test
     fun aHalfTypedEventSurvivesTurningAndASmallWindow() {
         named(context.getString(R.string.create)).performClick()
-        await("the choice") { exists(hasText(context.getString(R.string.new_event))) }
-        first(hasText(context.getString(R.string.new_event))).performClick()
+        await("the choice") { exists(hasText(context.getString(R.string.event))) }
+        first(hasText(context.getString(R.string.event))).performClick()
         await("the editor") { exists(hasSetTextAction()) }
         first(hasSetTextAction()).performClick()
+        settle()
         first(hasSetTextAction()).performTextInput(Draft)
+        await("the typed text") { exists(hasText(Draft)) }
         shot("editor-portrait")
         assertAboveKeyboard("portrait")
 
@@ -293,9 +300,9 @@ class TabletOnDeviceInstrumentedTest {
     private companion object {
         const val EventTitle = "Tablet check"
         const val Draft = "Half typed"
-        const val PinSidebar = "Keep the sidebar open beside the calendar"
-        const val UnpinSidebar = "Close the sidebar"
-        const val PinTasks = "Keep the tasks open beside the calendar"
-        const val UnpinTasks = "Close the tasks pane"
+        const val PinSidebar = "Pin the sidebar"
+        const val UnpinSidebar = "Unpin the sidebar"
+        const val PinTasks = "Pin the tasks"
+        const val UnpinTasks = "Unpin the tasks"
     }
 }

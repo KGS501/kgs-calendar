@@ -96,9 +96,11 @@ fun TaskScheduleEditor(
         if (scheduled) {
             EditorLine(Icons.Default.AccessTime) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(Res.string.all_day), color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                    val allDayLabel = stringResource(Res.string.all_day)
+                    Text(allDayLabel, color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                     Switch(
                         checked = schedule.allDay,
+                        modifier = Modifier.semantics { contentDescription = allDayLabel },
                         onCheckedChange = { allDay ->
                             onScheduleChange(
                                 schedule.copy(

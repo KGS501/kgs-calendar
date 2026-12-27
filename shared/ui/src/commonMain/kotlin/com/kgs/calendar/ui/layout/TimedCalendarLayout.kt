@@ -45,6 +45,7 @@ fun layoutTimedItemsForDay(
     tasks: List<TaskEntity>,
     fontScale: Float = 1f,
     priorityLabels: Boolean = false,
+    sideBySideColumns: Int = 1,
 ): List<TimedCalendarLayout> {
     val pending = buildList {
         events.forEach { event ->
@@ -78,7 +79,7 @@ fun layoutTimedItemsForDay(
         val bottom = maxOf(p.topDp + 4f, p.endMinute / 60f * hourHeightDp)
         TimelineCard(item, key, p.topDp, bottom, headerHeight)
     }
-    return placeTimelineCards(cards).map { (card, column) ->
+    return placeTimelineCards(cards, sideBySideColumns).map { (card, column) ->
         TimedCalendarLayout(card.item, card.item.placement, column)
     }
 }

@@ -391,6 +391,14 @@ fun TimelineView(
         }
     }
     val dayViewportWidthPx = pagerGeometry.viewportWidthPx
+    // In the 1-day view overlapping cards move next to each other as far as there is room. Only the day that
+    // stays does so during a morph.
+    val sideBySideColumns = if (isDayMode) {
+        with(density) { (rawDayViewportWidthPx.toDp() / SideBySideCardMinWidth).toInt() }
+    } else {
+        1
+    }
+    val sideBySideDay = playingMorph?.let { it.days[it.expandSlot] }
     val clampedDayCount = ceil(pagerColumns).roundToInt().coerceIn(1, MAX_MULTI_DAY_COUNT)
     val pagerDayWidthPx = pagerGeometry.dayWidthPx.toFloat()
     val pagerDayStepPx = pagerGeometry.dayStepPx.toFloat()
@@ -842,12 +850,22 @@ fun TimelineView(
         )
     }
 
+    // The day view can't make room by moving a few days. A turned screen may start it anew after several days,
+    // on the first of them, while the wireframe was on a later one. A morph says itself which day it opens.
+    val editorOnScreen = LocalItemContextMenu.current?.anchors?.editor != null
+    val currentDraftDate by rememberUpdatedState(draftEvent?.date)
+    LaunchedEffect(editorOnScreen, isDayMode) {
+        if (!editorOnScreen || !isDayMode || latestMorphContext != null) return@LaunchedEffect
+        val date = currentDraftDate ?: return@LaunchedEffect
+        val away = date.toDayPage() - latestSelectedDate.toDayPage()
+        if (away != 0 && kotlin.math.abs(away) < MAX_MULTI_DAY_COUNT) onDateSelected(date)
+    }
+
     // The wireframe is what the open editor is about: one that isn't on the screen, because the screen
     // was turned or folded or the hours were scrolled elsewhere, comes into sight.
-    val editorOpen = LocalItemContextMenu.current?.anchors?.editor != null
     val latestDraft by rememberUpdatedState(draftEvent)
-    LaunchedEffect(editorOpen, gridViewportHeightPx, initialTimeScrollApplied) {
-        if (!editorOpen || gridViewportHeightPx <= 0 || !initialTimeScrollApplied) return@LaunchedEffect
+    LaunchedEffect(editorOnScreen, gridViewportHeightPx, initialTimeScrollApplied) {
+        if (!editorOnScreen || gridViewportHeightPx <= 0 || !initialTimeScrollApplied) return@LaunchedEffect
         withFrameNanos { }
         val draft = latestDraft?.takeIf { !it.allDay } ?: return@LaunchedEffect
         val hourPx = with(density) { hourHeightDp.dp.toPx() }
@@ -889,8 +907,7 @@ fun TimelineView(
     }
 
     // Expands [day] to the 1-day view, zooming out of its current column in place; null when it isn't shown.
-    fun expandMorph(day: LocalDate): DayMorphContext? {
-        val leftmost = visibleStartDate
+    fun expandMorph(day: LocalDate, leftmost: LocalDate = visibleStartDate): DayMorphContext? {
         val slot = ChronoUnit.DAYS.between(leftmost, day).toInt()
         if (slot !in 0 until multiDayCount) return null
         return DayMorphContext(
@@ -900,6 +917,15 @@ fun TimelineView(
             targetAnchorDate = day,
             targetSelectedDate = day,
         )
+    }
+
+    // The same for the day of an open editor's wireframe. A turned screen shows fewer days and maybe not this
+    // one: it is then their last. Null without an editor, or once the user has left its day behind.
+    fun expandDraftMorph(): DayMorphContext? {
+        val day = draftEvent?.date?.takeIf { editorOnScreen } ?: return null
+        val away = ChronoUnit.DAYS.between(visibleStartDate, day)
+        if (away !in 0 until MAX_MULTI_DAY_COUNT) return null
+        return expandMorph(day, leftmost = visibleStartDate.plusDays((away - multiDayCount + 1).coerceAtLeast(0)))
     }
 
     // Collapses [day] into its column of the days from [anchor] on.
@@ -945,7 +971,7 @@ fun TimelineView(
         val context = when {
             !betweenTimelines || rawDayViewportWidthPx <= 0 -> null
             playing != null -> reversedMorph(playing)
-            selectedView == CalendarViewMode.Day -> expandMorph(state.selectedDate)
+            selectedView == CalendarViewMode.Day -> expandDraftMorph() ?: expandMorph(state.selectedDate)
             // The day is only selected once its column is where it belongs.
             visibleStartDate != state.selectedDate -> null
             else -> collapseMorph(
@@ -1313,6 +1339,7 @@ fun TimelineView(
                     onDetail = onDetail,
                     onGridViewportHeight = { gridViewportHeightPx = it },
                     drawTimedGrid = true,
+                    sideBySideColumns = if (sideBySideDay == null || sideBySideDay == day) sideBySideColumns else 1,
                     dayHeaderHeight = animatedDayHeaderHeight,
                     weekLabelHeight = animatedWeekLabelHeight,
                     dayHeaderMode = headerPresentation.mode,
@@ -1947,6 +1974,7 @@ private fun DayPagerColumn(
     onGridViewportHeight: (Int) -> Unit,
     taskColorMode: TaskColorMode,
     drawTimedGrid: Boolean = true,
+    sideBySideColumns: Int = 1,
     dayHeaderHeight: Dp = DayHeaderHeight,
     weekLabelHeight: Dp = 0.dp,
     dayHeaderMode: TimelineDayHeaderMode = TimelineDayHeaderMode.Portrait,
@@ -2037,6 +2065,7 @@ private fun DayPagerColumn(
                 onTaskMovedAllDay = onTaskMovedAllDay,
                 onDetail = onDetail,
                 drawGrid = drawTimedGrid,
+                sideBySideColumns = sideBySideColumns,
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(0, -timeScroll.value) }
@@ -2051,6 +2080,9 @@ private fun DayPagerColumn(
 
 /** Half the distance between the imagined fingers of a wheel zoom; any positive value works. */
 private const val WheelZoomSpanPx = 100f
+
+/** The least a card gets in the 1-day view when overlapping cards stand side by side. */
+private val SideBySideCardMinWidth = 150.dp
 
 /** How much one wheel notch zooms. */
 private const val WheelZoomStep = 1.18f

@@ -10,10 +10,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -154,7 +152,6 @@ fun KgsModalBottomSheet(
     val bookPosture = foldPosture as? FoldPosture.Book
     val panelSlot = foldPanelSlot(foldPosture, bookPane)
     val scope = rememberCoroutineScope()
-    val quietInteraction = remember { MutableInteractionSource() }
     TransparentNavigationBarEffect()
 
     BoxWithConstraints(
@@ -595,11 +592,7 @@ fun KgsModalBottomSheet(
                         .then(if (dimBackground) Modifier.background(Color.Black.copy(alpha = 0.38f)) else Modifier)
                         .then(
                             if (dismissOnOutsideTap) {
-                                Modifier.clickable(
-                                    interactionSource = quietInteraction,
-                                    indication = null,
-                                    onClick = ::closeSheet,
-                                )
+                                Modifier.dismissArea(onDismiss = ::closeSheet)
                             } else {
                                 Modifier
                             },
@@ -889,7 +882,7 @@ fun KgsModalBottomSheet(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .clickable(interactionSource = quietInteraction, indication = null, onClick = {}),
+                            .blockTaps(),
                     )
                 }
             }

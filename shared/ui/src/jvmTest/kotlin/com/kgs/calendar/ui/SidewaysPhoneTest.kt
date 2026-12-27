@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -94,6 +95,38 @@ class SidewaysPhoneTest {
                 phone.settle()
                 phone.where(Res.string.show_timeline_all_day_section)
             }
+        }
+    }
+
+    /** A screen reader stops at everything that can be tapped, so it needs something to say there. */
+    @Test
+    fun everythingToTapHasAName() = SidewaysPhone(width = 411, height = 900).use { phone ->
+        with(phone) {
+            for (view in listOf(CalendarViewMode.Agenda, CalendarViewMode.Month)) {
+                select(view)
+                settle()
+                checkNames("$view")
+            }
+            tap(where(Res.string.menu).center)
+            settle()
+            checkNames("sidebar")
+            // A calendar's checkbox is called like the calendar, so it can be told apart from the others.
+            assertTrue("Lokal" in toggleNames(), "${toggleNames()}")
+            tap(Offset(400f, 880f))
+            settle()
+            tap(where(Res.string.tasks).center)
+            settle()
+            checkNames("tasks")
+            tap(Offset(10f, 880f))
+            settle()
+            tap(where(Res.string.create).center)
+            settle()
+            checkNames("create menu")
+            tap(whereText(Res.string.event).center)
+            settle()
+            checkNames("editor")
+            tap(where(Res.string.close).center)
+            settle()
         }
     }
 
@@ -227,7 +260,8 @@ private class SidewaysPhone(
     fun check(screen: String) {
         shot("cutout-${if (left > 0) "left" else "right"}-$screen")
         val covered = ui {
-            nodes().filter { it.onScreen() }.mapNotNull { node ->
+            // The dimmed area beside something open is meant to reach under the cutout.
+            nodes().filter { it.onScreen() && it.boundsInRoot.width < width }.mapNotNull { node ->
                 val name = node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
                     ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
                     ?: return@mapNotNull null
@@ -237,6 +271,29 @@ private class SidewaysPhone(
         }
         assertEquals(emptyList(), covered, "Under the cutout: $screen")
     }
+
+    fun checkNames(screen: String) {
+        shot("names-$screen")
+        val unnamed = ui {
+            merged().filter { node ->
+                val name = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                node.onScreen() && node.canBeTapped() && SemanticsProperties.EditableText !in node.config && name.all(String::isBlank)
+            }.map { "${it.boundsInRoot}" }
+        }
+        assertEquals(emptyList(), unnamed, "Without a name: $screen")
+    }
+
+    fun toggleNames(): List<String> = ui {
+        merged().filter { SemanticsProperties.ToggleableState in it.config }.flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+    }
+
+    private fun SemanticsNode.canBeTapped() = SemanticsProperties.HideFromAccessibility !in config &&
+        (SemanticsActions.OnClick in config || SemanticsProperties.ToggleableState in config)
+
+    /** The nodes as a screen reader gets them: a row with its texts is one. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun merged(): List<SemanticsNode> = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
 
     /** A closed drawer stays composed without being placed. */
     private fun SemanticsNode.onScreen() = layoutInfo.isPlaced && boundsInRoot.let { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..height.toFloat() }
