@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -121,7 +122,12 @@ private fun StartupCover(ready: Boolean, leave: Float) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = 1f - leave }
+            .graphicsLayer {
+                alpha = 1f - leave
+                // Drawn into its own layer first: Android 10 joins the plain background with the one of a tablet's
+                // pinned tasks, which then show over the cover.
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center,
     ) {
