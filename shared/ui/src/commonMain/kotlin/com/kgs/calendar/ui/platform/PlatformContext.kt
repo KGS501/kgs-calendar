@@ -81,6 +81,9 @@ expect fun PlatformContext.systemLocale(): AppLocale
 /** The best date pattern for [skeleton] (e.g. "EEEdMMM") in [locale], as Android's DateFormat. */
 expect fun bestDateTimePattern(locale: AppLocale, skeleton: String): String
 
+/** This language for Material's date picker, which otherwise takes the system's on iOS. */
+expect fun AppLocale.toCalendarLocale(): androidx.compose.material3.CalendarLocale
+
 /** Keeps the system navigation bar transparent while a sheet is open (Android). */
 @Composable
 expect fun TransparentNavigationBarEffect()
