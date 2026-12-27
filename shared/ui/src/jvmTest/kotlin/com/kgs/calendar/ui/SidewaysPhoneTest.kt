@@ -54,9 +54,9 @@ class SidewaysPhoneTest {
             }
             select(CalendarViewMode.ThreeDay)
             settle()
-            // The calendar uses the side without a cutout to its edge, and the drawers are as wide as ever.
+            // The space is there once, and only on the cutout's side: the icon keeps its 13 dp inside its button.
             val menu = where(Res.string.menu)
-            assertEquals(left + 4f, menu.left, 1f)
+            assertEquals(left + 13f, menu.left, 1f)
             tap(menu.center)
             settle(); check("sidebar")
             tap(Offset(Width / 2f + 100f, Height - 20f))
