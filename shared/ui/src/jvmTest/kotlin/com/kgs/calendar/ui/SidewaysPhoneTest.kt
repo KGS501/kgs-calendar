@@ -17,13 +17,15 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.data.settings.AppLanguageMode
 import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
 import com.kgs.calendar.domain.model.CalendarViewMode
-import com.kgs.calendar.time.defaultAppLocale
+import com.kgs.calendar.time.appLocaleOf
 import com.kgs.calendar.ui.layout.LocalSideCutout
 import com.kgs.calendar.ui.res.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.nio.file.Files
@@ -36,6 +38,9 @@ import kotlin.test.assertTrue
 private const val Width = 874
 private const val Height = 402
 private const val Cutout = 62
+
+/** The arrow beside the month, with the space around it. */
+private const val MonthArrow = 30f
 
 /** Overdue cards pulse up to 0.9 % of their width beyond their place on each side, and shake by 1.6 dp. */
 private fun pulse(bounds: Rect) = 2f + bounds.width * 0.01f
@@ -54,18 +59,37 @@ class SidewaysPhoneTest {
 
     /** Half of a split screen is wider than high as well, but as narrow as an upright phone. */
     @Test
-    fun theAllDayToggleHasItsOwnPlaceInTheToolbar() {
-        for ((width, fontScale) in listOf(320 to 1f, 360 to 1.15f, 411 to 1f, 520 to 1.3f, 640 to 1f, 874 to 1f)) {
-            SidewaysPhone(width = width, height = 300, fontScale = fontScale).use { phone ->
+    fun theAllDayToggleHasItsOwnPlaceInTheEnglishToolbar() = theAllDayToggleHasItsOwnPlace(AppLanguageMode.English, labelledFrom = 640)
+
+    /** The German label is longer: at 640 dp there is no room for it beside "September". */
+    @Test
+    fun theAllDayToggleHasItsOwnPlaceInTheGermanToolbar() = theAllDayToggleHasItsOwnPlace(AppLanguageMode.German, labelledFrom = 700)
+
+    private fun theAllDayToggleHasItsOwnPlace(language: AppLanguageMode, labelledFrom: Int) {
+        // From wide to narrow: the first one shows how wide the toggle is with its label.
+        var labelled = 0f
+        for ((width, fontScale) in listOf(874 to 1f, 700 to 1f, 640 to 1f, 520 to 1.3f, 411 to 1f, 360 to 1.15f, 320 to 1f)) {
+            SidewaysPhone(width = width, height = 300, fontScale = fontScale, language = language).use { phone ->
                 phone.select(CalendarViewMode.ThreeDay)
+                // The toggle leaves room for the longest month, so it doesn't change from month to month.
+                phone.select(LocalDate(2026, 9, 16))
                 phone.settle()
-                phone.shot("toolbar-$width")
+                phone.shot("toolbar-$language-$width")
                 val toggle = phone.whereTag("landscapeTimelineCompactToggle")
                 val month = phone.whereTag("calendar-toolbar-month", textInside = true)
                 assertTrue(month.right <= toggle.left, "$width dp: the toggle $toggle covers the month $month")
                 val search = phone.where(Res.string.search)
                 assertTrue(toggle.right <= search.left, "$width dp: the toggle $toggle covers the search $search")
-                assertEquals(width >= 640, toggle.width > 60f, "$width dp: $toggle")
+                assertEquals(width >= labelledFrom, toggle.width > 60f, "$width dp: $toggle")
+                if (labelled == 0f) labelled = toggle.width
+                if (width < labelledFrom) {
+                    // An icon only where the label, in the middle, would reach the month's arrow or the buttons.
+                    val left = (width - labelled) / 2
+                    assertTrue(
+                        left < month.right + MonthArrow || width - left > search.left,
+                        "$width dp: the label, $labelled wide, would fit between $month and $search",
+                    )
+                }
                 phone.tap(toggle.center)
                 phone.settle()
                 phone.where(Res.string.show_timeline_all_day_section)
@@ -116,6 +140,8 @@ private class SidewaysPhone(
     private val width: Int = Width,
     private val height: Int = Height,
     fontScale: Float = 1f,
+    /** Set in the app, so a test doesn't depend on the language of the computer it runs on. */
+    private val language: AppLanguageMode = AppLanguageMode.English,
 ) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-phone").toFile()
     private val graph = DesktopAppGraph(folder)
@@ -130,6 +156,7 @@ private class SidewaysPhone(
         runBlocking {
             seedDemoData(graph.repository)
             graph.settingsStore.setColorMode(AppColorMode.Light)
+            graph.settingsStore.setLanguageMode(language)
             graph.settingsStore.setWelcomeCompleted(true)
             graph.settingsStore.dismissWhatsNew()
         }
@@ -168,6 +195,8 @@ private class SidewaysPhone(
 
     fun select(view: CalendarViewMode) = ui { viewModel.selectView(view) }
 
+    fun select(date: LocalDate) = ui { viewModel.selectDate(date) }
+
     fun tap(at: Offset) {
         for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
             ui { scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000, type = PointerType.Touch) }
@@ -188,7 +217,7 @@ private class SidewaysPhone(
 
     /** The topmost node with this name on the screen. */
     private fun find(label: StringResource, names: (SemanticsNode) -> List<String>): Rect {
-        val name = label.text(defaultAppLocale())
+        val name = label.text(appLocaleOf(checkNotNull(language.localeTag)))
         val found = ui { nodes().lastOrNull { name in names(it) && it.onScreen() }?.boundsInRoot }
         if (found == null) shot("missing")
         return assertNotNull(found, "\"$name\" is not on the screen")
