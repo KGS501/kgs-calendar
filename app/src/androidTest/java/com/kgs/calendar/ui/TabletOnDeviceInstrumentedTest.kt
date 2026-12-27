@@ -139,7 +139,9 @@ class TabletOnDeviceInstrumentedTest {
         first(hasText(context.getString(R.string.event))).performClick()
         await("the editor") { exists(hasSetTextAction()) }
         first(hasSetTextAction()).performClick()
+        settle()
         first(hasSetTextAction()).performTextInput(Draft)
+        await("the typed text") { exists(hasText(Draft)) }
         shot("editor-portrait")
         assertAboveKeyboard("portrait")
 
