@@ -108,7 +108,7 @@ fun KgsAlertDialog(
                 val room = dialogRoom(maxHeight)
                 val tight = maxHeight < DialogTitleMinHeight
                 val fieldOnly = typing && maxHeight < DialogButtonsMinHeight
-                Column(Modifier.padding(horizontal = 24.dp, vertical = lerp(10.dp, 24.dp, room))) {
+                Column(Modifier.padding(horizontal = 24.dp, vertical = lerp(6.dp, 24.dp, room))) {
                     // Above the keyboard of a small phone held sideways, there is no room for more than the field and the buttons.
                     if (title != null && !(typing && tight)) {
                         CompositionLocalProvider(LocalContentColor provides titleContentColor) {
