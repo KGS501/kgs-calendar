@@ -520,14 +520,11 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     // Evaluate both keys from the same snapshot so onboarding can never flash release notes.
     val whatsNewPending: Flow<Boolean> = dataStore.data.map { prefs ->
-        val previous = prefs[KEY_LAST_WHATS_NEW]
-        // The V.2.1.0 previews showed these same highlights, the first one under a shorter name.
-        val seen = if (previous == "2.1" || previous == "V.2.1.0") WHATS_NEW_RELEASE else previous
-        prefs[KEY_WELCOME_COMPLETED] == true && seen != WHATS_NEW_RELEASE
+        prefs[KEY_WELCOME_COMPLETED] == true && prefs[KEY_LAST_WHATS_NEW] != WHATS_NEW_MARKER
     }
 
     suspend fun dismissWhatsNew() {
-        dataStore.edit { it[KEY_LAST_WHATS_NEW] = WHATS_NEW_RELEASE }
+        dataStore.edit { it[KEY_LAST_WHATS_NEW] = WHATS_NEW_MARKER }
     }
 
     val welcomeCompleted: Flow<Boolean> = dataStore.data.map { prefs ->
@@ -891,7 +888,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setWelcomeCompleted(completed: Boolean) {
         dataStore.edit {
             it[KEY_WELCOME_COMPLETED] = completed
-            if (completed) it[KEY_LAST_WHATS_NEW] = WHATS_NEW_RELEASE
+            if (completed) it[KEY_LAST_WHATS_NEW] = WHATS_NEW_MARKER
         }
     }
 
@@ -1060,7 +1057,13 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_EVENT_FIELD_ORDER = stringPreferencesKey("event_field_order")
         private val KEY_TASK_FIELD_ORDER = stringPreferencesKey("task_field_order")
         // One set of highlights per feature release, shared by its preview and patch builds.
+        /**
+         * The release "What's new" describes. While it stays the same, every shipped build adds its news to
+         * the page and raises [WHATS_NEW_EDITION], so the page shows up again; a new release starts a new page.
+         */
         const val WHATS_NEW_RELEASE = "V.2.1.1"
+        private const val WHATS_NEW_EDITION = 2
+        private const val WHATS_NEW_MARKER = "$WHATS_NEW_RELEASE/$WHATS_NEW_EDITION"
         private val KEY_LAST_WHATS_NEW = stringPreferencesKey("last_whats_new")
         private val KEY_WELCOME_COMPLETED = booleanPreferencesKey("welcome_completed")
         private val KEY_SHOW_DISABLED_ANDROID_PROVIDER_CALENDARS = booleanPreferencesKey("show_disabled_android_provider_calendars")
