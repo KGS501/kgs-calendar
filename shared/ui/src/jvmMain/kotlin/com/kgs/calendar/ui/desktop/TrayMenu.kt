@@ -312,6 +312,7 @@ private fun AgendaRow(color: Color?, time: String, title: String, muted: Boolean
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.width(TimeColumnWidth),
             )
         }
@@ -407,7 +408,8 @@ private val DividerHeight = 9.dp
 private val LabelHeight = 24.dp
 private val RowHeight = 32.dp
 private val ActionHeight = 36.dp
-private val TimeColumnWidth = 92.dp
+/** Fits "Tomorrow 09:00". */
+private val TimeColumnWidth = 104.dp
 private const val ScreenMargin = 8
 private const val MaxUpcoming = 4
 private const val RevealMs = 160
