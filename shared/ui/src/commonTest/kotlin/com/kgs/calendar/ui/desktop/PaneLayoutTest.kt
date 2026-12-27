@@ -125,6 +125,24 @@ class PaneLayoutTest {
     }
 
     @Test
+    fun aNarrowToolbarLeavesOutTheLeastUsefulFirst() {
+        fun items(width: Int, tasksButton: Boolean = false, fontScale: Float = 1f) = narrowToolbarItems(width.dp, tasksButton, fontScale)
+        assertEquals(null, items(460))
+        assertEquals(null, items(510, tasksButton = true))
+        // Closer together everything still fits beside the default columns in a window 970 dp wide.
+        assertEquals(ToolbarItem.entries - ToolbarItem.Tasks, items(306)?.toList())
+        assertEquals(ToolbarItem.entries, items(459, tasksButton = true)?.toList())
+        assertEquals(setOf(ToolbarItem.Create, ToolbarItem.Search, ToolbarItem.Focus), items(300))
+        assertEquals(setOf(ToolbarItem.Create, ToolbarItem.Tasks), items(200, tasksButton = true))
+        assertEquals(emptySet(), items(104))
+        // Larger text makes the name of the view wider.
+        assertTrue(items(480, fontScale = 1.5f) != null)
+        for (tasksButton in listOf(false, true)) for (width in 104..500) items(width, tasksButton)?.let { shown ->
+            assertTrue(shown.fold(104.dp) { sum, item -> sum + item.width } <= width.dp, "$shown in $width")
+        }
+    }
+
+    @Test
     fun theMonthScrollsInALowSidebar() {
         assertFalse(sidebarMonthScrolls(640.dp, fontScale = 1f))
         assertTrue(sidebarMonthScrolls(480.dp, fontScale = 1f))
