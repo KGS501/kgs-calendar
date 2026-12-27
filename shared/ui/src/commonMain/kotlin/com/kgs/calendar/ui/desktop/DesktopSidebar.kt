@@ -84,6 +84,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgs.calendar.data.local.entity.CollectionEntity
@@ -164,7 +168,7 @@ internal fun DesktopSidebar(
                 maxLines = 1,
                 softWrap = false,
                 // The steps are counted in rounded pixels: a little over 20 makes sure that 20 is one of them.
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 20.1.sp, stepSize = 0.5.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 20.1.sp, stepSize = 0.5.sp),
                 modifier = Modifier.weight(1f),
             )
             if (onPinnedChange != null) {
@@ -178,38 +182,54 @@ internal fun DesktopSidebar(
                 }
             }
         }
-        // The month stays put; only the calendars below it scroll.
-        MiniMonth(
-            selectedDate = state.selectedDate,
-            visibleDays = state.visibleDays(yearViewOpen),
-            firstDayOfWeek = state.firstDayOfWeek,
-            today = today,
-            taskColorMode = state.taskColorMode,
-            observeRange = observeRange,
-            onDateSelected = onDateSelected,
-            modifier = Modifier.padding(horizontal = 14.dp),
-        )
-        Spacer(Modifier.height(22.dp))
-        SidebarHeading(stringResource(Res.string.desktop_calendars))
-        val scroll = rememberScrollState()
-        // The scroll edges fade; no hairlines on top of the fade.
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fadingScroll(scroll)
-                .padding(bottom = 12.dp),
-        ) {
-            CalendarSourceList(
-                state = state,
-                onCollectionVisibleInViews = onCollectionVisibleInViews,
-                onCollectionSettings = onCollectionSettings,
-                onGroupSettings = onGroupSettings,
-            )
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val monthScrolls = sidebarMonthScrolls(maxHeight, LocalDensity.current.fontScale)
+            val outerScroll = rememberScrollState()
+            val listScroll = rememberScrollState()
+            // The month stays put and only the calendars below it scroll, unless that leaves them no room.
+            // It keeps its place in the tree either way, so a resized window keeps the month it shows.
+            // The scroll edges fade; no hairlines on top of the fade.
+            Column(if (monthScrolls) Modifier.fadingScroll(outerScroll) else Modifier) {
+                MiniMonth(
+                    selectedDate = state.selectedDate,
+                    visibleDays = state.visibleDays(yearViewOpen),
+                    firstDayOfWeek = state.firstDayOfWeek,
+                    today = today,
+                    taskColorMode = state.taskColorMode,
+                    observeRange = observeRange,
+                    onDateSelected = onDateSelected,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+                Spacer(Modifier.height(22.dp))
+                SidebarHeading(stringResource(Res.string.desktop_calendars))
+                Column(
+                    modifier = (if (monthScrolls) Modifier else Modifier.weight(1f).fadingScroll(listScroll))
+                        .padding(bottom = 12.dp),
+                ) {
+                    CalendarSourceList(
+                        state = state,
+                        onCollectionVisibleInViews = onCollectionVisibleInViews,
+                        onCollectionSettings = onCollectionSettings,
+                        onGroupSettings = onGroupSettings,
+                    )
+                }
+            }
         }
         if (onRefresh != null) SidebarAction(stringResource(Res.string.refresh), Icons.Default.Refresh, onRefresh)
         SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
         Spacer(Modifier.height(10.dp))
     }
+}
+
+/**
+ * Whether the month scrolls with the calendars, in a sidebar with [height] between its header and its buttons:
+ * where a month that stays put would leave less room than about three calendars take.
+ */
+internal fun sidebarMonthScrolls(height: Dp, fontScale: Float): Boolean {
+    val scale = fontScale.coerceAtLeast(1f)
+    val month = 344.dp + 50.dp * scale
+    val calendars = 170.dp * scale
+    return height < month + calendars
 }
 
 @Composable
@@ -298,24 +318,24 @@ private fun MiniMonth(
             .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AnimatedContent(
-                targetState = month,
-                transitionSpec = {
-                    (slideInVertically(tween(MotionMedium, easing = MotionEmphasized)) { it * direction / 2 } + fadeIn(tween(MotionShort))) togetherWith
-                        (slideOutVertically(tween(MotionShort)) { -it * direction / 2 } + fadeOut(tween(MotionShort)))
-                },
-                label = "miniMonthTitle",
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-            ) { shown ->
-                Text(
-                    shown.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale)).replaceFirstChar { it.titlecase() },
-                    color = WarmInk,
-                    fontSize = 19.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val titleStyle = LocalTextStyle.current.merge(color = WarmInk, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+            BoxWithConstraints(Modifier.weight(1f).padding(start = 8.dp)) {
+                val titlePattern = miniMonthTitlePattern(month.year, titleStyle, constraints.maxWidth, locale)
+                AnimatedContent(
+                    targetState = month,
+                    transitionSpec = {
+                        (slideInVertically(tween(MotionMedium, easing = MotionEmphasized)) { it * direction / 2 } + fadeIn(tween(MotionShort))) togetherWith
+                            (slideOutVertically(tween(MotionShort)) { -it * direction / 2 } + fadeOut(tween(MotionShort)))
+                    },
+                    label = "miniMonthTitle",
+                ) { shown ->
+                    Text(
+                        shown.miniMonthTitle(titlePattern, locale),
+                        style = titleStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             SmallIconButton(Icons.Default.ChevronLeft, stringResource(Res.string.desktop_previous)) {
                 direction = -1
@@ -422,6 +442,20 @@ private fun MiniMonth(
             }
         }
     }
+}
+
+private fun YearMonth.miniMonthTitle(pattern: String, locale: AppLocale): String =
+    format(DateTimeFormatter.ofPattern(pattern, locale)).replaceFirstChar { it.titlecase() }
+
+/** "December 2026", or "Dec 2026" where a month of this year wouldn't fit, so that all of them read alike. */
+@Composable
+private fun miniMonthTitlePattern(year: Int, style: TextStyle, maxWidth: Int, locale: AppLocale): String {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val widest = remember(measurer, density, year, style, locale) {
+        (1..12).maxOf { measurer.measure(YearMonth.of(year, it).miniMonthTitle("LLLL yyyy", locale), style, maxLines = 1).size.width }
+    }
+    return if (widest <= maxWidth) "LLLL yyyy" else "MMM yyyy"
 }
 
 @Composable

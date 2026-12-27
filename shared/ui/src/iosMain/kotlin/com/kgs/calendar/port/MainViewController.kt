@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ExperimentalComposeApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -209,7 +208,6 @@ fun onAppLaunch() {
     }
 }
 
-@OptIn(ExperimentalComposeApi::class)
 fun MainViewController(): UIViewController {
     val graph = IosAppGraph.shared
     graph.reminders.requestPermission()
@@ -225,6 +223,7 @@ fun MainViewController(): UIViewController {
     NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, `object` = null, queue = NSOperationQueue.mainQueue) { _ ->
         graph.sync.onBackground()
     }
-    // Drawing is encoded off the main thread, which also keeps gestures smooth on big iPad screens.
-    return ComposeUIViewController(configure = { parallelRendering = true }) { CalendarRootContent(graph) }
+    // parallelRendering stays off: in Compose 1.10 it uses one drawing context from two threads at once, which now
+    // and then crashes the app (CMP-7598). It can go back on with Compose 1.11, once iosX64 isn't needed.
+    return ComposeUIViewController { CalendarRootContent(graph) }
 }
