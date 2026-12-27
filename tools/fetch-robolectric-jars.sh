@@ -27,8 +27,9 @@ for entry in "${jars[@]}"; do
   fi
   rm -f "$target"
   mkdir -p "$(dirname "$target")"
-  for server in "${servers[@]}"; do
-    if curl --fail --silent --show-error --location --retry 2 --max-time 300 \
+  # No --retry: after a 429 curl waits as long as the server asks, up to an hour, before the next one is tried.
+  for server in "${servers[@]}" "${servers[@]}"; do
+    if curl --fail --silent --show-error --location --max-time 300 \
       --output "$target.part" "$server/$path" && matches "$target.part" "$sum"; then
       mv "$target.part" "$target"
       echo "$version from $server"
