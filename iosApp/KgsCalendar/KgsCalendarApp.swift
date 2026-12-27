@@ -39,8 +39,39 @@ struct KgsCalendarApp: App {
 
 private struct CalendarRoot: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController()
+        let controller = MainViewControllerKt.MainViewController()
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            controller.view.addSubview(WindowControlsSpace())
+        }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+
+/// An invisible view as high as the part of the window's top that iPadOS covers: the status bar, or the buttons of a
+/// window that doesn't fill the screen. It is laid out again whenever that changes, and tells the app.
+@available(iOS 26.0, *)
+private final class WindowControlsSpace: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window else { return }
+        isHidden = true
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            leadingAnchor.constraint(equalTo: window.leadingAnchor),
+            widthAnchor.constraint(equalTo: window.widthAnchor),
+            topAnchor.constraint(equalTo: window.topAnchor),
+            bottomAnchor.constraint(equalTo: window.layoutGuide(for: .safeArea(cornerAdaptation: .vertical)).topAnchor),
+        ])
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let window, let scene = window.windowScene else { return }
+        // Back in full screen, iPadOS keeps reporting the smaller window's safe area until the iPad is turned.
+        let fillsScreen = window.bounds.size == scene.screen.bounds.size
+        let statusBar = fillsScreen ? scene.statusBarManager?.statusBarFrame.height : nil
+        AppInsets_iosKt.updateWindowControlsBottom(points: statusBar ?? bounds.height)
+    }
 }
