@@ -1,9 +1,8 @@
 package com.kgs.calendar.ui
 
 import com.kgs.calendar.data.settings.WidgetWeekSpan
-import com.kgs.calendar.ui.platform.deviceCalendarsName
-import androidx.compose.material.icons.filled.AutoAwesome
 import com.kgs.calendar.ui.platform.PlatformFeatures
+import androidx.compose.material.icons.filled.AutoAwesome
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.foundation.layout.heightIn
@@ -714,7 +713,7 @@ fun SettingsPage(
                         navigateTo(SettingsDestination.AddAccount)
                     }
                     if (PlatformFeatures.deviceCalendars) SourceOptionCard(
-                        title = stringResource(deviceCalendarsName),
+                        title = stringResource(PlatformFeatures.deviceCalendarsName),
                         leadingIcon = if (PlatformFeatures.isIos) Icons.Default.PhoneIphone else Icons.Default.PhoneAndroid,
                         color = SettingsColors.NewItems,
                         chips = listOf(stringResource(Res.string.events) to SourceChipColors.Events, stringResource(Res.string.source_full_sync) to SourceChipColors.FullSync),
@@ -1820,7 +1819,7 @@ private const val CustomDurationOption = -1
 @Composable
 private fun AccountEntity.sourceDescription(collections: List<CollectionEntity>, single: Boolean): String = when {
     id == UiLocalAccountId -> stringResource(Res.string.local_source)
-    isAndroidProviderAccount() -> stringResource(deviceCalendarsName)
+    isAndroidProviderAccount() -> stringResource(PlatformFeatures.deviceCalendarsName)
     sourceType == SourceType.ReadOnlyUrl || username == "Read-only URL" ->
         collections.firstOrNull { it.accountId == id }
             ?.let { readOnlyFeedStatus(this, it) }
