@@ -14,10 +14,14 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -31,6 +35,8 @@ import com.kgs.calendar.time.defaultAppLocale
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopYearViewTag
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.desktop.LocalPaneLayout
+import com.kgs.calendar.ui.desktop.PaneLayoutPreferences
 import com.kgs.calendar.ui.platform.DefaultDesktopShortcuts
 import com.kgs.calendar.ui.platform.DesktopShortcuts
 import com.kgs.calendar.ui.platform.LocalDesktopShortcuts
@@ -208,6 +214,19 @@ class TabletLayoutTest {
         assertTrue(!yearViewShown(), "the year view came back")
     }
 
+    /** The lowest that a desktop window gets, less its title bar. */
+    @Test
+    fun theCalendarsStayReachableInALowWindow() = tablet(1000, 520) {
+        chrome = CalendarChrome.Desktop
+        settle(); shot("low-window")
+        val settings = where(Res.string.app_settings.text(defaultAppLocale()))
+        swipe(from = Offset(150f, 400f), to = Offset(150f, 100f))
+        settle(); shot("low-window-scrolled")
+        val calendar = where("Lokal")
+        assertTrue(calendar.bottom < settings.top, "$calendar is below the button at $settings")
+        assertEquals(settings, where(Res.string.app_settings.text(defaultAppLocale())), "the button scrolled along")
+    }
+
     @Test
     fun theSearchOpensAtTheFirstResultFromToday() {
         // An unfolded foldable, a phone and a desktop window.
@@ -231,23 +250,36 @@ class TabletLayoutTest {
     }
 }
 
-private class Tablet(private val width: Int, private val height: Int) : AutoCloseable {
+/** With [startChrome] Desktop it is a window on Windows instead. Without [demo] the calendar is empty. */
+internal class Tablet(
+    private var width: Int,
+    private var height: Int,
+    // Not named like the property, which the scene has to read.
+    startChrome: CalendarChrome = CalendarChrome.Mobile,
+    demo: Boolean = true,
+) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-tablet").toFile()
     private val graph = DesktopAppGraph(folder)
-    private val viewModel: CalendarViewModel
+    val viewModel: CalendarViewModel
     private lateinit var scene: ImageComposeScene
     private var time = 0L
+    // Its own, so that no test finds the columns another one pinned.
+    private val panes = PaneLayoutPreferences()
+    private val info = object : WindowInfo {
+        override val isWindowFocused = true
+        override var containerSize by mutableStateOf(IntSize(width, height))
+    }
     private val shortcuts = DesktopShortcuts(ShortcutBindings(DefaultDesktopShortcuts, label = ::desktopShortcutLabel, isModifierOnly = ::isDesktopModifierKey))
 
     /** What the platform gives: a large touch screen makes a tablet of [CalendarChrome.Mobile]. */
-    var chrome by mutableStateOf(CalendarChrome.Mobile)
+    var chrome by mutableStateOf(startChrome)
     private val owner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this)
     }
 
     init {
         runBlocking {
-            seedDemoData(graph.repository)
+            if (demo) seedDemoData(graph.repository)
             graph.settingsStore.setColorMode(AppColorMode.Light)
             graph.settingsStore.setWelcomeCompleted(true)
             graph.settingsStore.dismissWhatsNew()
@@ -257,8 +289,8 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
             scene = ImageComposeScene(width, height) {
                 CompositionLocalProvider(
-                    LocalLifecycleOwner provides owner,
-                    LocalCalendarChrome provides chrome,
+                    LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info,
+                    LocalPaneLayout provides panes,
                     LocalDesktopShortcuts provides shortcuts,
                 ) { KgsCalendarApp(viewModel) }
             }
@@ -267,7 +299,7 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         repeat(2) { settle() }
     }
 
-    private fun <T> ui(block: () -> T): T {
+    fun <T> ui(block: () -> T): T {
         var result: Result<T>? = null
         SwingUtilities.invokeAndWait { result = runCatching(block) }
         return result!!.getOrThrow()
@@ -294,6 +326,20 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
 
     private fun touch(type: PointerEventType, at: Offset) =
         ui { scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000, type = PointerType.Touch) }
+
+    fun press(at: Offset) = touch(PointerEventType.Press, at)
+    fun moveTo(at: Offset) = touch(PointerEventType.Move, at)
+    fun release(at: Offset) = touch(PointerEventType.Release, at)
+
+    /** Turns or folds the screen. */
+    fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        ui {
+            info.containerSize = IntSize(width, height)
+            scene.constraints = Constraints.fixed(width, height)
+        }
+    }
 
     fun tap(x: Float, y: Float) {
         touch(PointerEventType.Press, Offset(x, y))
@@ -323,13 +369,22 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         return find("the control \"$name\"") { it.has(SemanticsProperties.ContentDescription) { names -> name in names } }
     }
 
+    /** Where this text is. */
+    fun where(text: String): Rect =
+        find("\"$text\"", bottom = height.toFloat()) { it.has(SemanticsProperties.Text) { texts -> texts.any { found -> found.text == text } } }
+
     /** Taps the first of the titles that is on the screen. */
     fun tapText(vararg titles: String) = find("one of ${titles.toList()}") {
         it.has(SemanticsProperties.Text) { texts -> texts.any { text -> text.text in titles } }
     }.center.let { tap(it.x, it.y) }
 
     /** Where the floating window is, or null without one. */
-    fun window(): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { tag -> tag == KgsModalBottomSheetSurfaceTag } }?.boundsInRoot }
+    fun window(): Rect? = tagged(KgsModalBottomSheetSurfaceTag)
+
+    fun tagged(tag: String): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { name -> name == tag } }?.boundsInRoot }
+
+    /** How far the selected day is from the timeline's first column. */
+    fun offsetOfSelectedDay(): Int? = ui { nodes().firstNotNullOfOrNull { it.config.getOrNull(TimelineSelectedDayOffsetPxSemanticsKey) } }
 
     /** Every text on the screen, or only those in the element with this tag. */
     fun texts(tag: String? = null): List<String> = ui {
@@ -339,9 +394,9 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
         else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
     }
 
-    private fun find(what: String, matches: (SemanticsNode) -> Boolean): Rect {
+    private fun find(what: String, bottom: Float = height - 60f, matches: (SemanticsNode) -> Boolean): Rect {
         // The drawers are drawn after what they cover.
-        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..height - 60f } }
+        val bounds = ui { nodes().filter(matches).map { it.boundsInRoot }.lastOrNull { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..bottom } }
         if (bounds == null) shot("missing")
         return assertNotNull(bounds, "$what is not on the screen")
     }

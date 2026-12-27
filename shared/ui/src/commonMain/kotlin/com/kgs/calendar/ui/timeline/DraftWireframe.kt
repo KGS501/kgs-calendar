@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +98,15 @@ fun DraftEventWireframe(
         animationSpec = tween(110, easing = MotionStandard),
         label = "draftWireframeDragX",
     )
+
+    // On its way to another day, which may be under the editor's window.
+    val anchors = LocalItemContextMenu.current?.anchors
+    val carried = draggingBody && snappedDayDelta != 0
+    if (anchors != null) {
+        SideEffect { anchors.carried = carried }
+        DisposableEffect(anchors) { onDispose { anchors.carried = false } }
+    }
+    val lane = draftLane()
 
     fun Modifier.draftDrag(mode: DraftDragMode): Modifier = pointerInput(hourHeightDp, dayWidthPx, mode, gridViewportHeightPx) {
         coroutineScope {
@@ -218,7 +229,7 @@ fun DraftEventWireframe(
                     with(density) { (topDp - visualTopInsetDp).dp.roundToPx() },
                 )
             }
-            .fillMaxWidth()
+            .inLane(lane)
             .height(touchHeightDp.dp)
             .reportDraftBounds {
                 // Only the part of the grid on the screen counts, however tall the draft is.
