@@ -103,7 +103,7 @@ class SidewaysPhoneTest {
     @Test
     fun everythingToTapHasAName() = SidewaysPhone(width = 411, height = 900).use { phone ->
         with(phone) {
-            for (view in listOf(CalendarViewMode.Agenda, CalendarViewMode.Month)) {
+            for (view in CalendarViewMode.entries) {
                 select(view)
                 settle()
                 checkNames("$view")
