@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.kgs.calendar.R
 import com.kgs.calendar.data.settings.WidgetTaskSortMode
+import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.widget.model.widgetLabel
 import kotlinx.datetime.LocalDate
 
@@ -19,10 +20,21 @@ internal fun RemoteViews.bindTasksSortButtonState(
     appWidgetId: Int,
     mode: WidgetTaskSortMode,
     widthDp: Float,
+    iconOnly: Boolean = false,
 ) {
     setDisplayedChild(R.id.widget_sort_label_flipper, mode.ordinal)
+    setViewVisibility(R.id.widget_sort_label_flipper, if (iconOnly) View.GONE else View.VISIBLE)
+    setContentDescription(R.id.widget_sort, mode.widgetLabel(context))
+    // The icon keeps its margin towards the label, so uneven padding centres it.
+    setViewPadding(
+        R.id.widget_sort,
+        context.dpToPx(if (iconOnly) 9 else 13),
+        0,
+        context.dpToPx(if (iconOnly) 4 else 13),
+        0,
+    )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        setViewLayoutWidth(R.id.widget_sort, widthDp, TypedValue.COMPLEX_UNIT_DIP)
+        setViewLayoutWidth(R.id.widget_sort, if (iconOnly) SortIconButtonWidthDp else widthDp, TypedValue.COMPLEX_UNIT_DIP)
     }
     val sortPendingIntent = WidgetPendingIntents(context).tasksSortPendingIntent(appWidgetId)
     setOnClickPendingIntent(R.id.widget_sort, sortPendingIntent)
@@ -32,6 +44,12 @@ internal fun RemoteViews.bindTasksSortButtonState(
     setOnClickPendingIntent(R.id.widget_sort_label_priority, sortPendingIntent)
     setOnClickPendingIntent(R.id.widget_sort_label_status, sortPendingIntent)
 }
+
+private const val SortIconButtonWidthDp = 35f
+
+/** Whether the header, without its title, is too narrow for a sort button of [buttonWidthDp] beside the "+". */
+internal fun tasksSortNeedsIconOnly(widgetWidthDp: Int, buttonWidthDp: Float): Boolean =
+    widgetWidthDp < 12f + buttonWidthDp + 8f + 34f + 12f
 
 internal fun WidgetTaskSortMode.widgetButtonWidthDp(context: Context): Float {
     val density = context.resources.displayMetrics.density.coerceAtLeast(1f)

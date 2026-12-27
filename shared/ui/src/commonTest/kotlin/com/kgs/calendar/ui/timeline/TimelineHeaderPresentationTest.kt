@@ -22,6 +22,20 @@ class TimelineHeaderPresentationTest {
     }
 
     @Test
+    fun portraitGrowsWithTheFontSizeSoTheDateIsNotCut() {
+        fun header(line: Int, weeks: Boolean = false) = timelineHeaderPresentation(
+            isLandscape = false,
+            landscapeCompactRequested = false,
+            showCalendarWeeks = weeks,
+            weekdayLineHeight = line.dp,
+        ).height
+
+        assertEquals(56.dp, header(14))
+        assertEquals(64.dp, header(24))
+        assertEquals(92.dp, header(24, weeks = true))
+    }
+
+    @Test
     fun normalLandscapePlacesDayAndDateInline() {
         val presentation = timelineHeaderPresentation(
             isLandscape = true,

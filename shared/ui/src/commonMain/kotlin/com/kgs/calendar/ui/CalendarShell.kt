@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,8 +88,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -812,13 +817,18 @@ private fun CalendarToolbar(
         showCalendarWeeks = state.selectedView.group() == CalendarViewGroup.Timeline &&
             state.showCalendarWeeks,
     )
-    Box(
+    val labelledToggleMinWidth = if (showTimelineCompactControl) labelledTimelineToggleMinWidth() else 0.dp
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("calendar-toolbar")
             .zIndex(30f)
             .height(58.dp + statusTop)
     ) {
+        // Without room in the middle the toggle is an icon among the buttons, and the month makes way.
+        val toggleInRow = showTimelineCompactControl && maxWidth < labelledToggleMinWidth
+        val shortMonth = toggleInRow && maxWidth < 420.dp
+        val showMonthChevron = monthToggleEnabled && !(toggleInRow && maxWidth < 360.dp)
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -851,8 +861,8 @@ private fun CalendarToolbar(
                         CalendarViewMode.Month -> state.selectedDate.year.toString()
                         CalendarViewMode.Agenda -> com.kgs.calendar.ui.res.stringResource(Res.string.agenda)
                         else -> state.selectedDate.format(
-                            DateTimeFormatter.ofPattern("MMMM", LocalAppLocale.current),
-                        )
+                            DateTimeFormatter.ofPattern(if (shortMonth) "MMM" else "MMMM", LocalAppLocale.current),
+                        ).removeSuffix(".")
                     },
                     transitionSpec = {
                         ((
@@ -867,17 +877,14 @@ private fun CalendarToolbar(
                 ) { month ->
                     Text(
                         text = month,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = toolbarMonthStyle(),
                         color = WarmInk,
-                        fontSize = 26.sp,
-                        lineHeight = 30.sp,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 AnimatedVisibility(
-                    visible = monthToggleEnabled,
+                    visible = showMonthChevron,
                     enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
                     exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
                 ) {
@@ -896,6 +903,13 @@ private fun CalendarToolbar(
                             .graphicsLayer { rotationZ = chevronRotation },
                     )
                 }
+            }
+            AnimatedVisibility(
+                visible = toggleInRow,
+                enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
+                exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
+            ) {
+                TimelineCompactToggle(timelineCompact, showLabel = false, onClick = onTimelineCompactToggle)
             }
             IconButton(onClick = onSearch, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.search))) {
                 Icon(
@@ -944,7 +958,7 @@ private fun CalendarToolbar(
             contentAlignment = Alignment.Center,
         ) {
             AnimatedVisibility(
-                visible = showTimelineCompactControl,
+                visible = showTimelineCompactControl && !toggleInRow,
                 enter = slideInVertically(
                     initialOffsetY = { -it * 2 },
                     animationSpec = tween(360, easing = MotionEmphasized),
@@ -954,54 +968,100 @@ private fun CalendarToolbar(
                     animationSpec = tween(240, easing = MotionStandardAccelerate),
                 ) + fadeOut(tween(150, easing = MotionStandardAccelerate)),
             ) {
-                AnimatedContent(
-                    targetState = timelineCompact,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.92f, animationSpec = tween(220, easing = MotionEmphasized)) + fadeIn(tween(160))) togetherWith
-                            (scaleOut(targetScale = 0.92f, animationSpec = tween(180, easing = MotionStandardAccelerate)) + fadeOut(tween(120)))
-                    },
-                    label = "landscapeTimelineCompactAction",
-                ) { compact ->
-                    val actionLabel = com.kgs.calendar.ui.res.stringResource(
-                        if (compact) Res.string.show_timeline_all_day_section else Res.string.hide_timeline_all_day_section,
-                    )
-                    val pillShape = RoundedCornerShape(percent = 50)
-                    val pillBackground = multiDayCountRailColor()
-                    val pillContent = if (pillBackground.isDark()) {
-                        androidx.compose.ui.graphics.Color.White
-                    } else {
-                        androidx.compose.ui.graphics.Color(0xFF1C1A18)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .testTag("landscapeTimelineCompactToggle")
-                            .height(28.dp)
-                            .clip(pillShape)
-                            .background(pillBackground)
-                            .desktopTooltip(actionLabel)
-                            .clickable(onClick = onTimelineCompactToggle)
-                            .padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (compact) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
-                            contentDescription = actionLabel,
-                            tint = pillContent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = actionLabel,
-                            color = pillContent,
-                            fontSize = 12.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                TimelineCompactToggle(timelineCompact, showLabel = true, onClick = onTimelineCompactToggle)
             }
         }
+    }
+}
+
+/** Hides or shows the all-day section of a timeline in a low window. */
+@Composable
+private fun TimelineCompactToggle(compact: Boolean, showLabel: Boolean, onClick: () -> Unit) {
+    AnimatedContent(
+        targetState = compact,
+        transitionSpec = {
+            (scaleIn(initialScale = 0.92f, animationSpec = tween(220, easing = MotionEmphasized)) + fadeIn(tween(160))) togetherWith
+                (scaleOut(targetScale = 0.92f, animationSpec = tween(180, easing = MotionStandardAccelerate)) + fadeOut(tween(120)))
+        },
+        label = "landscapeTimelineCompactAction",
+    ) { isCompact ->
+        val actionLabel = stringResource(
+            if (isCompact) Res.string.show_timeline_all_day_section else Res.string.hide_timeline_all_day_section,
+        )
+        val pillBackground = multiDayCountRailColor()
+        val pillContent = if (pillBackground.isDark()) {
+            androidx.compose.ui.graphics.Color.White
+        } else {
+            androidx.compose.ui.graphics.Color(0xFF1C1A18)
+        }
+        Row(
+            modifier = Modifier
+                .testTag("landscapeTimelineCompactToggle")
+                .height(28.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(pillBackground)
+                .desktopTooltip(actionLabel)
+                .clickable(onClick = onClick)
+                .padding(horizontal = if (showLabel) TimelineCompactTogglePadding else 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TimelineCompactToggleSpacing),
+        ) {
+            Icon(
+                imageVector = if (isCompact) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                contentDescription = actionLabel,
+                tint = pillContent,
+                modifier = Modifier.size(TimelineCompactToggleIconSize),
+            )
+            if (showLabel) {
+                Text(
+                    text = actionLabel,
+                    color = pillContent,
+                    style = timelineCompactToggleStyle(),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private val TimelineCompactTogglePadding = 11.dp
+private val TimelineCompactToggleSpacing = 5.dp
+private val TimelineCompactToggleIconSize = 16.dp
+
+@Composable
+private fun timelineCompactToggleStyle() = LocalTextStyle.current.copy(
+    fontSize = 12.sp,
+    lineHeight = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+)
+
+@Composable
+private fun toolbarMonthStyle() = MaterialTheme.typography.headlineLarge.copy(
+    fontSize = 26.sp,
+    lineHeight = 30.sp,
+    fontWeight = FontWeight.SemiBold,
+)
+
+/** The narrowest toolbar whose middle has room for the labelled toggle, beside every month's name and the buttons. */
+@Composable
+private fun labelledTimelineToggleMinWidth(): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val locale = LocalAppLocale.current
+    val monthStyle = toolbarMonthStyle()
+    val toggleStyle = timelineCompactToggleStyle()
+    val hide = stringResource(Res.string.hide_timeline_all_day_section)
+    val show = stringResource(Res.string.show_timeline_all_day_section)
+    return remember(measurer, density, locale, monthStyle, toggleStyle, hide, show) {
+        fun width(text: String, style: TextStyle) =
+            with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() }
+        val format = DateTimeFormatter.ofPattern("MMMM", locale)
+        val month = (1..12).maxOf { width(LocalDate(2026, it, 1).format(format), monthStyle) }
+        val toggle = maxOf(width(hide, toggleStyle), width(show, toggleStyle)) +
+            TimelineCompactToggleIconSize + TimelineCompactToggleSpacing + TimelineCompactTogglePadding * 2
+        // The menu button, the month and its chevron on the left; four buttons on the right.
+        val side = maxOf(4.dp + 42.dp + 2.dp + 4.dp + month + 2.dp + 20.dp + 4.dp, 40.dp * 4 + 2.dp * 3 + 8.dp)
+        toggle + (side + 4.dp) * 2
     }
 }
 

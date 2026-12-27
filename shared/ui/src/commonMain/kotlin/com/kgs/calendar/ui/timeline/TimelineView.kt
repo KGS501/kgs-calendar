@@ -283,6 +283,7 @@ fun TimelineView(
         isLandscape = isLandscape,
         landscapeCompactRequested = landscapeCompactRequested,
         showCalendarWeeks = state.showCalendarWeeks,
+        weekdayLineHeight = with(density) { RegularDayHeaderSizes.weekdayLine.toDp() },
     )
     val animatedDayHeaderHeight by steadyDpAsState(
         targetValue = headerPresentation.height,
@@ -1700,7 +1701,7 @@ private class DayHeaderSizes(
     val dayLine: TextUnit,
 )
 
-private val RegularDayHeaderSizes = DayHeaderSizes(40.dp, 14.sp, 16.sp, 22.sp, 24.sp)
+private val RegularDayHeaderSizes = DayHeaderSizes(PortraitDayCircleSize, 14.sp, 16.sp, 22.sp, 24.sp)
 private val CompactDayHeaderSizes = DayHeaderSizes(32.dp, 11.sp, 13.sp, 17.sp, 19.sp)
 
 private fun isCompactDayHeader(width: Dp): Boolean = width < 44.dp
@@ -1743,16 +1744,20 @@ private fun DayHeader(
                     weekday,
                     color = if (selected) WarmBrown else WarmInk,
                     fontWeight = FontWeight.Bold,
-                    modifier = if (morphCompactness == null) Modifier else Modifier.graphicsLayer {
-                        val regular = RegularDayHeaderSizes
-                        val target = CompactDayHeaderSizes
-                        val progress = morphCompactness()
-                        val scale = lerp(1f, target.weekdayFont.value / regular.weekdayFont.value, progress)
-                        scaleX = scale
-                        scaleY = scale
-                        // The header is centred, so the weekday's middle is half a circle above it.
-                        translationY = progress * (regular.circle - target.circle).toPx() / 2f
-                    },
+                    // The font itself is a little higher than its line, which would push the circle out of the header.
+                    modifier = Modifier
+                        .height(with(density) { sizes.weekdayLine.toDp() })
+                        .wrapContentHeight(unbounded = true)
+                        .then(if (morphCompactness == null) Modifier else Modifier.graphicsLayer {
+                            val regular = RegularDayHeaderSizes
+                            val target = CompactDayHeaderSizes
+                            val progress = morphCompactness()
+                            val scale = lerp(1f, target.weekdayFont.value / regular.weekdayFont.value, progress)
+                            scaleX = scale
+                            scaleY = scale
+                            // The header is centred, so the weekday's middle is half a circle above it.
+                            translationY = progress * (regular.circle - target.circle).toPx() / 2f
+                        }),
                     fontSize = sizes.weekdayFont,
                     lineHeight = sizes.weekdayLine,
                     maxLines = 1,

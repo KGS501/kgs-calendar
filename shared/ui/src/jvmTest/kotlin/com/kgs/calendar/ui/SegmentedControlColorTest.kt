@@ -22,6 +22,7 @@ import com.kgs.calendar.ui.theme.SharedCalendarTheme
 import com.kgs.calendar.ui.theme.calendarColorScheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
@@ -29,6 +30,13 @@ import org.jetbrains.skia.Bitmap
 private const val TypeSwitchY = 149
 
 class SegmentedControlColorTest {
+    /** Before Android 12 there are no wallpaper colours to follow. */
+    @Test
+    fun withoutDynamicColorsTheSystemThemeStillFollowsTheDarkMode() {
+        assertTrue(calendarColorScheme(AppThemeMode.SystemDynamic, true).background.isDark())
+        assertFalse(calendarColorScheme(AppThemeMode.SystemDynamic, false).background.isDark())
+    }
+
     private val ownThemes = AppThemeMode.entries - AppThemeMode.SystemDynamic
 
     private fun <T> render(theme: AppThemeMode, dark: Boolean, dynamicPrimary: Color? = null, read: (Bitmap) -> T): T {
