@@ -51,6 +51,7 @@ import com.kgs.calendar.ui.platform.ShortcutBindings
 import com.kgs.calendar.ui.platform.desktopShortcutLabel
 import com.kgs.calendar.ui.platform.isDesktopModifierKey
 import com.kgs.calendar.ui.res.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
@@ -519,7 +520,8 @@ internal class Tablet(
         viewModel = graph.createViewModel()
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
-            scene = ImageComposeScene(width, height, Density(1f, fontScale)) {
+            // On the UI thread, as in the apps. By default, coroutines go on where their delay ended, and the pulse would lock up with a frame.
+            scene = ImageComposeScene(width, height, Density(1f, fontScale), coroutineContext = Dispatchers.Main.immediate) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info,
                     LocalPaneLayout provides panes,

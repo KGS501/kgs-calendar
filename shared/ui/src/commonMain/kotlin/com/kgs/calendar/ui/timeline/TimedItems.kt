@@ -7,11 +7,6 @@ import kotlinx.datetime.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -1013,6 +1008,9 @@ fun Modifier.taskPriorityMotion(
     expandHorizontally: Boolean = true,
 ): Modifier = priorityMotion(rememberPriorityMotion(priority), color, expandHorizontally)
 
+/** Three swings of the shake. At the 30 steps a second of [PriorityClock] each swing is three steps, so that all are alike. */
+private const val PriorityShakeMillis = 300L
+
 /** The running pulse of a card, for the card itself and for the gap around it. Read it only while drawing. */
 private class PriorityMotion(val intensity: Float, private val pulseState: State<Float>, private val shakePhase: State<Float>?) {
     val pulse: Float get() = pulseState.value
@@ -1027,45 +1025,22 @@ private fun rememberPriorityMotion(priority: Int?): PriorityMotion? {
     val intensity = taskPriorityIntensity(priority)
     if (intensity <= 0f) return null
     val duration = (1050 - (intensity * 420f)).roundToInt().coerceAtLeast(520)
-    val pulseState: State<Float>
-    val shakePhase: State<Float>?
-    val clock = LocalPriorityClock.current
-    if (clock != null) {
-        if (!androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) return null
-        DisposableEffect(clock) {
-            clock.subscribe()
-            onDispose { clock.unsubscribe() }
-        }
-        pulseState = remember(clock, duration) {
-            androidx.compose.runtime.derivedStateOf {
-                val phase = (clock.millis.longValue % (duration * 2)) / duration.toFloat()
-                MotionStandard.transform(if (phase > 1f) 2f - phase else phase)
-            }
-        }
-        shakePhase = if (priority == 1) remember(clock) {
-            androidx.compose.runtime.derivedStateOf { (clock.millis.longValue % 260) / 260f }
-        } else null
-    } else {
-        val transition = rememberInfiniteTransition(label = "taskPriorityMotion")
-        pulseState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = duration, easing = MotionStandard),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "taskPriorityPulseValue",
-        )
-        shakePhase = if (priority == 1) transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(260, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "taskPriorityShakePhase",
-        ) else null
+    val clock = LocalPriorityClock.current ?: return null
+    // On phones, menus and popups take the focus as well; the card would jump each time one opens.
+    if (clock.desktop && !androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) return null
+    DisposableEffect(clock) {
+        clock.subscribe()
+        onDispose { clock.unsubscribe() }
     }
+    val pulseState = remember(clock, duration) {
+        androidx.compose.runtime.derivedStateOf {
+            val phase = (clock.millis.longValue % (duration * 2)) / duration.toFloat()
+            MotionStandard.transform(if (phase > 1f) 2f - phase else phase)
+        }
+    }
+    val shakePhase = if (priority == 1) remember(clock) {
+        androidx.compose.runtime.derivedStateOf { (clock.millis.longValue % PriorityShakeMillis) / PriorityShakeMillis.toFloat() }
+    } else null
     return remember(intensity, pulseState, shakePhase) { PriorityMotion(intensity, pulseState, shakePhase) }
 }
 
