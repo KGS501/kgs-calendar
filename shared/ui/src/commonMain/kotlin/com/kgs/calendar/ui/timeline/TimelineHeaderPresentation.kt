@@ -21,14 +21,19 @@ data class TimelineHeaderPresentation(
     val showAllDaySection: Boolean,
 )
 
+/** The date's circle in a portrait header, below the weekday. */
+internal val PortraitDayCircleSize = 40.dp
+
+/** [weekdayLineHeight] is the height of the portrait header's weekday, which grows with the font size. */
 fun timelineHeaderPresentation(
     isLandscape: Boolean,
     landscapeCompactRequested: Boolean,
     showCalendarWeeks: Boolean = false,
+    weekdayLineHeight: Dp = 16.dp,
 ): TimelineHeaderPresentation = when {
     !isLandscape -> TimelineHeaderPresentation(
         mode = TimelineDayHeaderMode.Portrait,
-        height = 56.dp + if (showCalendarWeeks) 28.dp else 0.dp,
+        height = maxOf(56.dp, PortraitDayCircleSize + weekdayLineHeight) + if (showCalendarWeeks) 28.dp else 0.dp,
         weekLabelHeight = if (showCalendarWeeks) 28.dp else 0.dp,
         weekLabelTopOffset = if (showCalendarWeeks) (-10).dp else 0.dp,
         allowTopOverflow = showCalendarWeeks,

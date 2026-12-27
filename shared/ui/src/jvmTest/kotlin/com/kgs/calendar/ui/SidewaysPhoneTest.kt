@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -30,6 +31,7 @@ import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 private const val Width = 874
 private const val Height = 402
@@ -45,6 +47,27 @@ class SidewaysPhoneTest {
 
     @Test
     fun nothingToReadOrTapIsUnderACutoutOnTheRight() = everyScreenIsClear(left = 0, right = Cutout)
+
+    /** Half of a split screen is wider than high as well, but as narrow as an upright phone. */
+    @Test
+    fun theAllDayToggleHasItsOwnPlaceInTheToolbar() {
+        for ((width, fontScale) in listOf(320 to 1f, 360 to 1.15f, 411 to 1f, 520 to 1.3f, 640 to 1f, 874 to 1f)) {
+            SidewaysPhone(width = width, height = 300, fontScale = fontScale).use { phone ->
+                phone.select(CalendarViewMode.ThreeDay)
+                phone.settle()
+                phone.shot("toolbar-$width")
+                val toggle = phone.whereTag("landscapeTimelineCompactToggle")
+                val month = phone.whereTag("calendar-toolbar-month", textInside = true)
+                assertTrue(month.right <= toggle.left, "$width dp: the toggle $toggle covers the month $month")
+                val search = phone.where(Res.string.search)
+                assertTrue(toggle.right <= search.left, "$width dp: the toggle $toggle covers the search $search")
+                assertEquals(width >= 640, toggle.width > 60f, "$width dp: $toggle")
+                phone.tap(toggle.center)
+                phone.settle()
+                phone.where(Res.string.show_timeline_all_day_section)
+            }
+        }
+    }
 
     private fun everyScreenIsClear(left: Int, right: Int) = SidewaysPhone(left, right).use { phone ->
         with(phone) {
@@ -83,7 +106,13 @@ class SidewaysPhoneTest {
     }
 }
 
-private class SidewaysPhone(private val left: Int, private val right: Int) : AutoCloseable {
+private class SidewaysPhone(
+    private val left: Int = 0,
+    private val right: Int = 0,
+    private val width: Int = Width,
+    private val height: Int = Height,
+    fontScale: Float = 1f,
+) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-phone").toFile()
     private val graph = DesktopAppGraph(folder)
     private val viewModel: CalendarViewModel
@@ -103,7 +132,7 @@ private class SidewaysPhone(private val left: Int, private val right: Int) : Aut
         viewModel = graph.createViewModel()
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
-            scene = ImageComposeScene(Width, Height) {
+            scene = ImageComposeScene(width, height, Density(1f, fontScale)) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner,
                     LocalSideCutout provides WindowInsets(left = left, right = right),
@@ -147,6 +176,12 @@ private class SidewaysPhone(private val left: Int, private val right: Int) : Aut
     fun whereText(label: StringResource): Rect =
         find(label) { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
 
+    fun whereTag(tag: String, textInside: Boolean = false): Rect = ui {
+        val tagged = nodes().last { it.config.getOrNull(SemanticsProperties.TestTag) == tag && it.onScreen() }
+        val node = if (textInside) all(tagged).last { SemanticsProperties.Text in it.config } else tagged
+        node.boundsInRoot
+    }
+
     /** The topmost node with this name on the screen. */
     private fun find(label: StringResource, names: (SemanticsNode) -> List<String>): Rect {
         val name = label.text(defaultAppLocale())
@@ -164,23 +199,22 @@ private class SidewaysPhone(private val left: Int, private val right: Int) : Aut
                     ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
                     ?: return@mapNotNull null
                 val bounds = node.boundsInRoot
-                "$name $bounds".takeIf { name.isNotBlank() && (bounds.left < left - pulse(bounds) || bounds.right > Width - right + pulse(bounds)) }
+                "$name $bounds".takeIf { name.isNotBlank() && (bounds.left < left - pulse(bounds) || bounds.right > width - right + pulse(bounds)) }
             }
         }
         assertEquals(emptyList(), covered, "Under the cutout: $screen")
     }
 
     /** A closed drawer stays composed without being placed. */
-    private fun SemanticsNode.onScreen() = layoutInfo.isPlaced && boundsInRoot.let { !it.isEmpty && it.center.x in 0f..Width.toFloat() && it.center.y in 0f..Height.toFloat() }
+    private fun SemanticsNode.onScreen() = layoutInfo.isPlaced && boundsInRoot.let { !it.isEmpty && it.center.x in 0f..width.toFloat() && it.center.y in 0f..height.toFloat() }
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun nodes(): List<SemanticsNode> = scene.semanticsOwners.flatMap { owner ->
-        fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
-        all(owner.unmergedRootSemanticsNode)
-    }
+    private fun nodes(): List<SemanticsNode> = scene.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
+
+    private fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
 
     /** Pictures for looking at, only when a folder for them is given. */
-    private fun shot(name: String) {
+    fun shot(name: String) {
         val folder = System.getenv("KGS_TEST_SHOTS")?.let(::File) ?: return
         folder.mkdirs()
         ui { render(16).use { image -> File(folder, "$name.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes) } }

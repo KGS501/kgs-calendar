@@ -172,7 +172,7 @@ private fun Typography.withFontFamily(
 
 fun calendarColorScheme(themeMode: AppThemeMode, darkTheme: Boolean, dynamicColors: ColorScheme? = null): ColorScheme =
     when (themeMode) {
-        AppThemeMode.SystemDynamic -> dynamicColors ?: LightColors
+        AppThemeMode.SystemDynamic -> dynamicColors ?: if (darkTheme) BlueDarkColors else LightColors
         AppThemeMode.KgsWarm -> if (darkTheme) WarmDarkColors else WarmColors
         AppThemeMode.KgsFresh -> if (darkTheme) FreshDarkColors else FreshLightColors
         AppThemeMode.KgsBlue -> if (darkTheme) BlueDarkColors else BlueLightColors

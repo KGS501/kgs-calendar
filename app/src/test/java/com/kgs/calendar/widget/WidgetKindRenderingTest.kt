@@ -184,6 +184,32 @@ class WidgetKindRenderingTest {
     }
 
     @Test
+    fun theTasksWidgetHeaderFitsInEveryWidth() = runBlocking {
+        val density = context.resources.displayMetrics.density
+        for ((widthDp, labelled) in listOf(110 to false, 130 to false, 220 to true, 320 to true)) {
+            val options = Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 200)
+            }
+            val root = widgets.renderer().render(KgsWidgetKind.Tasks, appWidgetId, options).apply(context, FrameLayout(context))
+            val width = (widthDp * density).toInt()
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec((200 * density).toInt(), View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            val sort = root.findViewById<View>(R.id.widget_sort)
+            val add = root.findViewById<View>(R.id.widget_badge)
+            assertEquals("$widthDp dp", if (labelled) View.VISIBLE else View.GONE, root.findViewById<View>(R.id.widget_sort_label_flipper).visibility)
+            assertEquals("Date", sort.contentDescription)
+            assertTrue("$widthDp dp: sort starts at ${sort.left}", sort.left >= 0)
+            assertTrue("$widthDp dp: the buttons overlap", sort.right <= add.left)
+            assertTrue("$widthDp dp: + ends at ${add.right}", add.right <= width - (12 * density).toInt())
+            assertEquals("$widthDp dp: + is squeezed", (34 * density).toInt(), add.width)
+        }
+    }
+
+    @Test
     fun compactWeeksPersistIndependentlyAndOnlyRenderSelectedRows() = runBlocking {
         val store = widgets.settingsStore
         assertEquals(WidgetWeekSettings(), store.widgetWeeks.first())
