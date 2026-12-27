@@ -49,6 +49,9 @@ internal enum class WidgetPriorityMotion(val scaleY: Float, val liftDp: Float) {
     }
 
     companion object {
+        /** The weightSum of every widget_native_p* layout. */
+        const val WEIGHT_SUM = 1.048f
+
         fun forLayout(layout: Int): WidgetPriorityMotion? = when (layout) {
             R.layout.widget_native_p1, R.layout.widget_native_p1_alt -> Highest
             R.layout.widget_native_p2, R.layout.widget_native_p2_alt -> High

@@ -21,8 +21,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.R
 import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
+import com.kgs.calendar.widget.bitmap.dayTimelineBitmap
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetDayItem
+import com.kgs.calendar.widget.model.WidgetDayTimeline
+import com.kgs.calendar.widget.model.WidgetSize
 import com.kgs.calendar.ui.layout.TimelineLane
 import com.kgs.calendar.widget.model.WidgetDayTimedItem
 import com.kgs.calendar.widget.model.layoutWidgetDayTimedItems
@@ -427,5 +430,72 @@ class WidgetCardStyleTest {
                 }
             }
         }
+    }
+
+    /** The hours show in a gap around a card in front, and a card keeps its own shape without one. */
+    @Test
+    @Config(sdk = [31, 34], qualifiers = "xhdpi")
+    fun aCoveredDayCardIsCutAwayAlongTheCardInFront() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        val pink = 0xffd81b60.toInt()
+        val teal = 0xff00897b.toInt()
+        fun timed(title: String, color: Int, start: Int, end: Int) =
+            WidgetDayTimedItem(WidgetDayItem(title, "", color, false, false, title), start, end)
+        val back = timed("", pink, 0, 1440)
+        fun views(vararg items: WidgetDayTimedItem) =
+            WidgetDayGridRow(day, 0, hourCount = 24, timedItems = layoutWidgetDayTimedItems(items.toList(), 46f, 0, 1440, 1f))
+                .toRemoteViews(context, context.packageName, palette, 320f)
+        fun draw(root: View): Bitmap {
+            repeat(2) {
+                root.measure(View.MeasureSpec.makeMeasureSpec(context.dpToPx(320), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(context.dpToPx(24 * 46), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            }
+            return Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+        }
+        val covered = views(back, timed(" ", teal, 600, 720))
+        // Stored as bytes on Android 12: a bitmap of this size would be refused there.
+        val parcel = android.os.Parcel.obtain()
+        covered.writeToParcel(parcel, 0)
+        assertTrue("Row size: ${parcel.dataSize()}", parcel.dataSize() < 40_000)
+        parcel.recycle()
+
+        val hours = draw(views().apply(context, FrameLayout(context)))
+        val root = covered.apply(context, FrameLayout(context))
+        val image = draw(root)
+        val x = image.width / 2
+        val y = (0 until image.height).first { image.getPixel(x, it) == teal }
+        assertEquals(hours.getPixel(x, y - 2), image.getPixel(x, y - 2))
+        assertEquals(pink, image.getPixel(x, y - 6))
+        val right = (x until image.width).first { image.getPixel(it, y + 40) != teal }
+        assertEquals(hours.getPixel(right + 1, y + 40), image.getPixel(right + 1, y + 40))
+        assertEquals(pink, image.getPixel(right + 6, y + 40))
+        // The gap follows the round corner.
+        assertEquals(pink, image.getPixel(right - 1, y))
+
+        views(back).reapply(context, root)
+        val whole = draw(root)
+        assertEquals(pink, whole.getPixel(x, y - 2))
+        assertEquals(pink, whole.getPixel(x, y + 40))
+    }
+
+    @Test
+    @Config(sdk = [30], qualifiers = "xhdpi")
+    fun theDayPictureCutsACoveredCardAwayAsWell() {
+        val palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Light)
+        val pink = 0xffd81b60.toInt()
+        val teal = 0xff00897b.toInt()
+        fun timed(title: String, color: Int, start: Int, end: Int) =
+            WidgetDayTimedItem(WidgetDayItem(title, "", color, false, false, title), start, end)
+        fun draw(vararg items: WidgetDayTimedItem) = dayTimelineBitmap(
+            context, com.kgs.calendar.data.TEST_ZONE, WidgetSize(320, 700), palette,
+            WidgetDayTimeline(day, emptyList(), items.toList()), 8,
+        )
+        val hours = draw()
+        val image = draw(timed("", pink, 0, 1440), timed(" ", teal, 600, 720))
+        val x = image.width / 2
+        val y = (0 until image.height).first { image.getPixel(x, it) == teal }
+        assertEquals(hours.getPixel(x, y - 2), image.getPixel(x, y - 2))
+        assertEquals(pink, image.getPixel(x, y - 6))
     }
 }

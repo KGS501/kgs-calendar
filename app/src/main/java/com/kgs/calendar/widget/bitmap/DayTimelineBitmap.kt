@@ -25,7 +25,6 @@ import com.kgs.calendar.widget.model.WidgetSize
 import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_GREY
 import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_IMAGE_ALPHA
 import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_TEXT_ALPHA
-import com.kgs.calendar.widget.theme.WIDGET_TENTATIVE_OVERLAY_TINT
 import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
 import com.kgs.calendar.widget.theme.blendWith
@@ -140,20 +139,28 @@ internal fun dayTimelineBitmap(
         }
     }
 
-    layoutWidgetDayTimedItems(
+    val timedItems = layoutWidgetDayTimedItems(
         timeline.timedItems, rowHeight, hours.first * 60, (hours.first + hourCount) * 60, timeline.fontScale,
         minimumHeight = if (rowHeight < 13f) 10f else 16f,
-    ).forEach { layout ->
-        drawDayTimedItem(
-            canvas = canvas,
-            palette = palette,
-            layout = layout,
-            gridLeft = gridLeft,
-            gridWidth = gridWidth,
-            timelineTop = timelineTop,
-            rowHeight = rowHeight,
+    )
+    fun bounds(layout: WidgetDayTimedLayout): RectF {
+        val top = timelineTop + layout.topDp
+        return RectF(
+            gridLeft + gridWidth * layout.column.left + 0.5f, top,
+            gridLeft + gridWidth * layout.column.right - 0.5f, top + layout.heightDp,
         )
     }
+    // The cards have a layer of their own: a card in front cuts the ones behind it away along its
+    // edge, as in the app, and the hours show in the gap. Cards of one depth don't cut each other.
+    canvas.saveLayer(null, null)
+    timedItems.groupBy { it.column.depth }.toSortedMap().forEach { (depth, cards) ->
+        if (depth > 0) cards.forEach { card ->
+            val rect = bounds(card)
+            if (!rect.isEmpty) canvas.cutOutBehind(rect, dayChipRadius(rect), WIDGET_CARD_CUTOUT_GAP_DP)
+        }
+        cards.forEach { drawDayTimedItem(canvas, palette, it.item, bounds(it), rowHeight) }
+    }
+    canvas.restore()
 
     if (timeline.day == LocalDate.now(zoneId)) {
         val now = LocalTime.now(zoneId)
@@ -212,16 +219,10 @@ private fun drawDayAllDayItems(
 private fun drawDayTimedItem(
     canvas: Canvas,
     palette: WidgetPalette,
-    layout: WidgetDayTimedLayout,
-    gridLeft: Float,
-    gridWidth: Float,
-    timelineTop: Float,
+    item: WidgetDayItem,
+    rect: RectF,
     rowHeight: Float,
 ) {
-    val left = gridLeft + gridWidth * layout.column.left + 0.5f
-    val right = gridLeft + gridWidth * layout.column.right - 0.5f
-    val top = timelineTop + layout.topDp
-    val rect = RectF(left, top, right, top + layout.heightDp)
     if (rect.isEmpty) return
     val titleSize = when {
         rowHeight < 10f -> 7.5f
@@ -231,12 +232,14 @@ private fun drawDayTimedItem(
     drawDayChip(
         canvas = canvas,
         palette = palette,
-        item = layout.item,
+        item = item,
         rect = rect,
         titleSize = titleSize,
         showMeta = rect.height() >= 23f,
     )
 }
+
+private fun dayChipRadius(rect: RectF) = min(9f, rect.height() / 2f).coerceAtLeast(4f)
 
 private fun drawDayChip(
     canvas: Canvas,
@@ -249,10 +252,7 @@ private fun drawDayChip(
     val look = if (item.isTask) WidgetEventLook.Normal else WidgetEventLook.of(item.eventStatus)
     val color = when {
         item.completed || (item.isTask && item.statusGlyph == "×") -> item.color.blendWith(palette.rootBackgroundColor, 0.45f)
-        // The bitmap cannot tell whether a card overlaps another, so a tentative card always gets
-        // the app's opaque overlay tint behind its dashed border.
-        look == WidgetEventLook.Tentative ->
-            item.color.blendWith(palette.rootBackgroundColor, 1f - WIDGET_TENTATIVE_OVERLAY_TINT)
+        look == WidgetEventLook.Tentative -> 0
         look == WidgetEventLook.Cancelled ->
             item.color.greyedOut(WIDGET_CANCELLED_GREY).withAlpha(WIDGET_CANCELLED_IMAGE_ALPHA / 255f)
         else -> item.color
@@ -261,7 +261,7 @@ private fun drawDayChip(
         this.color = color
         style = Paint.Style.FILL
     }
-    val radius = min(9f, rect.height() / 2f).coerceAtLeast(4f)
+    val radius = dayChipRadius(rect)
     canvas.drawRoundRect(rect, radius, radius, fillPaint)
     if (look == WidgetEventLook.Tentative) {
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {

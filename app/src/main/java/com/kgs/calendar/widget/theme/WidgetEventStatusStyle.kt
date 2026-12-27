@@ -31,8 +31,6 @@ internal const val WIDGET_CANCELLED_IMAGE_ALPHA = 87 // 0.34 * 255
 /** Completed tasks in the month grid: greyed by 58 % at 46 % opacity, like MonthPillChip. */
 internal const val WIDGET_COMPLETED_IMAGE_ALPHA = 117 // 0.46 * 255
 internal const val WIDGET_CANCELLED_TEXT_ALPHA = 0.54f
-/** A tentative card in front of another gets an opaque 18 % tint instead of staying transparent. */
-internal const val WIDGET_TENTATIVE_OVERLAY_TINT = 0.18f
 
 internal fun CharSequence.struckThrough(enabled: Boolean): CharSequence {
     if (!enabled || isEmpty()) return this

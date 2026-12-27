@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.util.TypedValue
@@ -35,11 +36,12 @@ import com.kgs.calendar.widget.WIDGET_DAY_ALL_DAY_TOP_PADDING_DP
 import com.kgs.calendar.widget.WIDGET_DAY_GRID_GAP_DP
 import com.kgs.calendar.widget.WIDGET_DAY_TIME_COLUMN_WIDTH_DP
 import com.kgs.calendar.widget.WIDGET_TASK_MIN_CARD_WIDTH_DP
+import com.kgs.calendar.widget.bitmap.cardCutoutImage
 import com.kgs.calendar.widget.model.WidgetDayGridRow
+import com.kgs.calendar.widget.model.WidgetDayTouchTarget
 import com.kgs.calendar.widget.model.WidgetDayItem
 import com.kgs.calendar.widget.model.hasDayPriorityMotion
 import com.kgs.calendar.widget.model.widgetRequestCode
-import com.kgs.calendar.widget.theme.WIDGET_TENTATIVE_OVERLAY_TINT
 import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
 import com.kgs.calendar.widget.theme.blendWith
@@ -105,6 +107,37 @@ internal fun WidgetDayGridRow.bindAllDay(
     bindTouchTargets(target, context, packageName, palette, widthDp, R.id.widget_day_all_day_overlay, appWidgetId, false)
 }
 
+/** Where a day card and its visible [body] lie in the row. The gutters around it hold the pulse of a task. */
+private class DayCardFrame(
+    val layout: Int, val topDp: Float, val heightDp: Float,
+    val side: Int, val above: Int, val below: Int, val bodyHeight: Int, val body: RectF,
+)
+
+private fun WidgetDayGridRow.dayCardFrame(target: WidgetDayTouchTarget, context: Context): DayCardFrame {
+    val item = target.item
+    val animated = priorityAnimationsEnabled && item.hasDayPriorityMotion() &&
+        android.animation.ValueAnimator.areAnimatorsEnabled()
+    // Events have no pulse. Use the full lane instead of reserving a percentage for a halo.
+    val layout = nativeCardLayout(item.priority, animated, item.stableKey.hashCode().toLong())
+        .let { if (it == R.layout.widget_native_static) R.layout.widget_day_native_static else it }
+    val height = target.heightDp.coerceAtMost(rowHeightDp)
+    val top = target.topDp.coerceAtMost(rowHeightDp - height)
+    val density = context.resources.displayMetrics.density
+    val motion = WidgetPriorityMotion.forLayout(layout)
+    val heightPx = context.dpToPx(height).roundToInt()
+    val (above, below) = motion?.dayGutters(heightPx, density) ?: (0 to 0)
+    val side = if (motion != null) 2 else 0 // pixels for the highest-priority shake
+    val bodyHeight = (heightPx - above - below).coerceAtLeast(1)
+    val inner = target.widthDp * density - 2 * side
+    val width = (if (motion != null) inner / WidgetPriorityMotion.WEIGHT_SUM else inner).coerceAtLeast(1f)
+    val left = target.leftDp * density + side + (inner - width) / 2
+    val bodyTop = top * density + above
+    return DayCardFrame(
+        layout, top, height, side, above, below, bodyHeight,
+        body = RectF(left, bodyTop, left + width, bodyTop + bodyHeight),
+    )
+}
+
 @RequiresApi(Build.VERSION_CODES.S)
 private fun WidgetDayGridRow.bindTouchTargets(
     parent: RemoteViews,
@@ -121,16 +154,14 @@ private fun WidgetDayGridRow.bindTouchTargets(
         null -> allDayTouchTargets(widthDp)
         else -> timedTouchTargets(widthDp)
     }
-    targets.forEach { target ->
+    val frames = targets.map { dayCardFrame(it, context) }
+    targets.forEachIndexed { index, target ->
         val item = target.item
-        val animated = priorityAnimationsEnabled && item.hasDayPriorityMotion() &&
-            android.animation.ValueAnimator.areAnimatorsEnabled()
-        // Events have no pulse. Use the full lane instead of reserving a percentage for a halo.
-        val layout = nativeCardLayout(item.priority, animated, item.stableKey.hashCode().toLong())
-            .let { if (it == R.layout.widget_native_static) R.layout.widget_day_native_static else it }
+        val frame = frames[index]
+        val layout = frame.layout
         val card = RemoteViews(packageName, layout)
-        val height = target.heightDp.coerceAtMost(rowHeightDp)
-        val top = target.topDp.coerceAtMost(rowHeightDp - height)
+        val height = frame.heightDp
+        val top = frame.topDp
         val detail = if (height >= (if (item.isTask) 42f else 40f)) item.location.orEmpty() else ""
         val look = if (item.isTask) WidgetEventLook.Normal else WidgetEventLook.of(item.eventStatus)
         // The app's timeline fades closed tasks to 48 % and strikes cancelled ones through.
@@ -138,24 +169,29 @@ private fun WidgetDayGridRow.bindTouchTargets(
         val shade = if (item.completed || cancelledTask) item.color.blendWith(palette.rootBackgroundColor, 0.48f) else item.color
         // Stable views are reused when the same item is rebound, so reset what a status changes.
         card.setImageViewResource(R.id.widget_native_bg, R.drawable.widget_native_card)
-        card.setColorStateList(R.id.widget_native_content, "setBackgroundTintList", null)
         card.bindNativeCard(
             layout, shade, item.title.struckThrough(cancelledTask), detail, item.isTask, item.completed, item.statusGlyph,
             dayGrid = true, look = look, palette = palette,
         )
+        // Cut this card away behind the ones in front of it, so that the hours show in the gap.
+        val covering = targets.indices.filter { targets[it].depth > target.depth && RectF.intersects(frames[it].body, frame.body) }
+        if (covering.isNotEmpty()) {
+            val front = covering.map { RectF(frames[it].body).apply { offset(-frame.body.left, -frame.body.top) } }
+            card.setImageViewIcon(
+                R.id.widget_native_bg,
+                cardCutoutImage(
+                    frame.body.width(), frame.body.height(), front,
+                    dashed = look == WidgetEventLook.Tentative, density = context.resources.displayMetrics.density,
+                ),
+            )
+        }
         val dip = TypedValue.COMPLEX_UNIT_DIP
         card.setViewLayoutWidth(R.id.widget_native_row, target.widthDp, dip)
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_LEFT, target.leftDp, dip)
         card.setViewLayoutMargin(R.id.widget_native_row, RemoteViews.MARGIN_TOP, top, dip)
         card.setViewLayoutHeight(R.id.widget_native_row, height, dip)
-        val motion = WidgetPriorityMotion.forLayout(layout)
-        val heightPx = context.dpToPx(height).roundToInt()
-        val gutters = motion?.dayGutters(heightPx, context.resources.displayMetrics.density)
-        val above = gutters?.first ?: 0
-        val below = gutters?.second ?: 0
-        val side = if (motion != null) 2 else 0 // pixels for the highest-priority shake
-        card.setViewPadding(R.id.widget_native_row, side, above, side, below)
-        val body = (heightPx - above - below).coerceAtLeast(1)
+        card.setViewPadding(R.id.widget_native_row, frame.side, frame.above, frame.side, frame.below)
+        val body = frame.bodyHeight
         card.setViewLayoutHeight(R.id.widget_native_content, body.toFloat(), TypedValue.COMPLEX_UNIT_PX)
         // Match TimedTaskBlock's 18 dp slot, 15 dp icon and 3 dp label gap. A compact
         // priority pulse can leave less than a line, so center the first line in that body.
@@ -169,25 +205,8 @@ private fun WidgetDayGridRow.bindTouchTargets(
             .coerceIn(0f, (body - context.dpToPx(15)).coerceAtLeast(0).toFloat())
         card.setViewLayoutMargin(R.id.widget_native_status, RemoteViews.MARGIN_TOP, iconTop, TypedValue.COMPLEX_UNIT_PX)
         card.setViewPadding(R.id.widget_native_labels, 0, labelPadding, 0, labelPadding)
-        // Keep two nested cards distinct even when they share the same calendar color.
-        if (target.nested && look == WidgetEventLook.Tentative) {
-            // Like the app's timeline: a tentative card in front of another is an opaque soft tint
-            // of its colour with the dashed border, so the card behind does not show through.
-            card.setImageViewResource(R.id.widget_native_bg, R.drawable.widget_native_card)
-            card.setInt(R.id.widget_native_bg, "setImageAlpha", 255)
-            card.widgetDerivedColor(R.id.widget_native_bg, "setColorFilter", palette) {
-                item.color.blendWith(it.rootBackgroundColor, 1f - WIDGET_TENTATIVE_OVERLAY_TINT)
-            }
-            card.setInt(R.id.widget_native_content, "setBackgroundResource", R.drawable.widget_native_card_tentative)
-            card.setColorStateList(
-                R.id.widget_native_content, "setBackgroundTintList",
-                android.content.res.ColorStateList.valueOf(item.color or 0xFF000000.toInt()),
-            )
-        } else if (target.nested) {
-            card.widgetBackground(R.id.widget_native_content, palette, palette.overlayOutlineRes)
-        } else {
-            card.setInt(R.id.widget_native_content, "setBackgroundResource", 0)
-        }
+        // Launchers reuse views across an app update. Up to 2.1.0-7 a card in front had an outline here.
+        card.setInt(R.id.widget_native_content, "setBackgroundResource", 0)
         card.setViewPadding(R.id.widget_native_content, context.dpToPx(5), 0, context.dpToPx(4), 0)
         card.setTextViewTextSize(R.id.widget_day_card_title, TypedValue.COMPLEX_UNIT_SP, titleSp)
         card.setTextViewTextSize(R.id.widget_native_meta, TypedValue.COMPLEX_UNIT_SP, 11f)
