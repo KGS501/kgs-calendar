@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sqrt
@@ -61,6 +62,8 @@ fun SharedCreateFabMenu(
     onExpandedChange: (Boolean) -> Unit,
     onCreateTask: () -> Unit,
     onCreateEvent: () -> Unit,
+    /** What is right of the area the button belongs to, such as a tablet's tasks column. */
+    endInset: Dp = 0.dp,
 ) {
     val quietInteraction = remember { MutableInteractionSource() }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -112,7 +115,7 @@ fun SharedCreateFabMenu(
                     ),
             ) {
                 Canvas(Modifier.fillMaxSize().sideCutoutPadding()) {
-                    val center = Offset(size.width - 56.dp.toPx(), size.height - 52.dp.toPx())
+                    val center = Offset(size.width - 56.dp.toPx() - endInset.toPx(), size.height - 52.dp.toPx())
                     val maxRadius = sqrt(size.width * size.width + size.height * size.height) * 1.08f
                     drawCircle(
                         color = overlayColor.copy(alpha = 0.54f * overlayProgress),
@@ -140,7 +143,7 @@ fun SharedCreateFabMenu(
             Column(
                 modifier = Modifier
                     .sideCutoutPadding()
-                    .padding(end = 24.dp, bottom = navBottom + 108.dp),
+                    .padding(end = 24.dp + endInset, bottom = navBottom + 108.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End,
             ) {
@@ -158,7 +161,7 @@ fun SharedCreateFabMenu(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .sideCutoutPadding()
-                .padding(end = 28.dp, bottom = navBottom + 28.dp)
+                .padding(end = 28.dp + endInset, bottom = navBottom + 28.dp)
                 .size(fabSize)
                 .shadow(fabElevation, RoundedCornerShape(fabCorner))
                 .clip(RoundedCornerShape(fabCorner))

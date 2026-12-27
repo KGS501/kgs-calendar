@@ -42,6 +42,8 @@ import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionMedium
 import com.kgs.calendar.ui.MotionShort
 import com.kgs.calendar.ui.SettingsDestination
+import com.kgs.calendar.ui.DrawerRefreshItem
+import com.kgs.calendar.ui.DrawerViewItems
 import com.kgs.calendar.ui.TaskPane
 import com.kgs.calendar.ui.shell.CalendarShellUiState
 import kotlinx.datetime.LocalDate
@@ -58,6 +60,7 @@ internal fun FrameSidebar(
     state: CalendarUiState,
     shell: CalendarShellUiState,
     today: LocalDate,
+    onViewSelected: (CalendarViewMode) -> Unit,
     pinned: Boolean,
     onPinnedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -81,12 +84,25 @@ internal fun FrameSidebar(
         modifier = modifier,
         pinned = pinned,
         onPinnedChange = onPinnedChange,
-        onRefresh = if (tablet) viewModel.sources::syncNow else null,
+        drawerRows = if (tablet) {
+            {
+                DrawerViewItems(state, onViewSelected = { view ->
+                    onViewSelected(view)
+                    shell.closeDrawer()
+                })
+                DrawerRefreshItem(onClick = {
+                    viewModel.sources.syncNow()
+                    shell.closeDrawer()
+                })
+            }
+        } else {
+            null
+        },
     )
 }
 
 /**
- * The desktop window, and with touch a tablet's: the permanent sidebar on the left, the toolbar above the calendar
+ * The desktop window, and with touch a tablet's: the sidebar on the left, the toolbar above the calendar
  * ([content], which shows the year view as well), and the task pane on the right while it is
  * pinned. The seams between them can be dragged. Sheets and overlays stay above it as on Android.
  */
@@ -128,7 +144,7 @@ internal fun DesktopFrame(
         ) {
             Row(Modifier.fillMaxHeight()) {
                 FrameSidebar(
-                    viewModel, state, shell, today,
+                    viewModel, state, shell, today, onViewSelected,
                     pinned = true,
                     onPinnedChange = if (tablet) { pinned -> panes.pinSidebar(pinned, windowWidth) } else null,
                     modifier = Modifier.width((fitted.sidebarWidthDp ?: panes.sidebarWidthDp).dp),
@@ -136,14 +152,14 @@ internal fun DesktopFrame(
                 PaneSeam(onDrag = { panes.dragSidebar(it, windowWidth) }, onDragEnd = panes::commit)
             }
         } }
-        Box(Modifier.weight(1f).padding(top = statusTop).onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
-        Column(Modifier.fillMaxSize()) {
-            DesktopToolbar(
+        Box(Modifier.weight(1f)) {
+        // A tablet's content brings its own toolbar, which leaves room for the status bar itself.
+        Column(Modifier.fillMaxSize().padding(top = if (tablet) 0.dp else statusTop)) {
+            if (!tablet) DesktopToolbar(
                 state = state,
                 yearViewOpen = yearViewOpen,
                 tasksNeedAttention = tasksNeedAttention,
                 tasksPinned = fitted.tasksWidthDp != null,
-                onMenu = shell::openMenuDrawer.takeIf { fitted.sidebarWidthDp == null },
                 searchOpen = shell.searchOpen || searchOverlayShown,
                 onSearchBounds = { searchAnchor = it },
                 onStep = { direction -> showDate(state.steppedDate(direction, yearViewOpen)) },
@@ -170,15 +186,17 @@ internal fun DesktopFrame(
             content()
         }
             // The search covers the calendar's column; the sidebars stay usable beside it.
-            DesktopSearchPanel(
-                visible = shell.searchOpen,
-                anchor = searchAnchor?.translate(-paneOrigin.x, -paneOrigin.y),
-                onShownChange = { searchOverlayShown = it },
-                viewModel = viewModel,
-                state = state,
-                shell = shell,
-                onClose = onCloseSearch,
-            )
+            Box(Modifier.fillMaxSize().padding(top = statusTop).onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
+                DesktopSearchPanel(
+                    visible = shell.searchOpen,
+                    anchor = (if (tablet) shell.searchButtonBounds else searchAnchor)?.translate(-paneOrigin.x, -paneOrigin.y),
+                    onShownChange = { searchOverlayShown = it },
+                    viewModel = viewModel,
+                    state = state,
+                    shell = shell,
+                    onClose = onCloseSearch,
+                )
+            }
         }
         key(panes) { AnimatedVisibility(
             visible = fitted.tasksWidthDp != null,

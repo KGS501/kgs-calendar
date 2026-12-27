@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.WindowInsets
@@ -104,6 +103,7 @@ import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.CalendarSourceList
 import com.kgs.calendar.ui.CalendarUiState
 import com.kgs.calendar.ui.drawer.KgsLogoBurstButton
+import com.kgs.calendar.ui.drawer.SharedDrawerActionRow
 import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionMedium
 import com.kgs.calendar.ui.MotionShort
@@ -121,8 +121,8 @@ import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.Res
 
 /**
- * The desktop's permanent sidebar: the month with the shown days, the calendars with their
- * switches as in the Android app's drawer, and settings.
+ * The sidebar beside the calendar: the month with the shown days (on tablets the views instead), the
+ * calendars with their switches as in the phone's drawer, and settings.
  */
 @Composable
 internal fun DesktopSidebar(
@@ -139,8 +139,8 @@ internal fun DesktopSidebar(
     pinned: Boolean = true,
     /** Pins or unpins the sidebar; null where it always stays (the desktop) or has no room to stay. */
     onPinnedChange: ((Boolean) -> Unit)? = null,
-    /** Fetches changes now; the desktop has a key for it. */
-    onRefresh: (() -> Unit)? = null,
+    /** A tablet has the first rows of the phone's drawer here instead of the month, which its toolbar opens. */
+    drawerRows: (@Composable () -> Unit)? = null,
 ) {
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -182,7 +182,19 @@ internal fun DesktopSidebar(
                 }
             }
         }
-        BoxWithConstraints(Modifier.weight(1f)) {
+        if (drawerRows != null) {
+            val scroll = rememberScrollState()
+            Column(Modifier.weight(1f).fadingScroll(scroll).padding(bottom = 12.dp)) {
+                drawerRows()
+                HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
+                CalendarSourceList(
+                    state = state,
+                    onCollectionVisibleInViews = onCollectionVisibleInViews,
+                    onCollectionSettings = onCollectionSettings,
+                    onGroupSettings = onGroupSettings,
+                )
+            }
+        } else BoxWithConstraints(Modifier.weight(1f)) {
             val monthScrolls = sidebarMonthScrolls(maxHeight, LocalDensity.current.fontScale)
             val outerScroll = rememberScrollState()
             val listScroll = rememberScrollState()
@@ -215,8 +227,12 @@ internal fun DesktopSidebar(
                 }
             }
         }
-        if (onRefresh != null) SidebarAction(stringResource(Res.string.refresh), Icons.Default.Refresh, onRefresh)
-        SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
+        val settings = stringResource(Res.string.app_settings)
+        if (drawerRows != null) {
+            SharedDrawerActionRow(settings, Icons.Default.Settings, onSettings)
+        } else {
+            SidebarAction(settings, Icons.Default.Settings, onSettings)
+        }
         Spacer(Modifier.height(10.dp))
     }
 }
