@@ -54,7 +54,20 @@ internal fun popupDragPosition(window: Size, popup: Size, margin: Float, request
 }
 
 internal class PopupAnchors {
+    /** The card that was pressed last, and what it shows. */
     var card: Rect? = null
+    var cardKey: String? = null
+
+    /** Every card there is, also those on the pages beside the shown one. */
+    val places = mutableSetOf<CardPlace>()
+
+    class CardPlace(val key: () -> String, val coordinates: () -> LayoutCoordinates?)
+
+    /** Where the card with this [key] is now; null when it isn't on the screen. */
+    fun whereIs(key: String): Rect? = places.filter { it.key() == key }
+        .mapNotNull { place -> place.coordinates()?.takeIf { it.isAttached }?.boundsInRoot()?.takeIf { !it.isEmpty } }
+        .maxByOrNull { it.width * it.height }
+
     // During a day transition both the overlay and pager may own a wireframe.
     val drafts = mutableStateMapOf<Any, Rect>()
 
@@ -327,6 +340,9 @@ private val MaxTrail = 48.dp
 /** How long the window waits for the timeline to make room; no longer where no timeline is shown. */
 private const val FramesToWait = 3
 
+/** How long a window follows its card after the screen was turned. */
+private const val TurnNanos = 1_000_000_000L
+
 /** How much of a window is seen while a draft passes under it. */
 private const val PassedOpacity = 0.35f
 
@@ -347,7 +363,8 @@ internal fun DesktopCalendarPopup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val anchors = LocalItemContextMenu.current?.anchors
-    val clicked = remember { anchors?.card }
+    val clickedKey = remember { anchors?.cardKey }
+    var clicked by remember { mutableStateOf(anchors?.card) }
     // Where the user put the window, if they moved it.
     val manual = remember { arrayOfNulls<Offset>(1) }
     // Where an editor was before the keyboard pushed it up, to go back there afterwards.
@@ -405,6 +422,15 @@ internal fun DesktopCalendarPopup(
             }
             Size(480.dp.toPx(), maxOf(320.dp.toPx(), height))
         }
+        // On a turned screen the card is somewhere else, once the calendar has settled there.
+        val widthBefore = remember { floatArrayOf(window.width) }
+        if (!editor && anchors != null && clickedKey != null) LaunchedEffect(window.width) {
+            if (widthBefore[0] == window.width) return@LaunchedEffect
+            widthBefore[0] = window.width
+            val turned = withFrameNanos { it }
+            // A card that is gone, or is just being laid out again, leaves the window where it is.
+            while (withFrameNanos { it } - turned < TurnNanos) anchors.whereIs(clickedKey)?.let { clicked = it }
+        }
         val push = with(density) { PushToCross.toPx() }
         val glideFrom = with(density) { GlideFrom.toPx() }
         if (editor && anchors != null) {
@@ -446,7 +472,7 @@ internal fun DesktopCalendarPopup(
             }
         }
         val shown = remember { arrayOfNulls<Any>(2) }
-        val passed = remember(window, desired, draft, margin, moving, spot) {
+        val passed = remember(window, desired, draft, margin, moving, spot, clicked) {
             val draft = draft
             // Keep a stable text width while measuring notes. A detail window may cover
             // the source card, while an editor should leave the draft visible.
