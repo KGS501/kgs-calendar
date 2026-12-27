@@ -121,6 +121,7 @@ import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.MAX_MULTI_DAY_COUNT
 import com.kgs.calendar.domain.model.MIN_MULTI_DAY_COUNT
 import com.kgs.calendar.domain.model.coerceMultiDayCount
+import com.kgs.calendar.domain.model.dayAfterWeek
 import com.kgs.calendar.domain.model.startOfWeek
 import com.kgs.calendar.domain.model.timelineDayCount
 import com.kgs.calendar.domain.model.timelineVisibleAnchor
@@ -973,17 +974,26 @@ fun TimelineView(
     // The view changed elsewhere: the view switcher, the sidebar or a shortcut. Between the 1-day and
     // the multi-day view it is the same morph, around the selected day.
     var shownView by remember { mutableStateOf(selectedView) }
+    var dayBeforeWeek by remember { mutableStateOf<LocalDate?>(null) }
     LaunchedEffect(selectedView) {
         val previousView = shownView
         shownView = selectedView
         if (selectedView != CalendarViewMode.Day && selectedView != CalendarViewMode.ThreeDay) return@LaunchedEffect
+        if (previousView == CalendarViewMode.Day && selectedView == CalendarViewMode.ThreeDay) {
+            // The selected day may already be the week's first; the one that was open is still on the screen.
+            dayBeforeWeek = morphContext?.let { it.days[it.expandSlot] } ?: visibleStartDate
+        }
         if (selectedView == timelineMode) return@LaunchedEffect
         val betweenTimelines = previousView == CalendarViewMode.Day || previousView == CalendarViewMode.ThreeDay
         val playing = morphContext
         val context = when {
             !betweenTimelines || rawDayViewportWidthPx <= 0 -> null
             playing != null -> reversedMorph(playing)
-            selectedView == CalendarViewMode.Day -> expandDraftMorph() ?: expandMorph(state.selectedDate)
+            // A week has its first day selected, unless the user chose another one, say in the small calendar.
+            selectedView == CalendarViewMode.Day -> expandDraftMorph() ?: expandMorph(
+                state.selectedDate.takeUnless { state.weekViewEnabled && it == visibleStartDate }
+                    ?: dayAfterWeek(visibleStartDate, dayBeforeWeek, calendarTime.today),
+            )
             // The day is only selected once its column is where it belongs.
             visibleStartDate != state.selectedDate -> null
             else -> collapseMorph(

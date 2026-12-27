@@ -35,8 +35,10 @@ import com.kgs.calendar.data.settings.TabletPanes
 import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
 import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.domain.model.startOfWeek
 import com.kgs.calendar.time.appLocaleOf
 import com.kgs.calendar.time.defaultAppLocale
+import com.kgs.calendar.time.plusDays
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.DesktopYearViewTag
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
@@ -181,6 +183,51 @@ class TabletLayoutTest {
         tap(if (target < 0) 1262f else 18f, 780f)
         settle(); shot("event-window-closed")
         assertEquals(null, window())
+    }
+
+    @Test
+    fun theDayViewOpensTheDayTheWeekWasOpenedFrom() = tablet(800, 1280) {
+        ui { viewModel.settings.setWeekViewEnabled(true); viewModel.settings.setFullWeekSwipeEnabled(true) }
+        fun show(view: CalendarViewMode, date: kotlinx.datetime.LocalDate? = null) {
+            // By way of the month: this scene can't scroll the timeline to a date.
+            if (date != null) {
+                select(CalendarViewMode.Month)
+                settle()
+                ui { viewModel.selectDate(date) }
+                settle()
+            }
+            select(view)
+            repeat(3) { settle() }
+        }
+        fun opened() = viewModel.uiState.value.selectedDate
+        val today = LocalDate.now().let { kotlinx.datetime.LocalDate(it.year, it.monthValue, it.dayOfMonth) }
+        val first = today.startOfWeek(viewModel.uiState.value.firstDayOfWeek)
+        val other = first.plusDays(if (today == first.plusDays(2)) 3 else 2)
+        show(CalendarViewMode.Day, other)
+        show(CalendarViewMode.ThreeDay)
+        assertEquals(first, opened())
+        show(CalendarViewMode.Day)
+        assertEquals(other, opened(), "not the day from before")
+        // A date that is tapped opens, also the first.
+        show(CalendarViewMode.ThreeDay)
+        tap(96f, 80f)
+        repeat(3) { settle() }
+        assertEquals(CalendarViewMode.Day, viewModel.uiState.value.selectedView)
+        assertEquals(first, opened(), "not the tapped day")
+        // So does one that was chosen while the week is shown, as in the small calendar.
+        val chosen = first.plusDays(5)
+        show(CalendarViewMode.ThreeDay)
+        ui { viewModel.selectDate(chosen) }
+        settle()
+        show(CalendarViewMode.Day)
+        assertEquals(chosen, opened(), "not the chosen day")
+        // Another week has neither that day nor today.
+        show(CalendarViewMode.ThreeDay, first.plusDays(7))
+        show(CalendarViewMode.Day)
+        assertEquals(first.plusDays(7), opened(), "not the first day")
+        show(CalendarViewMode.ThreeDay, first)
+        show(CalendarViewMode.Day)
+        assertEquals(today, opened(), "not today")
     }
 
     @Test
