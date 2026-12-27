@@ -21,3 +21,6 @@ fun Modifier.dismissArea(named: Boolean = true, onDismiss: () -> Unit): Modifier
     return clickable(interactionSource = null, indication = null, onClick = onDismiss)
         .semantics { if (named) contentDescription = label else hideFromAccessibility() }
 }
+
+/** For a text that is already in the name of the tap area behind it, so that a screen reader says it once. */
+fun Modifier.namedByCard(): Modifier = semantics { hideFromAccessibility() }

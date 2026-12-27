@@ -82,6 +82,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,6 +104,7 @@ import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.event.isTentative
 import com.kgs.calendar.domain.task.displayColor
 import com.kgs.calendar.domain.task.effectiveStatus
+import com.kgs.calendar.domain.time.toTimeText
 import com.kgs.calendar.domain.task.isInactive
 import com.kgs.calendar.domain.task.taskPriorityIntensity
 import com.kgs.calendar.ui.calendar.DayEndHour
@@ -363,6 +366,17 @@ private data class ParticipantDisplayTarget(
     val fullLimit: Int,
 )
 
+/** What a screen reader says for a card, which shows its time only by its place: "Yoga, 18:00-19:00, Studio". */
+private fun spokenCardName(title: String, start: Long?, end: Long?, location: String): String =
+    listOf(title, listOfNotNull(start, end).distinct().joinToString("-") { it.toTimeText() }, location)
+        .filter(String::isNotBlank)
+        .joinToString()
+
+private fun EventEntity.spokenName(location: String) = spokenCardName(title, startsAtMillis, endsAtMillis, location)
+
+private fun TaskEntity.spokenName(location: String) =
+    spokenCardName(title, startAtMillis?.takeIf { startHasTime }, dueAtMillis?.takeIf { dueHasTime }, location)
+
 @Composable
 private fun TimedEventBlock(
     event: EventEntity,
@@ -590,7 +604,8 @@ private fun TimedEventBlock(
                 Modifier
                     .matchParentSize()
                     .clip(shape)
-                    .clickable(onClick = onClick),
+                    .clickable(onClick = onClick)
+                    .semantics { contentDescription = event.spokenName(displayLocation) },
             )
             Box(Modifier.matchParentSize()) {
                 if (showTitle) {
@@ -603,6 +618,7 @@ private fun TimedEventBlock(
                     ) {
                         FadingTimedText(
                             text = event.title,
+                            modifier = Modifier.namedByCard(),
                             color = textColor,
                             fontSize = 12.sp,
                             lineHeight = 13.sp,
@@ -615,6 +631,7 @@ private fun TimedEventBlock(
                         if (showLocation) {
                             FadingTimedText(
                                 text = displayLocation,
+                                modifier = Modifier.namedByCard(),
                                 color = textColor.copy(alpha = 0.86f),
                                 fontSize = 11.sp,
                                 lineHeight = 12.sp,
@@ -919,7 +936,8 @@ private fun TimedTaskBlock(
                 Modifier
                     .matchParentSize()
                     .clip(shape)
-                    .clickable(onClick = onClick),
+                    .clickable(onClick = onClick)
+                    .semantics { contentDescription = task.spokenName(displayLocation) },
             )
             Row(
                 modifier = Modifier
@@ -929,6 +947,7 @@ private fun TimedTaskBlock(
             ) {
                 TaskStatusCheckbox(
                     status = task.effectiveStatus(),
+                    title = task.title,
                     tint = textColor,
                     onStatusChange = { onTaskStatusChanged(task, it) },
                     boxSize = checkboxBoxSize.dp,
@@ -954,6 +973,7 @@ private fun TimedTaskBlock(
                     ) {
                         FadingTimedText(
                             text = task.title,
+                            modifier = Modifier.namedByCard(),
                             color = textColor,
                             maxLines = titleMaxLines,
                             fontSize = 12.sp,
@@ -966,6 +986,7 @@ private fun TimedTaskBlock(
                             PriorityLabel(task, textColor)
                             if (showLocation) FadingTimedText(
                                 text = displayLocation,
+                                modifier = Modifier.namedByCard(),
                                 color = textColor.copy(alpha = 0.86f),
                                 fontSize = 11.sp,
                                 lineHeight = 12.sp,
