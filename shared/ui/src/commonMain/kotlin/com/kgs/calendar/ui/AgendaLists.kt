@@ -120,7 +120,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.key
 import com.kgs.calendar.ui.model.orderedOverdueTasks
 import com.kgs.calendar.ui.model.overdueEntryKey
-import com.kgs.calendar.ui.model.effectiveOverdueAtMillis
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.ui.layout.sideCutoutPadding
 
@@ -449,7 +448,6 @@ fun TaskInbox(
         ) {
             OverdueTaskSection(
                 tasks = overdueTasks,
-                showDateColumn = showDateColumn,
                 taskColorMode = state.taskColorMode,
                 onTaskStatusChanged = onTaskStatusChanged,
                 onDetail = onDetail,
@@ -707,12 +705,12 @@ fun CompletedTasksView(
 
 /**
  * The first section of the task list: open tasks whose date has passed, in a tinted card so that
- * they stand out. It is only there while tasks are overdue, and folds in and out.
+ * they stand out. It is only there while tasks are overdue, and folds in and out. Which day they were
+ * set for doesn't matter here, so the days that the list sorted by date has at its side are left out.
  */
 @Composable
 private fun OverdueTaskSection(
     tasks: List<TaskEntity>,
-    showDateColumn: Boolean,
     taskColorMode: TaskColorMode,
     onTaskStatusChanged: (TaskEntity, String) -> Unit,
     onDetail: (DetailSheet) -> Unit,
@@ -767,21 +765,18 @@ private fun OverdueTaskSection(
                         )
                     }
                 }
-                var lastDate: LocalDate? = null
                 shownTasks.forEach { task ->
-                    val date = task.effectiveOverdueAtMillis()?.toDate()
                     key(task.overdueEntryKey()) {
                         ScheduledTaskRow(
                             task = task,
-                            showDateColumn = showDateColumn,
-                            showDate = date != lastDate,
-                            date = date,
+                            showDateColumn = false,
+                            showDate = false,
+                            date = null,
                             taskColorMode = taskColorMode,
                             onTaskStatusChanged = onTaskStatusChanged,
                             onClick = { onDetail(DetailSheet.Task(task)) },
                         )
                     }
-                    lastDate = date
                 }
             }
         }

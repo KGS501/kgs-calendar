@@ -26,6 +26,9 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.nio.file.Files
+import java.time.LocalDate
+import java.time.Month
+import java.time.format.DateTimeFormatter
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -112,6 +115,19 @@ class TabletLayoutTest {
         dark()
         select(CalendarViewMode.Month)
         settle(); shot("landscape-month-dark")
+    }
+
+    @Test
+    fun overdueTasksHaveNoDaysBesideThem() = tablet(800, 1280) {
+        tap(Res.string.tasks)
+        settle(); shot("portrait-overdue-tasks")
+        // The list sorted by date has the month and the day beside its cards.
+        val month = DateTimeFormatter.ofPattern("MMM", defaultAppLocale())
+        val months = Month.entries.map { LocalDate.of(2026, it, 1).format(month).replace(".", "") }
+        assertTrue(texts().any { it in months }, "the planned tasks lost their days: ${texts()}")
+        val overdue = texts(OverdueTaskSectionTag)
+        assertTrue(overdue.size > 3, "no overdue tasks: $overdue")
+        assertTrue(overdue.none { it in months }, "$overdue")
     }
 
     @Test
@@ -217,6 +233,14 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
 
     /** Where the floating window is, or null without one. */
     fun window(): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { tag -> tag == KgsModalBottomSheetSurfaceTag } }?.boundsInRoot }
+
+    /** Every text on the screen, or only those in the element with this tag. */
+    fun texts(tag: String? = null): List<String> = ui {
+        fun texts(node: SemanticsNode): List<String> =
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.children.flatMap(::texts)
+        if (tag == null) nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text } }
+        else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
+    }
 
     private fun find(what: String, matches: (SemanticsNode) -> Boolean): Rect {
         // The drawers are drawn after what they cover.
