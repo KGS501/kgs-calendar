@@ -81,6 +81,7 @@ import com.kgs.calendar.domain.task.TaskParentLookup
 import com.kgs.calendar.domain.task.isInactive
 import com.kgs.calendar.ui.editor.EditorScheduleState
 import com.kgs.calendar.ui.model.taskDate
+import com.kgs.calendar.ui.platform.dialogAboveKeyboard
 import kotlin.math.max
 
 @Composable
@@ -258,7 +259,7 @@ fun TaskParentPickerDialog(
     val hierarchy = rememberTaskHierarchyPresentation(filteredCandidates, expandedByDefault = true)
     Dialog(onDismissRequest = onDismiss, properties = WideDialogProperties) {
         Surface(
-            modifier = Modifier.wideDialogWidth().dialogEntrance(),
+            modifier = Modifier.wideDialogWidth().dialogAboveKeyboard().dialogEntrance(),
             shape = DialogShape,
             color = popupSurfaceColor(),
         ) {
