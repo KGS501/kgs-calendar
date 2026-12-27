@@ -65,6 +65,11 @@ class EditorSpotTest {
     fun aSwipeGoesOnAndAMovedWireframeKeepsTheWindowsSide() {
         assertEquals(-1, spot(740f, 3, 1, side = PopupSide.Right, heading = -1)!!.stand.shift)
         assertEquals(1, spot(740f, 3, 1, side = PopupSide.Left, heading = 1)!!.stand.shift)
+        // Four days: the two in the middle have no room, and a swipe past them doesn't turn back halfway.
+        assertEquals(listOf(-2, -1), listOf(1, 2).map { spot(730f, 4, it, side = PopupSide.Right, heading = -1)!!.stand.shift })
+        assertEquals(listOf(1, 2), listOf(1, 2).map { spot(730f, 4, it, side = PopupSide.Left, heading = 1)!!.stand.shift })
+        // Where there is room already, it stays.
+        assertEquals(listOf(0, 0), listOf(0, 3).map { spot(730f, 4, it, heading = -1)!!.stand.shift })
         assertEquals(PopupSide.Left, spot(740f, 3, 1, side = PopupSide.Left)!!.stand.side)
         assertEquals(PopupSide.Right, spot(740f, 3, 1, side = PopupSide.Right)!!.stand.side)
     }

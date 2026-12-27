@@ -2,7 +2,6 @@
 
 package com.kgs.calendar.ui
 
-import androidx.compose.ui.semantics.hideFromAccessibility
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.time.dayMonthFormatter
@@ -595,9 +594,6 @@ fun AllDayViewportOverlay(
         }
     }
 }
-
-/** A card's title that is already the name of the card's tap area, so a screen reader says it once. */
-private fun Modifier.namedByCard(): Modifier = semantics { hideFromAccessibility() }
 
 @Composable
 private fun AllDayOverflowChip(
