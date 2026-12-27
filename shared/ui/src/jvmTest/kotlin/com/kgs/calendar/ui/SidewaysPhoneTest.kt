@@ -40,6 +40,10 @@ private fun pulse(bounds: Rect) = 2f + bounds.width * 0.01f
 
 /** The whole app with demo data on a phone turned sideways, one dp per pixel, with its camera cutout left or right. */
 class SidewaysPhoneTest {
+    /** The three navigation buttons are opposite the camera, or on its side when the phone is turned the other way. */
+    @Test
+    fun nothingToReadOrTapIsUnderACutoutOrTheNavigationButtons() = everyScreenIsClear(left = 30, right = 48)
+
     @Test
     fun nothingToReadOrTapIsUnderACutoutOnTheLeft() = everyScreenIsClear(left = Cutout, right = 0)
 
