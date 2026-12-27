@@ -1,11 +1,16 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
@@ -53,6 +58,8 @@ internal class TimelineScene(
     private val scene = ImageComposeScene(width, height, coroutineContext = dispatcher) {
         KgsCalendarTheme(darkTheme = false) {
             CompositionLocalProvider(LocalCalendarChrome provides chrome, LocalItemContextMenu provides menu) {
+                // The page the timeline lies on in the app.
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 TimelineView(
                     state = state,
                     selectedView = state.selectedView,

@@ -105,7 +105,7 @@ internal data class WidgetDayGridRow(
             val left = gridLeft + gridWidth * layout.column.left + 0.5f
             WidgetDayTouchTarget(
                 item = layout.item,
-                nested = layout.column.depth > 0,
+                depth = layout.column.depth,
                 leftDp = left,
                 topDp = layout.topDp,
                 widthDp = (laneWidth - 1f).coerceAtLeast(1f),
@@ -124,5 +124,6 @@ internal data class WidgetDayTouchTarget(
     val topDp: Float,
     val widthDp: Float,
     val heightDp: Float,
-    val nested: Boolean = false,
+    /** Cards with a greater depth lie in front, see placeTimelineCards. */
+    val depth: Int = 0,
 )

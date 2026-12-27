@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
@@ -53,16 +54,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.key.key
@@ -120,6 +125,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.cos
+import kotlin.math.sqrt
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 
 @Composable
@@ -146,7 +152,6 @@ fun DayTimedColumn(
     modifier: Modifier = Modifier,
     drawGrid: Boolean = true,
 ) {
-    val hourCount = DayEndHour - DayStartHour + 1
     val gridColor = WarmGrid
     val fontScale = LocalDensity.current.fontScale
     val priorityLabels = LocalViewOptions.current.priorityLabels
@@ -166,20 +171,8 @@ fun DayTimedColumn(
                 Modifier
                     .matchParentSize()
                     .drawBehind {
-                        val rowHeight = hourHeightDp.dp.toPx()
-                        val cellHeight = (rowHeight - HourCellGap.toPx()).coerceAtLeast(0f)
-                        val cellInset = HourCellGap.toPx() / 2f
-                        val radius = 10.dp.toPx()
-                        repeat(hourCount) { index ->
-                            val top = index * rowHeight + cellInset
-                            val cellSize = Size(width = size.width, height = cellHeight)
-                            val cornerRadius = CornerRadius(radius, radius)
-                            drawRoundRect(
-                                color = gridColor,
-                                topLeft = Offset(0f, top),
-                                size = cellSize,
-                                cornerRadius = cornerRadius,
-                            )
+                        forEachHour(hourHeightDp, 0f, size.height) { hour ->
+                            drawRoundRect(gridColor, hour.topLeft, hour.size, CornerRadius(HourCellCorner.toPx()))
                         }
                     },
             )
@@ -381,14 +374,9 @@ private fun TimedEventBlock(
     val visuals = remember(event.status, event.manualColor, event.color, color, darkPalette) {
         event.cardVisuals(darkPalette = darkPalette)
     }
-    val pageBackground = MaterialTheme.colorScheme.background
-    // An overlay is always opaque: a see-through tentative, muted or cancelled card in front of
-    // another card would mix both. Tentative cards keep their dashed outline on a light tint.
-    val background = when {
-        column.depth == 0 || visuals.background.alpha >= 1f -> visuals.background
-        visuals.dashedBorder -> visuals.baseColor.copy(alpha = 0.18f).compositeOver(pageBackground)
-        else -> visuals.background.compositeOver(pageBackground)
-    }
+    // See-through (tentative, muted or cancelled) cards stay so in front of another card: that one is
+    // cut away there, and the timeline shows through as it does behind any other card.
+    val background = visuals.background
     val textColor = visuals.contentColor
     val pendingAlpha = pendingDeleteAlpha(event)
     val attendees = remember(event.attendeesJson) { event.attendeesJson.toCalendarParticipants() }
@@ -555,6 +543,8 @@ private fun TimedEventBlock(
             },
         )
     }
+    val lane = rememberAnimatedLane(column)
+    if (column.depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, column.depth, alpha = pendingAlpha)
     Row(
         modifier = Modifier
             .offset {
@@ -567,10 +557,10 @@ private fun TimedEventBlock(
             .fillMaxWidth()
             .height(placement.heightDp.dp),
     ) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = RoundedCornerShape(CardCorner)
         Box(
             modifier = Modifier
-                .animatedLane(column)
+                .animatedLane(lane)
                 .fillMaxHeight()
                 // Option B: morph this card out of / into its month-cell pill (matched by uid).
                 .morphBounds(
@@ -580,7 +570,7 @@ private fun TimedEventBlock(
                     exit = MorphItemCardExit,
                     boundsTransform = MorphItemBoundsTransform,
                 )
-                .padding(vertical = 1.dp)
+                .padding(vertical = CardVerticalPadding)
                 .alpha(if (hiddenByOverlay) 0f else pendingAlpha)
                 .background(background, shape)
                 .onGloballyPositioned { cardCoordinates = it }
@@ -686,7 +676,6 @@ private fun TimedEventBlock(
             Box(
                 Modifier
                     .matchParentSize()
-                    .overlayOutline(column, pageBackground, shape)
                     .then(
                         when {
                             visuals.dashedBorder && visuals.borderColor != null -> Modifier.dashedBorder(visuals.borderColor, 10.dp)
@@ -877,6 +866,9 @@ private fun TimedTaskBlock(
             },
         )
     }
+    val lane = rememberAnimatedLane(column)
+    val motion = rememberPriorityMotion(if (inactive) null else task.priority)
+    if (column.depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, column.depth, alpha = pendingAlpha, motion)
     Row(
         modifier = Modifier
             .offset {
@@ -890,10 +882,10 @@ private fun TimedTaskBlock(
             .height(placement.heightDp.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = RoundedCornerShape(CardCorner)
         Box(
             modifier = Modifier
-                .animatedLane(column)
+                .animatedLane(lane)
                 .fillMaxHeight()
                 // Option B: morph this task card out of / into its month-cell pill (matched by uid).
                 .morphBounds(
@@ -903,11 +895,10 @@ private fun TimedTaskBlock(
                     exit = MorphItemCardExit,
                     boundsTransform = MorphItemBoundsTransform,
                 )
-                .taskPriorityMotion(if (inactive) null else task.priority, background)
-                .padding(vertical = 1.dp)
+                .priorityMotion(motion, background)
+                .padding(vertical = CardVerticalPadding)
                 .alpha(if (hiddenByOverlay) 0f else taskAlpha * pendingAlpha)
                 .background(background, shape)
-                .overlayOutline(column, MaterialTheme.colorScheme.background, shape, insetFollowing = false)
                 .onGloballyPositioned { cardCoordinates = it }
                 .testTag("timeline-timed-task-${task.resourceHref}")
                 .itemContextMenu(task)
@@ -983,21 +974,33 @@ private fun TimedTaskBlock(
     }
 }
 
+/** The pulse of an important task. [color] is its glow. */
 @Composable
 fun Modifier.taskPriorityMotion(
     priority: Int?,
     color: Color,
     expandHorizontally: Boolean = true,
-): Modifier {
-    if (!PriorityAnimationsEnabled) return this
+): Modifier = priorityMotion(rememberPriorityMotion(priority), color, expandHorizontally)
+
+/** The running pulse of a card, for the card itself and for the gap around it. Read it only while drawing. */
+private class PriorityMotion(val intensity: Float, private val pulseState: State<Float>, private val shakePhase: State<Float>?) {
+    val pulse: Float get() = pulseState.value
+    val scale: Float get() = 1f + intensity * 0.018f * pulse
+    val translationX: Float get() = if (shakePhase != null) cos(shakePhase.value * PI * 6.0).toFloat() * 1.6f else 0f
+    val translationY: Float get() = (pulse - 0.5f) * -2f * intensity
+}
+
+@Composable
+private fun rememberPriorityMotion(priority: Int?): PriorityMotion? {
+    if (!PriorityAnimationsEnabled) return null
     val intensity = taskPriorityIntensity(priority)
-    if (intensity <= 0f) return this
+    if (intensity <= 0f) return null
     val duration = (1050 - (intensity * 420f)).roundToInt().coerceAtLeast(520)
-    val pulseState: androidx.compose.runtime.State<Float>
-    val shakePhase: androidx.compose.runtime.State<Float>?
+    val pulseState: State<Float>
+    val shakePhase: State<Float>?
     val clock = LocalPriorityClock.current
     if (clock != null) {
-        if (!androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) return this
+        if (!androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) return null
         DisposableEffect(clock) {
             clock.subscribe()
             onDispose { clock.unsubscribe() }
@@ -1032,18 +1035,22 @@ fun Modifier.taskPriorityMotion(
             label = "taskPriorityShakePhase",
         ) else null
     }
-    val pulse by pulseState
+    return remember(intensity, pulseState, shakePhase) { PriorityMotion(intensity, pulseState, shakePhase) }
+}
+
+private fun Modifier.priorityMotion(motion: PriorityMotion?, color: Color, expandHorizontally: Boolean = true): Modifier {
+    if (motion == null) return this
     return this
         .graphicsLayer {
             // Pulse and shake only change the layer, never recompose the card.
-            val bounce = ((pulse - 0.5f) * -2f * intensity)
-            val scale = 1f + intensity * 0.018f * pulse
-            translationX = if (shakePhase != null) cos(shakePhase.value * PI * 6.0).toFloat() * 1.6f else 0f
-            translationY = bounce
-            scaleX = if (expandHorizontally) scale else 1f
-            scaleY = scale
+            translationX = motion.translationX
+            translationY = motion.translationY
+            scaleX = if (expandHorizontally) motion.scale else 1f
+            scaleY = motion.scale
         }
         .drawBehind {
+            val pulse = motion.pulse
+            val intensity = motion.intensity
             val spread = 8.dp.toPx() * intensity * (0.45f + pulse)
             val horizontalSpread = if (expandHorizontally) spread else 0f
             drawRoundRect(
@@ -1056,32 +1063,128 @@ fun Modifier.taskPriorityMotion(
 }
 
 /**
- * Like Google Calendar: a card in front of another gets a thin outline in the page colour, so two
- * cards of the same colour stay apart. Cards with their own outline draw it inside this one.
+ * Shows the timeline under a card that lies in front of others and in a thin gap along its edge, as
+ * if they were cut out there. Drawn before all cards of the same depth, so that cards side by side
+ * stay whole.
+ *
+ * It paints the page and the hours once more over the cards behind. Erasing or clipping those looks
+ * the same but makes every frame clearly slower on older phones, and so does a clip around the hours.
  */
-private fun Modifier.overlayOutline(
-    column: TimelineLane,
-    pageBackground: Color,
-    shape: Shape,
-    insetFollowing: Boolean = true,
-): Modifier = when {
-    column.depth == 0 -> this
-    insetFollowing -> border(OverlayOutlineWidth, pageBackground, shape).padding(OverlayOutlineWidth)
-    else -> border(OverlayOutlineWidth, pageBackground, shape)
+@Composable
+private fun TimelineGap(
+    placement: TimedPlacement,
+    lane: AnimatedLane,
+    hourHeightDp: Float,
+    depth: Int,
+    alpha: Float,
+    motion: PriorityMotion? = null,
+) {
+    val pageColor = MaterialTheme.colorScheme.background
+    val hourColor = WarmGrid
+    Spacer(
+        Modifier
+            .offset { IntOffset(0, placement.topDp.dp.toPx().roundToInt()) }
+            .zIndex(depth * 4f)
+            .fillMaxWidth()
+            .height(placement.heightDp.dp)
+            // With a layer of its own the pulse of a task redraws the gap and not the whole day.
+            .then(if (motion != null) Modifier.graphicsLayer() else Modifier)
+            .drawWithCache {
+                val path = Path()
+                val padding = CardVerticalPadding.roundToPx()
+                val top = placement.topDp.dp.toPx().roundToInt()
+                onDrawBehind {
+                    val (start, end) = lane.edges(size.width.roundToInt())
+                    val rightToLeft = layoutDirection == LayoutDirection.Rtl
+                    val scale = motion?.scale ?: 1f
+                    val growX = (end - start) * (scale - 1f) / 2f
+                    val growY = size.height * (scale - 1f) / 2f
+                    val card = Rect(
+                        left = (if (rightToLeft) size.width - end else start.toFloat()) - growX,
+                        top = padding - growY,
+                        right = (if (rightToLeft) size.width - start else end.toFloat()) + growX,
+                        bottom = size.height - padding + growY,
+                    ).translate(motion?.translationX ?: 0f, motion?.translationY ?: 0f)
+                    val gap = CardCutoutGap.toPx()
+                    val area = card.inflate(gap)
+                    val corner = minOf(CardCorner.toPx(), card.minDimension / 2f) + gap
+                    drawRoundRect(pageColor, area.topLeft, area.size, CornerRadius(corner), alpha = alpha)
+                    forEachHour(hourHeightDp, area.top + top, area.bottom + top) { hour ->
+                        val visible = hour.translate(0f, -top.toFloat()).partWithin(area, corner, HourCellCorner.toPx()) ?: return@forEachHour
+                        path.rewind()
+                        path.addRoundRect(visible)
+                        drawPath(path, hourColor, alpha)
+                    }
+                }
+            },
+    )
 }
 
-private val OverlayOutlineWidth = 1.5.dp
+/** The hour boxes of a day that lie between [from] and [to]. */
+private inline fun DrawScope.forEachHour(hourHeightDp: Float, from: Float, to: Float, draw: (Rect) -> Unit) {
+    val rowHeight = hourHeightDp.dp.toPx()
+    val cellHeight = (rowHeight - HourCellGap.toPx()).coerceAtLeast(0f)
+    val cellInset = HourCellGap.toPx() / 2f
+    val first = (from / rowHeight).toInt().coerceAtLeast(0)
+    val last = (to / rowHeight).toInt().coerceAtMost(DayEndHour - DayStartHour)
+    for (index in first..last) draw(Rect(Offset(0f, index * rowHeight + cellInset), Size(size.width, cellHeight)))
+}
+
+/**
+ * The part of this rectangle within [area], both with round corners. Where a round corner of [area]
+ * is cut off, an elliptic one runs between the same two points.
+ */
+private fun Rect.partWithin(area: Rect, areaCorner: Float, corner: Float): RoundRect? {
+    if (!overlaps(area)) return null
+    val part = intersect(area)
+    // [dx] and [dy]: how far the part's corner lies inside the corner of the area, and of this rectangle.
+    fun corner(areaDx: Float, areaDy: Float, ownDx: Float, ownDy: Float): CornerRadius {
+        val ofArea = cornerCutAt(areaCorner, areaDx, areaDy)
+        val own = cornerCutAt(corner, ownDx, ownDy)
+        return if (ofArea.x * ofArea.y >= own.x * own.y) ofArea else own
+    }
+    return RoundRect(
+        part,
+        topLeft = corner(part.left - area.left, part.top - area.top, part.left - left, part.top - top),
+        topRight = corner(area.right - part.right, part.top - area.top, right - part.right, part.top - top),
+        bottomRight = corner(area.right - part.right, area.bottom - part.bottom, right - part.right, bottom - part.bottom),
+        bottomLeft = corner(part.left - area.left, area.bottom - part.bottom, part.left - left, bottom - part.bottom),
+    )
+}
+
+/** What is left of a round corner when [dx] is cut off at its side and [dy] at its top. */
+private fun cornerCutAt(radius: Float, dx: Float, dy: Float): CornerRadius {
+    fun along(cut: Float) = if (cut >= radius) 0f else radius - sqrt(radius * radius - (radius - cut) * (radius - cut))
+    val x = along(dy) - dx
+    val y = along(dx) - dy
+    return if (x <= 0f || y <= 0f) CornerRadius.Zero else CornerRadius(x, y)
+}
+
+private val HourCellCorner = 10.dp
+private val CardCorner = 10.dp
+private val CardVerticalPadding = 1.dp
+private val CardCutoutGap = 1.5.dp
+
+private class AnimatedLane(private val left: State<Float>, private val right: State<Float>) {
+    /** Start and end in a day of [width] pixels. */
+    fun edges(width: Int): Pair<Int, Int> {
+        val start = (width * left.value).roundToInt()
+        return start to start + ((width * right.value).roundToInt() - start).coerceAtLeast(1)
+    }
+}
 
 /** Keep each occurrence alive across visibility changes and reflow it into its new lane. */
 @Composable
-private fun Modifier.animatedLane(column: TimelineLane): Modifier {
+private fun rememberAnimatedLane(column: TimelineLane): AnimatedLane {
     val left = steadyFloatAsState(column.left, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
     val right = steadyFloatAsState(column.right, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
-    return layout { measurable, constraints ->
-        val width = constraints.maxWidth
-        val x = (width * left.value).roundToInt()
-        val w = ((width * right.value).roundToInt() - x).coerceAtLeast(1)
-        val card = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-        layout(width, card.height) { card.placeRelative(x, 0) }
-    }
+    return remember(left, right) { AnimatedLane(left, right) }
+}
+
+private fun Modifier.animatedLane(lane: AnimatedLane): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val (x, end) = lane.edges(width)
+    val w = end - x
+    val card = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+    layout(width, card.height) { card.placeRelative(x, 0) }
 }
