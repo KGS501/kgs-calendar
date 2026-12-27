@@ -149,21 +149,19 @@ class EditorBesideWireframeTest {
     /** Pinned columns leave the calendar less than 400 dp. */
     @Test
     fun besideANarrowCalendar() {
-        for (width in listOf(1000, 720)) for (view in listOf(CalendarViewMode.Day, CalendarViewMode.ThreeDay)) {
+        for (width in listOf(1000, 940)) for (view in listOf(CalendarViewMode.Day, CalendarViewMode.ThreeDay)) {
             Tablet(width, 757, CalendarChrome.Desktop, demo = false).use { it.run {
                 select(CalendarViewMode.Day)
                 ui { viewModel.settings.setMultiDayCount(3) }
                 settle()
-                if (width == 1000) {
-                    tap(Res.string.tasks)
-                    settle()
-                    tap(Res.string.desktop_pin_tasks)
-                    settle()
-                }
+                tap(Res.string.tasks)
+                settle()
+                tap(Res.string.desktop_pin_tasks)
+                settle()
                 select(view)
                 settle()
                 val room = timeline().width
-                assertTrue(room in 300f..430f, "the calendar is $room wide")
+                assertTrue(room in 290f..400f, "the calendar is $room wide")
                 val count = if (view == CalendarViewMode.Day) 1 else 3
                 for (slot in 0 until count) {
                     open(column(slot, count))

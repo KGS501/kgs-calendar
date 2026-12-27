@@ -30,6 +30,8 @@ import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.defaultAppLocale
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.desktop.LocalPaneLayout
+import com.kgs.calendar.ui.desktop.PaneLayoutPreferences
 import com.kgs.calendar.ui.res.*
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -161,6 +163,8 @@ internal class Tablet(
     val viewModel: CalendarViewModel
     private lateinit var scene: ImageComposeScene
     private var time = 0L
+    // Its own, so that no test finds the columns another one pinned.
+    private val panes = PaneLayoutPreferences()
     private val info = object : WindowInfo {
         override val isWindowFocused = true
         override var containerSize by mutableStateOf(IntSize(width, height))
@@ -180,7 +184,10 @@ internal class Tablet(
         ui {
             (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
             scene = ImageComposeScene(width, height) {
-                CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info) { KgsCalendarApp(viewModel) }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info,
+                    LocalPaneLayout provides panes,
+                ) { KgsCalendarApp(viewModel) }
             }
         }
         until("the calendar is loaded") { viewModel.uiState.value.initialDataLoaded && viewModel.tabletPanes.value != null }
