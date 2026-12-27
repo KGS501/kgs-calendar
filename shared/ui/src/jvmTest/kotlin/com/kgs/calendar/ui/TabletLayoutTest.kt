@@ -259,6 +259,18 @@ class TabletLayoutTest {
         assertTrue(!yearViewShown(), "the year view came back")
     }
 
+    /** Turning a phone sideways shows more days, but a window is wider than tall most of the time. */
+    @Test
+    fun aDesktopWindowKeepsTheDayView() = Tablet(800, 1000, startChrome = CalendarChrome.Desktop).use { it.run {
+        select(CalendarViewMode.Day)
+        settle()
+        for ((width, height) in listOf(1280 to 800, 800 to 1000, 1280 to 800)) {
+            resize(width, height)
+            settle()
+            assertEquals(CalendarViewMode.Day, ui { viewModel.uiState.value.selectedView }, "$width x $height")
+        }
+    } }
+
     /** The lowest that a desktop window gets, less its title bar. */
     @Test
     fun theCalendarsStayReachableInALowWindow() = tablet(1000, 520) {

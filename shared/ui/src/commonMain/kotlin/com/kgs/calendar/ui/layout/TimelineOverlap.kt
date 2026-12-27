@@ -32,8 +32,14 @@ const val TimelinePeek = 0.08f
  * over the empty tails. Splitting again at each level lets successive short tasks reuse
  * the same inset. At the depth limit, use conventional columns for the remaining conflicts.
  * The output is in paint order, also used for hit testing by Android widget hosts.
+ *
+ * Where the day is wide enough for [sideBySideColumns] cards in a row, no card covers another if that
+ * many columns are enough.
  */
-fun <T> placeTimelineCards(cards: List<TimelineCard<T>>): List<Pair<TimelineCard<T>, TimelineLane>> {
+fun <T> placeTimelineCards(
+    cards: List<TimelineCard<T>>,
+    sideBySideColumns: Int = 1,
+): List<Pair<TimelineCard<T>, TimelineLane>> {
     val sorted = cards.sortedWith(
         compareBy<TimelineCard<T>> { it.top }.thenByDescending { it.bottom }.thenBy { it.key },
     )
@@ -52,6 +58,14 @@ fun <T> placeTimelineCards(cards: List<TimelineCard<T>>): List<Pair<TimelineCard
                 result += sorted[first] to if (depth == 0) lane else lane.besideCovered(sorted[first], result)
                 first = limit
                 continue
+            }
+            if (depth == 0 && sideBySideColumns > 1) {
+                val lanes = sideBySide(sorted.subList(first, limit))
+                if (lanes.first().count <= sideBySideColumns) {
+                    lanes.forEachIndexed { i, lane -> result += sorted[first + i] to lane }
+                    first = limit
+                    continue
+                }
             }
             var split = first + 1
             var protectedBottom = sorted[first].contentBottom
@@ -78,6 +92,22 @@ fun <T> placeTimelineCards(cards: List<TimelineCard<T>>): List<Pair<TimelineCard
 
     place(0, sorted.size, 0)
     return result
+}
+
+/** Every card in the first column that is free, and as wide as the columns right of it stay free meanwhile. */
+private fun sideBySide(cards: List<TimelineCard<*>>): List<TimelineLane> {
+    val ends = mutableListOf<Float>()
+    val columns = cards.map { card ->
+        val free = ends.indexOfFirst { it <= card.top }
+        if (free < 0) ends.add(card.bottom) else ends[free] = card.bottom
+        if (free < 0) ends.lastIndex else free
+    }
+    return cards.mapIndexed { i, card ->
+        val next = cards.indices
+            .filter { columns[it] > columns[i] && cards[it].top < card.bottom && cards[it].bottom > card.top }
+            .minOfOrNull { columns[it] } ?: ends.size
+        TimelineLane(columns[i], ends.size, right = next.toFloat() / ends.size)
+    }
 }
 
 /**

@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
@@ -151,11 +152,13 @@ fun DayTimedColumn(
     onDetail: (DetailSheet) -> Unit,
     modifier: Modifier = Modifier,
     drawGrid: Boolean = true,
+    /** How many cards fit next to each other, instead of over each other. */
+    sideBySideColumns: Int = 1,
 ) {
     val gridColor = WarmGrid
     val fontScale = LocalDensity.current.fontScale
     val priorityLabels = LocalViewOptions.current.priorityLabels
-    val timedItems = remember(day, events, tasks, hourHeightDp, fontScale, priorityLabels) {
+    val timedItems = remember(day, events, tasks, hourHeightDp, fontScale, priorityLabels, sideBySideColumns) {
         layoutTimedItemsForDay(
             day = day,
             hourHeightDp = hourHeightDp,
@@ -163,6 +166,7 @@ fun DayTimedColumn(
             tasks = tasks,
             fontScale = fontScale,
             priorityLabels = priorityLabels,
+            sideBySideColumns = sideBySideColumns,
         )
     }
     Box(modifier = modifier) {
@@ -188,6 +192,7 @@ fun DayTimedColumn(
                         event = item.event,
                         placement = layout.placement,
                         column = layout.column,
+                        sideBySideColumns = sideBySideColumns,
                         day = day,
                         hourHeightDp = hourHeightDp,
                         color = item.event.displayColor(),
@@ -204,6 +209,7 @@ fun DayTimedColumn(
                         task = item.task,
                         placement = layout.placement,
                         column = layout.column,
+                        sideBySideColumns = sideBySideColumns,
                         day = day,
                         hourHeightDp = hourHeightDp,
                         color = item.task.displayColor(taskColorMode),
@@ -362,6 +368,7 @@ private fun TimedEventBlock(
     event: EventEntity,
     placement: TimedPlacement,
     column: TimelineLane,
+    sideBySideColumns: Int,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
@@ -543,8 +550,9 @@ private fun TimedEventBlock(
             },
         )
     }
-    val lane = rememberAnimatedLane(column)
-    if (column.depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, column.depth, alpha = pendingAlpha)
+    val lane = rememberAnimatedLane(column, sideBySideColumns)
+    val depth = lane.depth(column)
+    if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha)
     Row(
         modifier = Modifier
             .offset {
@@ -553,7 +561,7 @@ private fun TimedEventBlock(
                     with(density) { (placement.topDp.dp.toPx() + animatedDragY).roundToInt() },
                 )
             }
-            .zIndex(if (isDragging) 20f else column.depth * 4f + 1f)
+            .zIndex(if (isDragging) 20f else depth * 4f + 1f)
             .fillMaxWidth()
             .height(placement.heightDp.dp),
     ) {
@@ -697,6 +705,7 @@ private fun TimedTaskBlock(
     task: TaskEntity,
     placement: TimedPlacement,
     column: TimelineLane,
+    sideBySideColumns: Int,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
@@ -866,9 +875,10 @@ private fun TimedTaskBlock(
             },
         )
     }
-    val lane = rememberAnimatedLane(column)
+    val lane = rememberAnimatedLane(column, sideBySideColumns)
+    val depth = lane.depth(column)
     val motion = rememberPriorityMotion(if (inactive) null else task.priority)
-    if (column.depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, column.depth, alpha = pendingAlpha, motion)
+    if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha, motion)
     Row(
         modifier = Modifier
             .offset {
@@ -877,7 +887,7 @@ private fun TimedTaskBlock(
                     with(density) { (placement.topDp.dp.toPx() + animatedDragY).roundToInt() },
                 )
             }
-            .zIndex(if (isDragging) 20f else column.depth * 4f + if (!inactive && taskPriorityIntensity(task.priority) > 0f) 3f else 1f)
+            .zIndex(if (isDragging) 20f else depth * 4f + if (!inactive && taskPriorityIntensity(task.priority) > 0f) 3f else 1f)
             .fillMaxWidth()
             .height(placement.heightDp.dp),
         verticalAlignment = Alignment.Top,
@@ -1171,15 +1181,38 @@ private class AnimatedLane(private val left: State<Float>, private val right: St
         val start = (width * left.value).roundToInt()
         return start to start + ((width * right.value).roundToInt() - start).coerceAtLeast(1)
     }
+
+    private var depth = 0
+
+    /** The depth in [column]. A card that moves out from over another one keeps its own until it is there. */
+    @Composable
+    fun depth(column: TimelineLane): Int {
+        val arrived by remember(column) { derivedStateOf { left.value == column.left && right.value == column.right } }
+        depth = if (arrived) column.depth else maxOf(depth, column.depth)
+        return depth
+    }
 }
 
-/** Keep each occurrence alive across visibility changes and reflow it into its new lane. */
+/**
+ * Keep each occurrence alive across visibility changes and reflow it into its new lane. Where that is because
+ * the day has another number of [sideBySideColumns], it moves in step with a day that grows or shrinks between
+ * the 1-day and the multi-day view.
+ */
 @Composable
-private fun rememberAnimatedLane(column: TimelineLane): AnimatedLane {
-    val left = steadyFloatAsState(column.left, tween(MotionMedium, easing = MotionStandard), label = "laneStart")
-    val right = steadyFloatAsState(column.right, tween(MotionMedium, easing = MotionStandard), label = "laneEnd")
+private fun rememberAnimatedLane(column: TimelineLane, sideBySideColumns: Int): AnimatedLane {
+    val spec = remember(column) { LaneSpec() }
+    val seen = remember { intArrayOf(sideBySideColumns) }
+    if (seen[0] != sideBySideColumns) {
+        seen[0] = sideBySideColumns
+        spec.withDay = true
+    }
+    val animation = if (spec.withDay) tween<Float>(MorphDurationMs, easing = MorphEasing) else tween(MotionMedium, easing = MotionStandard)
+    val left = steadyFloatAsState(column.left, animation, label = "laneStart")
+    val right = steadyFloatAsState(column.right, animation, label = "laneEnd")
     return remember(left, right) { AnimatedLane(left, right) }
 }
+
+private class LaneSpec { var withDay = false }
 
 private fun Modifier.animatedLane(lane: AnimatedLane): Modifier = layout { measurable, constraints ->
     val width = constraints.maxWidth
