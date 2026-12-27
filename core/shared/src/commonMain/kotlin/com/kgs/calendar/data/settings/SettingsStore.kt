@@ -521,7 +521,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     // Evaluate both keys from the same snapshot so onboarding can never flash release notes.
     val whatsNewPending: Flow<Boolean> = dataStore.data.map { prefs ->
         val previous = prefs[KEY_LAST_WHATS_NEW]
-        val seen = if (previous == "2.1") "V.2.1.0" else previous
+        // The V.2.1.0 previews showed these same highlights, the first one under a shorter name.
+        val seen = if (previous == "2.1" || previous == "V.2.1.0") WHATS_NEW_RELEASE else previous
         prefs[KEY_WELCOME_COMPLETED] == true && seen != WHATS_NEW_RELEASE
     }
 
@@ -1059,7 +1060,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_EVENT_FIELD_ORDER = stringPreferencesKey("event_field_order")
         private val KEY_TASK_FIELD_ORDER = stringPreferencesKey("task_field_order")
         // One set of highlights per feature release, shared by its preview and patch builds.
-        const val WHATS_NEW_RELEASE = "V.2.1.0"
+        const val WHATS_NEW_RELEASE = "V.2.1.1"
         private val KEY_LAST_WHATS_NEW = stringPreferencesKey("last_whats_new")
         private val KEY_WELCOME_COMPLETED = booleanPreferencesKey("welcome_completed")
         private val KEY_SHOW_DISABLED_ANDROID_PROVIDER_CALENDARS = booleanPreferencesKey("show_disabled_android_provider_calendars")
