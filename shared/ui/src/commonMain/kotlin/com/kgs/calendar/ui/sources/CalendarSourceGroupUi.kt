@@ -1,6 +1,6 @@
 package com.kgs.calendar.ui.sources
 
-import com.kgs.calendar.ui.platform.deviceCalendarsName
+import com.kgs.calendar.ui.platform.PlatformFeatures
 import com.kgs.calendar.ui.dialogFieldColors
 import com.kgs.calendar.ui.DialogFieldCaption
 import com.kgs.calendar.ui.LocalProMode
@@ -88,7 +88,7 @@ fun AccountEntity.shownName(): String {
 fun CalendarSourceGroup.displayName(): String =
     customName ?: defaultName?.takeUnless { kind == CalendarSourceGroupKind.Local && it == DefaultLocalSourceName } ?: when (kind) {
         CalendarSourceGroupKind.Local -> stringResource(Res.string.local_calendar)
-        CalendarSourceGroupKind.AndroidDevice -> stringResource(deviceCalendarsName)
+        CalendarSourceGroupKind.AndroidDevice -> stringResource(PlatformFeatures.deviceCalendarsName)
         else -> stringResource(Res.string.calendar_group_custom)
     }
 
@@ -100,7 +100,7 @@ fun CalendarSourceGroup.automaticName(): String =
 @Composable
 fun CalendarSourceGroup.subtitle(): String = when (kind) {
     CalendarSourceGroupKind.Local -> stringResource(Res.string.on_this_device)
-    CalendarSourceGroupKind.AndroidDevice -> stringResource(deviceCalendarsName)
+    CalendarSourceGroupKind.AndroidDevice -> stringResource(PlatformFeatures.deviceCalendarsName)
     CalendarSourceGroupKind.ReadOnlyUrl -> stringResource(Res.string.read_only_url)
     CalendarSourceGroupKind.Custom -> stringResource(Res.string.calendar_group_custom)
     CalendarSourceGroupKind.CalDav -> stringResource(Res.string.nextcloud)

@@ -27,8 +27,8 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
-    <key>NSCalendarsFullAccessUsageDescription</key><string>Shows and edits the calendars of your iPhone's accounts (iCloud, Google, Exchange) next to your other calendars.</string>
-    <key>NSCalendarsUsageDescription</key><string>Shows and edits the calendars of your iPhone's accounts (iCloud, Google, Exchange) next to your other calendars.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Shows and edits the calendars of the accounts on this device (iCloud, Google, Exchange) next to your other calendars.</string>
+    <key>NSCalendarsUsageDescription</key><string>Shows and edits the calendars of the accounts on this device (iCloud, Google, Exchange) next to your other calendars.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>Suggests places near you when you enter an event's location.</string>
     <!-- Nearby search only needs the area, as on Android; the privacy policy promises approximate location. -->
     <key>NSLocationDefaultAccuracyReduced</key><true/>
