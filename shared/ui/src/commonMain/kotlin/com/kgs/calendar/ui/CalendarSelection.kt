@@ -122,7 +122,10 @@ internal fun Modifier.selectionInput(
                 // Capture before the timeline drag, checkbox and ordinary click handlers.
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull() ?: continue
-                if (change.changedToDownIgnoreConsumed()) anchors.card = holder()?.takeIf { it.isAttached }?.boundsInRoot()
+                if (change.changedToDownIgnoreConsumed()) {
+                    anchors.card = holder()?.takeIf { it.isAttached }?.boundsInRoot()
+                    anchors.cardKey = item().selectionKey
+                }
                 if (change.changedToDownIgnoreConsumed() && !change.isConsumed &&
                     event.buttons.isPrimaryPressed && event.keyboardModifiers.isCtrlPressed
                 ) {
@@ -140,6 +143,13 @@ internal fun Modifier.selectionInput(
             }
         }
     }.composed {
+        val currentHolder by rememberUpdatedState(holder)
+        val currentItem by rememberUpdatedState(item)
+        DisposableEffect(anchors) {
+            val place = PopupAnchors.CardPlace(key = { currentItem().selectionKey }, coordinates = { currentHolder() })
+            anchors.places += place
+            onDispose { anchors.places -= place }
+        }
         // Within the card's own bounds: a thin ring in the ink colour on the card's edge, a hairline
         // of the page between it and the card, and the card's content drawn a little smaller inside,
         // so the ring never overlaps the card's text or its neighbours.
