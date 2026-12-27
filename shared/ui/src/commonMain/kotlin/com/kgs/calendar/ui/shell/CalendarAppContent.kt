@@ -17,6 +17,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
 import com.kgs.calendar.ui.platform.LocalPlatformContext
 import androidx.lifecycle.Lifecycle
@@ -400,22 +404,27 @@ private fun CalendarAppBody(
         LocalPendingMutations provides state.pendingMutationItems,
         LocalExitingResourceHrefs provides exitingResourceHrefs,
     ) {
-        CalendarAppScaffold(
-            viewModel = viewModel,
-            state = state,
-            renderState = renderState,
-            shell = shell,
-            problemItems = problemItems,
-            today = today,
-            defaultWireframeColor = defaultWireframeColor,
-            foregroundRecenterRequest = foregroundRecenterRequest,
-            onViewSelected = { selectCalendarView(it) },
-            onCreateEvent = { openEventCreation(it) },
-            onCreateTask = { date, useTaskDefaults, origin ->
-                openTaskCreation(date, scheduledForDay = false, useTaskDefaults = useTaskDefaults, origin = origin)
-            },
-            onCloseSearch = ::closeSearch,
-        )
+        // Under a page over the whole window the calendar isn't drawn. That spares the work, and Android 10 needs
+        // it: its renderer joins the page's plain background with the one of a tablet's pinned tasks, which are
+        // drawn after that and so showed through the page.
+        Box(Modifier.fillMaxSize().drawWithContent { if (!shell.calendarHidden) drawContent() }) {
+            CalendarAppScaffold(
+                viewModel = viewModel,
+                state = state,
+                renderState = renderState,
+                shell = shell,
+                problemItems = problemItems,
+                today = today,
+                defaultWireframeColor = defaultWireframeColor,
+                foregroundRecenterRequest = foregroundRecenterRequest,
+                onViewSelected = { selectCalendarView(it) },
+                onCreateEvent = { openEventCreation(it) },
+                onCreateTask = { date, useTaskDefaults, origin ->
+                    openTaskCreation(date, scheduledForDay = false, useTaskDefaults = useTaskDefaults, origin = origin)
+                },
+                onCloseSearch = ::closeSearch,
+            )
+        }
     }
 
     ProblemsOverlay(viewModel = viewModel, shell = shell, problemItems = problemItems)

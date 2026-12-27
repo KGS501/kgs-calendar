@@ -196,6 +196,16 @@ class CalendarShellUiState(
             problemsOpen || trashOpen || editingCollection != null || editingGroupKey != null ||
             recurringSaveRequest != null || hiddenSaveNotice != null
 
+    /** Whether the settings have finished growing in and cover the window. */
+    var settingsSettled by mutableStateOf(false)
+
+    /**
+     * Whether a page hides every part of the calendar, so that the calendar need not be drawn. It
+     * is false from the moment the page starts to leave.
+     */
+    val calendarHidden: Boolean
+        get() = problemsOpen || trashOpen || completedTasksOpen || settingsOpen && settingsSettled
+
     val canNavigateBack: Boolean
         get() = anyOverlayOpen || viewHistory.isNotEmpty()
 
