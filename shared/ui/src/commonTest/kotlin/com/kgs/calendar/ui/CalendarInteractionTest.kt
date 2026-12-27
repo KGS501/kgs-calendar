@@ -346,6 +346,16 @@ class CalendarInteractionTest {
         }
     }
 
+    /** Where a card has fractions of a pixel, no rounding may take the window over it. */
+    @Test
+    fun aWindowGoesBesideItsCardWhereverThatIs() {
+        for (step in 0..400) {
+            val card = Rect(354f, 498f + step * 0.013f, 530f + step * 0.037f, 519f + step * 0.013f)
+            val rect = popupPlacement(Size(1280f, 800f), Size(480f, 665f), card, 14f, preserveSize = true)
+            assertTrue(!rect.overlaps(card), "$rect covers $card")
+        }
+    }
+
     @Test
     fun popupAvoidsDraftAsItMovesBetweenColumns() {
         val window = Size(1440f, 900f)

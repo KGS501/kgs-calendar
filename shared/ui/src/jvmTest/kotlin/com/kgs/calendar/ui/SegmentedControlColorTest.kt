@@ -95,7 +95,8 @@ class SegmentedControlColorTest {
         fun pillLeft(frame: Int): Int {
             val image = scene.render(frame * 16_000_000L)
             val bitmap = Bitmap().apply { allocPixels(image.imageInfo); image.readPixels(this) }
-            return (0 until 400).first { bitmap.getColor(it, 21) == pill }
+            // Above the text, whose letters would hide the pill's edge.
+            return (0 until 400).first { bitmap.getColor(it, 9) == pill }
         }
         try {
             val start = pillLeft(0)
