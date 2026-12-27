@@ -65,7 +65,7 @@ internal fun FrameSidebar(
     val tablet = LocalCalendarChrome.current == CalendarChrome.Tablet
     DesktopSidebar(
         state = state,
-        yearViewOpen = shell.yearViewOpen,
+        yearViewOpen = !tablet && shell.yearViewOpen,
         today = today,
         observeRange = viewModel::observeRange,
         onDateSelected = { date ->
@@ -111,7 +111,7 @@ internal fun DesktopFrame(
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     // A tablet's columns open and close in step with the drawer that becomes one; they slide, and don't fade.
     val columnMillis = if (tablet) MotionLong else MotionMedium
-    val yearViewOpen = shell.yearViewOpen
+    val yearViewOpen = !tablet && shell.yearViewOpen
     var searchOverlayShown by remember { mutableStateOf(false) }
     var paneOrigin by remember { mutableStateOf(Offset.Zero) }
     var searchAnchor by remember { mutableStateOf<Rect?>(null) }

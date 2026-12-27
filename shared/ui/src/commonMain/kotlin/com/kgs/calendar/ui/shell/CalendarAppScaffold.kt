@@ -223,8 +223,8 @@ fun CalendarAppScaffold(
                             foregroundRecenterRequest = foregroundRecenterRequest,
                             showToolbar = !desktop,
                             dateRequest = shell.dateRequest,
-                            yearViewOpen = desktop && shell.yearViewOpen,
-                            yearView = if (desktop) {
+                            yearViewOpen = desktop && !tablet && shell.yearViewOpen,
+                            yearView = if (desktop && !tablet) {
                                 { morphDay, onOpenDay ->
                                     DesktopYearPane(viewModel, renderState, shell, today, morphDay, onOpenDay)
                                 }

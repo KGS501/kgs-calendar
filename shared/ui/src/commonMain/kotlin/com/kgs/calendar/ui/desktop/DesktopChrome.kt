@@ -114,6 +114,11 @@ val LocalCalendarChrome = staticCompositionLocalOf { CalendarChrome.Mobile }
 /** The views of the desktop toolbar: the app's views plus the desktop's year view. */
 internal enum class DesktopView { Day, Week, Month, Year, Agenda }
 
+/** The views the switcher offers: the year view needs a desktop's room and pointer, so tablets have none. */
+@Composable
+private fun offeredViews(): List<DesktopView> =
+    if (LocalCalendarChrome.current == CalendarChrome.Tablet) DesktopView.entries - DesktopView.Year else DesktopView.entries
+
 internal fun CalendarUiState.desktopView(yearViewOpen: Boolean): DesktopView = when {
     yearViewOpen -> DesktopView.Year
     selectedView == CalendarViewMode.Day -> DesktopView.Day
@@ -363,7 +368,7 @@ private fun DesktopViewSwitcher(
     weekLabel: String,
     onSelected: (DesktopView) -> Unit,
 ) {
-    val options = DesktopView.entries
+    val options = offeredViews()
     val shown = selected
     fun select(option: DesktopView) {
         if (option != selected) onSelected(option)
@@ -457,7 +462,7 @@ private fun CompactViewSwitcher(selected: DesktopView, weekLabel: String, onSele
             }
         },
         menu = {
-            DesktopView.entries.forEach { view ->
+            offeredViews().forEach { view ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
