@@ -99,21 +99,33 @@ internal class PriorityClock(private val scope: CoroutineScope, val desktop: Boo
         }
     }
 
-    /** Every second frame at 60 Hz and every third at 90 Hz. In the background there are no frames, so the clock rests there. */
+    /** Every second frame at 60 Hz, every third at 90 Hz and every fourth at 120 Hz. In the background there are no frames, so the clock rests there. */
     private suspend fun tickWithScreen() {
         val motionScale = currentCoroutineContext()[MotionDurationScale]
         val offset = millis.longValue
         val start = withFrameNanos { it }
+        var last = start
         while (true) {
             // The system's setting for removing animations.
             if (motionScale?.scaleFactor == 0f) snapshotFlow { motionScale.scaleFactor }.first { it > 0f }
-            delay(MinFrameGapMillis)
-            withFrameNanos { millis.longValue = offset + (it - start) / 1_000_000 }
+            // The wait begins only once the last frame is done, so it is shorter than the gap; otherwise a slow phone would miss its frame.
+            delay(WaitMillis)
+            do {
+                val due = withFrameNanos { frame ->
+                    (frame - last >= MinFrameGapNanos).also { due ->
+                        if (due) {
+                            millis.longValue = offset + (frame - start) / 1_000_000
+                            last = frame
+                        }
+                    }
+                }
+            } while (!due)
         }
     }
 
     private companion object {
-        const val MinFrameGapMillis = 24L
+        const val WaitMillis = 24L
+        const val MinFrameGapNanos = 28_000_000L
     }
 }
 

@@ -1008,6 +1008,9 @@ fun Modifier.taskPriorityMotion(
     expandHorizontally: Boolean = true,
 ): Modifier = priorityMotion(rememberPriorityMotion(priority), color, expandHorizontally)
 
+/** Three swings of the shake. At the 30 steps a second of [PriorityClock] each swing is three steps, so that all are alike. */
+private const val PriorityShakeMillis = 300L
+
 /** The running pulse of a card, for the card itself and for the gap around it. Read it only while drawing. */
 private class PriorityMotion(val intensity: Float, private val pulseState: State<Float>, private val shakePhase: State<Float>?) {
     val pulse: Float get() = pulseState.value
@@ -1036,7 +1039,7 @@ private fun rememberPriorityMotion(priority: Int?): PriorityMotion? {
         }
     }
     val shakePhase = if (priority == 1) remember(clock) {
-        androidx.compose.runtime.derivedStateOf { (clock.millis.longValue % 260) / 260f }
+        androidx.compose.runtime.derivedStateOf { (clock.millis.longValue % PriorityShakeMillis) / PriorityShakeMillis.toFloat() }
     } else null
     return remember(intensity, pulseState, shakePhase) { PriorityMotion(intensity, pulseState, shakePhase) }
 }

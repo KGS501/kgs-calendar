@@ -45,6 +45,20 @@ class PriorityClockTest {
         assertEquals(33, clock.millis.longValue)
     }
 
+    /** At 120 Hz a frame comes after 25 ms already. */
+    @Test
+    fun itTicksAsOftenOnAFastScreen() = clock { clock ->
+        clock.subscribe(); yield()
+        frame(1000)
+        for (tick in 1L..3L) {
+            delay(60)
+            frame(1025 + (tick - 1) * 100 / 3)
+            assertEquals((tick - 1) * 100 / 3, clock.millis.longValue)
+            frame(1000 + tick * 100 / 3)
+            assertEquals(tick * 100 / 3, clock.millis.longValue)
+        }
+    }
+
     /** In the background no frames come. */
     @Test
     fun itRestsWithoutFrames() = clock { clock ->
