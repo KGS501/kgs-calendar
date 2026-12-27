@@ -2,6 +2,8 @@
 
 package com.kgs.calendar.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
@@ -9,16 +11,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.dp
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
@@ -158,5 +166,50 @@ class FloatingWindowDragTest {
         frame()
         assertEquals(200f, place.x - start.x, 1f)
         mouse(PointerEventType.Release, grabbed + Offset(200f, 0f))
+    }
+
+    @Test
+    fun theShadowFadesWithTheWindow() {
+        var close: ((() -> Unit) -> Unit)? = null
+        var closed by mutableStateOf(false)
+        val scene = ImageComposeScene(1000, 900, coroutineContext = dispatcher) {
+            KgsCalendarTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize().background(Color.White))
+                CompositionLocalProvider(LocalCalendarChrome provides CalendarChrome.Desktop, LocalItemContextMenu provides menu) {
+                    // The window is in the middle, 480 wide and 640 high.
+                    if (!closed) DesktopCalendarPopup(
+                        Modifier, Color.Black, dismiss = {}, back = null, dismissOutside = false, editor = false,
+                        preferredHeight = 640.dp,
+                    ) { close = LocalSheetCloseAnimator.current }
+                }
+            }
+        }
+        /** How dark it is in the window and just below it, from 0 to 1. */
+        fun frame(): Pair<Float, Float> {
+            dispatcher.runQueued()
+            time += 16_000_000
+            val image = scene.render(time)
+            val pixels = image.toComposeImageBitmap().toPixelMap()
+            image.close()
+            dispatcher.runQueued()
+            return 1f - pixels[500, 600].red to 1f - pixels[500, 776].red
+        }
+        try {
+            val opening = List(30) { frame() }
+            val full = opening.last().second
+            assertTrue(full > 0.02f, "no shadow at all: $full")
+            fun check(phase: String, frames: List<Pair<Float, Float>>) {
+                val fading = frames.filter { it.first in 0.4f..0.95f }
+                assertTrue(fading.size >= 2, "$phase: $frames")
+                fading.forEach { (window, shadow) ->
+                    assertTrue(shadow > full * window * 0.5f && shadow < full, "$phase: a window at $window with a shadow of $shadow of $full")
+                }
+            }
+            check("opening", opening)
+            close!!.invoke { closed = true }
+            check("closing", List(12) { frame() })
+        } finally {
+            scene.close()
+        }
     }
 }

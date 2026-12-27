@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -140,16 +139,9 @@ internal fun ItemContextMenuHost(
             Surface(
                 shape = ItemMenuShape,
                 color = popupSurfaceColor(),
-                shadowElevation = 10.dp,
                 modifier = Modifier
                     .padding(ItemMenuShadowRoom)
-                    .graphicsLayer {
-                        alpha = reveal.value
-                        val scale = 0.94f + 0.06f * reveal.value
-                        scaleX = scale
-                        scaleY = scale
-                        transformOrigin = TransformOrigin(0f, 0f)
-                    }
+                    .appearing({ reveal.value }, fromScale = 0.94f, elevation = 10.dp, shape = ItemMenuShape, origin = TransformOrigin(0f, 0f))
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.Escape) {
                             close()
