@@ -1,0 +1,183 @@
+package com.kgs.calendar.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kgs.calendar.data.local.entity.EventEntity
+import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.time.*
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.theme.KgsCalendarTheme
+import java.awt.EventQueue
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.datetime.LocalDate
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ImageInfo
+
+/** The switch between the 1-day and the multi-day view lays out only the days in sight. Nobody may see that. */
+class DaySwitchTest {
+    private val wednesday = LocalDate(2026, 11, 4)
+    private val pink = 0xFFD81B60.toInt()
+    private val teal = 0xFF00897B.toInt()
+
+    private class Device(val name: String, val chrome: CalendarChrome, val width: Int, val height: Int, val days: Int, val landscape: Boolean = true)
+
+    private val devices = listOf(
+        Device("phone", CalendarChrome.Mobile, 400, 700, days = 3, landscape = false),
+        Device("foldable", CalendarChrome.Mobile, 730, 650, days = 4),
+        Device("tablet", CalendarChrome.Mobile, 1100, 700, days = 7),
+        Device("desktop", CalendarChrome.Desktop, 1200, 700, days = 7),
+    )
+
+    private fun Device.scene(view: CalendarViewMode, vararg events: EventEntity) =
+        TimelineScene(events.toList(), wednesday, view, chrome = chrome, width = width, height = height, landscape = landscape, inMonthTransition = true).also {
+            it.state = it.state.copy(multiDayCount = days, weekViewEnabled = days == 7, fullWeekSwipeEnabled = days == 7)
+            it.settle().close()
+        }
+
+    /** On the thread Compose works on in the app. On another one, parts of a frame may come a frame late. */
+    private fun onEachDevice(test: (Device) -> Unit) {
+        var result = Result.success(Unit)
+        EventQueue.invokeAndWait { result = runCatching { devices.forEach(test) } }
+        result.getOrThrow()
+    }
+
+    /** Two overlapping cards, which stand side by side in the day where there is room. */
+    private fun overlapping(day: LocalDate) = arrayOf(
+        timedEvent("long-$day", day, 1, 8, pink, title = "A longer title"),
+        timedEvent("short-$day", day, 3, 5, pink, title = "Short"),
+    )
+
+    @Test
+    fun hiddenDaysStayOutOfSight() = onEachDevice { device ->
+        val week = device.days == 7
+        val first = if (week) LocalDate(2026, 11, 2) else wednesday
+        val hidden = (-4..-1).map { first.plusDays(it) } + (0..3).map { first.plusDays(device.days + it) }
+        val events = overlapping(wednesday) + hidden.map { timedEvent("hidden-$it", it, 1, 9, teal, title = "") }
+        device.scene(CalendarViewMode.ThreeDay, *events).use { scene ->
+            fun play(view: CalendarViewMode, frames: Int) {
+                scene.state = scene.state.copy(selectedView = view)
+                repeat(frames) { frame ->
+                    scene.frame().use { assertNull(it.boundsOf(teal), "${device.name}: a hidden day shows in frame $frame to $view") }
+                }
+            }
+            play(CalendarViewMode.Day, 60)
+            play(CalendarViewMode.ThreeDay, 60)
+            // Turned around on its way.
+            play(CalendarViewMode.Day, 14)
+            play(CalendarViewMode.ThreeDay, 60)
+        }
+    }
+
+    /** With the same pictures as in a view that has been open all along, and with what a sync brought meanwhile. */
+    @Test
+    fun aSwipeRightAfterASwitchFindsTheDaysReady() = onEachDevice { device ->
+        val old = (-7..14).flatMap { overlapping(wednesday.plusDays(it)).toList() }.toTypedArray()
+        val new = old.map { it.copy(title = "New ${it.title}", endsAtMillis = it.endsAtMillis + 3_600_000L) }
+        for ((from, to) in listOf(CalendarViewMode.ThreeDay to CalendarViewMode.Day, CalendarViewMode.Day to CalendarViewMode.ThreeDay)) {
+            for (direction in listOf(-1, 1)) device.scene(from, *old).use { switched ->
+                device.scene(to, *new.toTypedArray()).use { steady ->
+                    switched.state = switched.state.copy(selectedView = to)
+                    switched.settle(12).close()
+                    switched.state = switched.state.copy(events = new)
+                    switched.settle(24).close()
+                    steady.settle(36).close()
+                    val y = device.height * 0.92f
+                    fun both(frame: String, act: TimelineScene.() -> Unit) {
+                        switched.act()
+                        steady.act()
+                        switched.frame().use { a -> steady.frame().use { b ->
+                            assertTrue(a.distanceTo(b) <= 2, "${device.name}: the days differ after a switch from $from to $to, in frame $frame of a swipe by $direction")
+                        } }
+                    }
+                    val start = Offset(device.width / 2f, y)
+                    // Whole pixels: a part of one may be rounded up or down, depending on where the pager started.
+                    val stepPx = direction * (device.width * 0.045f).toInt().toFloat()
+                    both("0") { press(start) }
+                    repeat(8) { step -> both("${step + 1}") { move(start + Offset(stepPx * (step + 1), 0f)) } }
+                    for (scene in listOf(switched, steady)) {
+                        scene.release(start + Offset(stepPx * 8, 0f))
+                        scene.settle().close()
+                    }
+                    both("at rest") {}
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theDaysCannotBeMovedDuringASwitch() = onEachDevice { device ->
+        device.scene(CalendarViewMode.ThreeDay, *overlapping(wednesday)).use { dragged ->
+            device.scene(CalendarViewMode.ThreeDay, *overlapping(wednesday)).use { left ->
+                for (scene in listOf(dragged, left)) {
+                    scene.state = scene.state.copy(selectedView = CalendarViewMode.Day)
+                    scene.settle(6).close()
+                }
+                val start = Offset(device.width * 0.6f, device.height * 0.92f)
+                dragged.press(start)
+                repeat(45) { frame ->
+                    if (frame < 12) dragged.move(start - Offset(device.width * 0.03f * frame, 0f))
+                    if (frame == 12) dragged.release(start - Offset(device.width * 0.36f, 0f))
+                    dragged.frame().use { a -> left.frame().use { b ->
+                        assertTrue(a.distanceTo(b) <= 2, "${device.name}: a drag moves the days in frame $frame of the switch")
+                    } }
+                }
+            }
+        }
+    }
+
+    /** A fade is only drawn where a text reaches it, except on a computer: both have to look the same. */
+    @Test
+    fun aFadeOnlyWhereItIsNeededLooksTheSame() {
+        fun scene(chrome: CalendarChrome, width: Int, height: Int) = ImageComposeScene(320, 120) {
+            KgsCalendarTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalCalendarChrome provides chrome) {
+                    Box(Modifier.fillMaxSize().background(Color(teal))) {
+                        Column(Modifier.width(width.dp).height(height.dp).then(rememberBottomEdgeFade())) {
+                            FadingTimedText("Lunch with Max", Color.White, 12.sp, 13.sp)
+                            FadingTimedText("Phone call with the landlord", Color.White, 12.sp, 13.sp, maxLines = 2, shadow = Shadow(Color.Black, Offset(0f, 1f), 3.2f))
+                            FadingTimedText("Room 2.14, main building", Color.White, 11.sp, 12.sp, maxLines = 3)
+                        }
+                    }
+                }
+            }
+        }
+        fun texts(chrome: CalendarChrome, width: Int, height: Int): Bitmap {
+            val scene = scene(chrome, width, height)
+            return Bitmap.makeFromImage(scene.render()).also { scene.close() }
+        }
+        for (width in 20..300 step 7) for (height in listOf(20, 41, 58, 70, 110)) {
+            texts(CalendarChrome.Mobile, width, height).use { a ->
+                texts(CalendarChrome.Desktop, width, height).use { b -> assertTrue(a.distanceTo(b) <= 6, "Different at $width x $height") }
+            }
+        }
+    }
+
+    /** The largest difference of a colour channel. Drawing by way of another picture rounds each colour a little. */
+    private fun Bitmap.distanceTo(other: Bitmap): Int {
+        val info = ImageInfo.makeN32Premul(width, height)
+        val a = assertNotNull(readPixels(info))
+        val b = assertNotNull(other.readPixels(info))
+        assertEquals(a.size, b.size)
+        var most = 0
+        for (i in a.indices) most = maxOf(most, abs((a[i].toInt() and 255) - (b[i].toInt() and 255)))
+        return most
+    }
+}

@@ -94,6 +94,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.testTag
 import com.kgs.calendar.ui.res.stringResource
@@ -125,6 +126,7 @@ import com.kgs.calendar.domain.model.dayAfterWeek
 import com.kgs.calendar.domain.model.startOfWeek
 import com.kgs.calendar.domain.model.timelineDayCount
 import com.kgs.calendar.domain.model.timelineVisibleAnchor
+import com.kgs.calendar.domain.task.taskPriorityIntensity
 import com.kgs.calendar.ui.calendar.DayEndHour
 import com.kgs.calendar.ui.calendar.DayPagerPageCount
 import com.kgs.calendar.ui.calendar.DayStartHour
@@ -534,6 +536,8 @@ fun TimelineView(
     }.value
     val visibleStartDate = pagerVisibleDays.minOrNull() ?: state.selectedDate
     val visibleEndDate = pagerVisibleDays.maxOrNull() ?: visibleStartDate.plusDays((clampedDayCount - 1).toLong())
+    val daysInSight = remember { DaysInSight() }
+    daysInSight.days = visibleStartDate..visibleEndDate
     val overdueTasks = remember(state.scheduledOpenTasks, state.missedTaskOccurrences, calendarTime.today, calendarTime.revision) {
         orderedOverdueTasks(
             tasks = state.scheduledOpenTasks + state.missedTaskOccurrences,
@@ -1328,11 +1332,24 @@ fun TimelineView(
                         layout(constraints.maxWidth, placeable.height) { placeable.place(frame?.leftPx(0) ?: 0, 0) }
                     }
                     .zIndex(1f)
-                    .mouseDragScroll(pagerState, Orientation.Horizontal, pagerFlingBehavior),
+                    // As a finger, a mouse only moves the days once a morph has ended.
+                    .then(if (morphContext == null) Modifier.mouseDragScroll(pagerState, Orientation.Horizontal, pagerFlingBehavior) else Modifier),
             ) { page ->
                 val day = page.toDayDate()
                 val containsTimedDraft = draftEvent?.let { !it.allDay && it.date == day } == true
-                Box(modifier = Modifier.zIndex(if (containsTimedDraft) 2f else 0f)) {
+                // The glow of an important task and the handles of a draft reach out of their day.
+                val staysInside = !containsTimedDraft && tasksByDay[day].orEmpty().none { taskPriorityIntensity(it.priority) > 0f }
+                val whileHidden = remember { KeptSize() }.modifier {
+                    if (playingMorph == null || playingGeometry == null || !staysInside) return@modifier null
+                    val frame = playingGeometry.at(morphProgress())
+                    val left = frame.leftPx(page - playingMorph.days.first().toDayPage())
+                    when {
+                        left + frame.dayWidthPx <= 0 -> HiddenSide.Left
+                        left >= rawDayViewportWidthPx -> HiddenSide.Right
+                        else -> null
+                    }
+                }
+                Box(modifier = Modifier.zIndex(if (containsTimedDraft) 2f else 0f).then(whileHidden)) {
                 DayPagerColumn(
                     day = day,
                     visibleStartDate = visibleStartDate,
@@ -1362,6 +1379,7 @@ fun TimelineView(
                     onGridViewportHeight = { gridViewportHeightPx = it },
                     drawTimedGrid = true,
                     sideBySideColumns = if (sideBySideDay == null || sideBySideDay == day) sideBySideColumns else 1,
+                    inSight = remember(day) { { day in daysInSight.days } },
                     dayHeaderHeight = animatedDayHeaderHeight,
                     weekLabelHeight = animatedWeekLabelHeight,
                     dayHeaderMode = headerPresentation.mode,
@@ -1688,6 +1706,36 @@ private fun Modifier.heightAtLayout(height: () -> Dp): Modifier = layout { measu
     val fixed = height().roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
     val placeable = measurable.measure(constraints.copy(minHeight = fixed, maxHeight = fixed))
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/** Not a state: a card asks when its place changes, and does not recompose because its day comes into sight. */
+private class DaysInSight { var days: ClosedRange<LocalDate> = LocalDate(1, 1, 1)..LocalDate(1, 1, 1) }
+
+private enum class HiddenSide { Left, Right }
+
+/**
+ * Leaves a day at the size it has for as long as it is out of sight. Most days next to the shown ones are during a
+ * morph, and laying them out anew in every frame took more time than the ones in sight. They have their right size in
+ * the first frame that shows them.
+ */
+private class KeptSize {
+    private var last: Constraints? = null
+
+    /** [hidden] says on which side of the shown days this one is, and is null when it is one of them. */
+    fun modifier(hidden: () -> HiddenSide?): Modifier = Modifier.layout { measurable, constraints ->
+        val side = hidden()
+        val own = last.takeIf { side != null } ?: constraints
+        last = own
+        val day = measurable.measure(own)
+        if (own == constraints) {
+            layout(day.width, day.height) { day.place(0, 0) }
+        } else {
+            // The pager counts on its real size. The kept one may be wider and must not reach into sight.
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                day.place(if (side == HiddenSide.Left) constraints.maxWidth - day.width else 0, 0)
+            }
+        }
+    }
 }
 
 /** A morph between the 1-day and the multi-day view in progress: which multi-day columns are
@@ -2041,6 +2089,7 @@ private fun DayPagerColumn(
     taskColorMode: TaskColorMode,
     drawTimedGrid: Boolean = true,
     sideBySideColumns: Int = 1,
+    inSight: () -> Boolean = { true },
     dayHeaderHeight: Dp = DayHeaderHeight,
     weekLabelHeight: Dp = 0.dp,
     dayHeaderMode: TimelineDayHeaderMode = TimelineDayHeaderMode.Portrait,
@@ -2134,6 +2183,7 @@ private fun DayPagerColumn(
                 onDetail = onDetail,
                 drawGrid = drawTimedGrid,
                 sideBySideColumns = sideBySideColumns,
+                inSight = inSight,
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(0, -timeScroll.value) }
@@ -2351,7 +2401,7 @@ private fun TimelineTimedDragOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .then(if (timedTitleMaxLines > 1 || showLocation) Modifier.bottomEdgeFadeMask() else Modifier)
+                        .then(if (timedTitleMaxLines > 1 || showLocation) rememberBottomEdgeFade() else Modifier)
                         .padding(top = timedVerticalPadding),
                 ) {
                     FadingTimedText(

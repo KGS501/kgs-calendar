@@ -1189,7 +1189,7 @@ fun TaskRow(
                                 if (fadeTextAtBottom) {
                                     Modifier
                                         .fillMaxHeight()
-                                        .bottomEdgeFadeMask(10.dp)
+                                        .then(rememberBottomEdgeFade(10.dp))
                                 } else {
                                     Modifier
                                 },

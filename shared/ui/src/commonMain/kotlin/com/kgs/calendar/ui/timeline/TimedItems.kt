@@ -7,6 +7,8 @@ import kotlinx.datetime.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -51,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -63,9 +64,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -152,6 +150,8 @@ fun DayTimedColumn(
     drawGrid: Boolean = true,
     /** How many cards fit next to each other, instead of over each other. */
     sideBySideColumns: Int = 1,
+    /** Whether the day is on the screen. Out of sight its cards take their places at once. */
+    inSight: () -> Boolean = { true },
 ) {
     val gridColor = WarmGrid
     val fontScale = LocalDensity.current.fontScale
@@ -191,6 +191,7 @@ fun DayTimedColumn(
                         placement = layout.placement,
                         column = layout.column,
                         sideBySideColumns = sideBySideColumns,
+                        inSight = inSight,
                         day = day,
                         hourHeightDp = hourHeightDp,
                         color = item.event.displayColor(),
@@ -208,6 +209,7 @@ fun DayTimedColumn(
                         placement = layout.placement,
                         column = layout.column,
                         sideBySideColumns = sideBySideColumns,
+                        inSight = inSight,
                         day = day,
                         hourHeightDp = hourHeightDp,
                         color = item.task.displayColor(taskColorMode),
@@ -278,11 +280,7 @@ fun FadingTimedText(
     // which made the gradient look like it started far from the card's edge.
     val scaledFontSize = (fontSize.value * textScale).sp
     val scaledLineHeight = (lineHeight.value * textScale).sp
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .rightEdgeFadeMask(),
-    ) {
+    Box(modifier.fillMaxWidth()) {
         Text(
             text = text,
             color = color,
@@ -294,49 +292,10 @@ fun FadingTimedText(
             maxLines = maxLines,
             softWrap = softWrap,
             overflow = TextOverflow.Clip,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(rememberRightEdgeFade()),
         )
     }
 }
-
-private fun Modifier.rightEdgeFadeMask(edgeWidth: Dp = 22.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val edge = edgeWidth.toPx().coerceAtMost(size.width)
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0.00f to Color.Black,
-                    0.55f to Color.Black.copy(alpha = 0.95f),
-                    0.78f to Color.Black.copy(alpha = 0.65f),
-                    0.92f to Color.Black.copy(alpha = 0.22f),
-                    1.00f to Color.Transparent,
-                    startX = size.width - edge,
-                    endX = size.width,
-                ),
-                topLeft = Offset(size.width - edge, 0f),
-                size = Size(edge, size.height),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-
-fun Modifier.bottomEdgeFadeMask(edgeHeight: Dp = 8.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val edge = edgeHeight.toPx().coerceAtMost(size.height)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black,
-                    1f to Color.Transparent,
-                    startY = size.height - edge,
-                    endY = size.height,
-                ),
-                topLeft = Offset(0f, size.height - edge),
-                size = Size(size.width, edge),
-                blendMode = BlendMode.DstIn,
-            )
-        }
 
 @Composable
 fun tentativeReadableTextStyle(enabled: Boolean): TextStyle =
@@ -378,6 +337,7 @@ private fun TimedEventBlock(
     placement: TimedPlacement,
     column: TimelineLane,
     sideBySideColumns: Int,
+    inSight: () -> Boolean,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
@@ -559,7 +519,7 @@ private fun TimedEventBlock(
             },
         )
     }
-    val lane = rememberAnimatedLane(column, sideBySideColumns)
+    val lane = rememberAnimatedLane(column, sideBySideColumns, inSight)
     val depth = lane.depth(column)
     if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha)
     Row(
@@ -607,7 +567,7 @@ private fun TimedEventBlock(
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .then(if (fadeTextBottom) Modifier.bottomEdgeFadeMask() else Modifier)
+                            .then(if (fadeTextBottom) rememberBottomEdgeFade() else Modifier)
                             .padding(start = 6.dp, end = 0.dp, top = compactVerticalPadding, bottom = 0.dp),
                         verticalArrangement = Arrangement.Top,
                     ) {
@@ -718,6 +678,7 @@ private fun TimedTaskBlock(
     placement: TimedPlacement,
     column: TimelineLane,
     sideBySideColumns: Int,
+    inSight: () -> Boolean,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
@@ -887,7 +848,7 @@ private fun TimedTaskBlock(
             },
         )
     }
-    val lane = rememberAnimatedLane(column, sideBySideColumns)
+    val lane = rememberAnimatedLane(column, sideBySideColumns, inSight)
     val depth = lane.depth(column)
     val motion = rememberPriorityMotion(if (inactive) null else task.priority)
     if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha, motion)
@@ -963,7 +924,7 @@ private fun TimedTaskBlock(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .then(if (titleMaxLines > 1 || showLocation) Modifier.bottomEdgeFadeMask() else Modifier)
+                            .then(if (titleMaxLines > 1 || showLocation) rememberBottomEdgeFade() else Modifier)
                             .padding(top = compactVerticalPadding),
                     ) {
                         FadingTimedText(
@@ -1192,17 +1153,22 @@ private class AnimatedLane(private val left: State<Float>, private val right: St
 /**
  * Keep each occurrence alive across visibility changes and reflow it into its new lane. Where that is because
  * the day has another number of [sideBySideColumns], it moves in step with a day that grows or shrinks between
- * the 1-day and the multi-day view.
+ * the 1-day and the multi-day view. The other days get theirs once they are out of sight, and have to be ready
+ * for a swipe then.
  */
 @Composable
-private fun rememberAnimatedLane(column: TimelineLane, sideBySideColumns: Int): AnimatedLane {
+private fun rememberAnimatedLane(column: TimelineLane, sideBySideColumns: Int, inSight: () -> Boolean): AnimatedLane {
     val spec = remember(column) { LaneSpec() }
     val seen = remember { intArrayOf(sideBySideColumns) }
     if (seen[0] != sideBySideColumns) {
         seen[0] = sideBySideColumns
         spec.withDay = true
     }
-    val animation = if (spec.withDay) tween<Float>(MorphDurationMs, easing = MorphEasing) else tween(MotionMedium, easing = MotionStandard)
+    val animation: AnimationSpec<Float> = when {
+        !inSight() -> snap()
+        spec.withDay -> tween(MorphDurationMs, easing = MorphEasing)
+        else -> tween(MotionMedium, easing = MotionStandard)
+    }
     val left = steadyFloatAsState(column.left, animation, label = "laneStart")
     val right = steadyFloatAsState(column.right, animation, label = "laneEnd")
     return remember(left, right) { AnimatedLane(left, right) }

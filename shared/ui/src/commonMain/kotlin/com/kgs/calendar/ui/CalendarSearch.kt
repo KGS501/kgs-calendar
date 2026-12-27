@@ -1704,7 +1704,7 @@ private fun SearchResultCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .bottomEdgeFadeMask(10.dp)
+                    .then(rememberBottomEdgeFade(10.dp))
                     .padding(start = 12.dp, top = 7.dp, end = 12.dp, bottom = 0.dp)
                     .padding(end = if (attendees.isNotEmpty()) 54.dp else 0.dp),
                 verticalArrangement = Arrangement.Top,
