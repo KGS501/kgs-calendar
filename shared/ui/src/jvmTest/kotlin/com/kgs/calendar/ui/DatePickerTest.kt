@@ -24,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.datetime.DayOfWeek
 
 /** November 2026 starts on a Sunday, so its first day is in the first week, as in every month. */
 private const val ChosenDate = "2026-11-27"
@@ -50,6 +51,41 @@ class DatePickerTest {
         assertTrue("November 2026" in texts, "$texts")
     }
 
+    /** The app's setting counts, whatever the language and the system say. */
+    @Test
+    fun theWeekStartsAsInTheSettings() {
+        val names = listOf("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+        for (first in listOf(DayOfWeek.MONDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)) Picker(757, 1f, first).use { picker ->
+            picker.shot("date-picker-$first")
+            val start = first.ordinal
+            assertEquals(names.drop(start) + names.take(start), names.sortedBy { picker.where(it, exact = true).left }, "$first")
+            // Every day is below its weekday.
+            for ((day, weekday) in listOf(1 to "Sonntag", 7 to "Samstag", 27 to "Freitag", 30 to "Montag")) {
+                assertEquals(picker.where(weekday, exact = true).center.x, picker.where("$weekday, $day. November 2026", exact = true).center.x, 1f, "$first: $day.")
+            }
+        }
+    }
+
+    @Test
+    fun aDayAMonthAndAYearCanBeChosen() = Picker(757, 1f).use { picker ->
+        picker.tap(" 5. November 2026")
+        assertTrue("5. Nov. 2026" in picker.texts(), "${picker.texts()}")
+        picker.tap("Nächster Monat")
+        assertTrue("Dezember 2026" in picker.texts(), "${picker.texts()}")
+        picker.tap("Voriger Monat")
+        picker.tap("Jahr wählen")
+        picker.shot("date-picker-years")
+        picker.tap("2028")
+        assertTrue("November 2028" in picker.texts(), "${picker.texts()}")
+        picker.tap(" 9. November 2028")
+        // Typing starts with the same day, and the month is still there afterwards.
+        picker.tap("Datum eintippen")
+        picker.shot("date-picker-typing")
+        assertTrue("9. Nov. 2028" in picker.texts(), "${picker.texts()}")
+        picker.tap("Übernehmen")
+        assertEquals("2028-11-09", picker.chosen)
+    }
+
     @Test
     fun aLowWindowLeavesOutTheHeader() {
         assertEquals(DatePickerHeader.Full, datePickerHeader(512.dp, fontScale = 1f))
@@ -59,13 +95,15 @@ class DatePickerTest {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private class Picker(height: Int, fontScale: Float) : AutoCloseable {
+private class Picker(height: Int, fontScale: Float, firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY) : AutoCloseable {
     private var time = 0L
+    var chosen: String? = null
+        private set
     private val scene: ImageComposeScene = ui {
         ImageComposeScene(420, height, Density(1f, fontScale)) {
-            CompositionLocalProvider(LocalAppLocale provides appLocaleOf("de")) {
+            CompositionLocalProvider(LocalAppLocale provides appLocaleOf("de"), LocalFirstDayOfWeek provides firstDayOfWeek) {
                 MaterialTheme {
-                    Box(Modifier.fillMaxSize()) { DatePickerField(ChosenDate, onValueChange = {}, label = "Beginn") }
+                    Box(Modifier.fillMaxSize()) { DatePickerField(ChosenDate, onValueChange = { chosen = it }, label = "Beginn") }
                 }
             }
         }
@@ -73,17 +111,21 @@ private class Picker(height: Int, fontScale: Float) : AutoCloseable {
 
     init {
         settle()
-        for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
-            ui { scene.sendPointerEvent(type, Offset(60f, 25f), timeMillis = time / 1_000_000, type = PointerType.Touch) }
-            settle()
-        }
+        tap(Offset(60f, 25f))
     }
+
+    private fun tap(at: Offset) = listOf(PointerEventType.Press, PointerEventType.Release).forEach { type ->
+        ui { scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000, type = PointerType.Touch) }
+        settle()
+    }
+
+    fun tap(text: String) = tap(where(text).center)
 
     private fun settle() = repeat(12) { ui { scene.render(time.also { time += 50_000_000L }).close() } }
 
-    /** The topmost element whose text or description contains this. */
-    fun where(text: String): Rect = assertNotNull(
-        ui { nodes().filter { node -> node.labels().any { text in it } }.map { it.boundsInRoot }.filter { !it.isEmpty }.minByOrNull { it.top } },
+    /** The topmost element whose text or description contains this, or is this. */
+    fun where(text: String, exact: Boolean = false): Rect = assertNotNull(
+        ui { nodes().filter { node -> node.labels().any { if (exact) it == text else text in it } }.map { it.boundsInRoot }.filter { !it.isEmpty }.minByOrNull { it.top } },
         "\"$text\" is not in ${ui { nodes().flatMap { it.labels() } }}",
     )
 

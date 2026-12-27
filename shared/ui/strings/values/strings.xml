@@ -86,6 +86,10 @@
     <string name="tip_keys_body">Most actions have a key: T jumps to today, D, W, M, Y and A switch the view and Ctrl+N creates an event. You can change them under Keyboard shortcuts.</string>
     <string name="desktop_previous">Previous</string>
     <string name="desktop_next">Next</string>
+    <string name="date_picker_type_date">Type the date</string>
+    <string name="date_picker_previous_month">Previous month</string>
+    <string name="date_picker_next_month">Next month</string>
+    <string name="date_picker_choose_year">Choose year</string>
     <string name="desktop_days">%1$d days</string>
     <string name="windows_colors">Windows colors</string>
     <string name="focus_mode">Focus mode</string>
