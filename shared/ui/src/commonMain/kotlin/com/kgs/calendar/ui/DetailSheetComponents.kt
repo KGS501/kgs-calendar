@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -501,8 +504,16 @@ fun TaskStatusCheckbox(
     iconSize: Dp = 24.dp,
     /** False shows the status only; taps then reach the card underneath. */
     enabled: Boolean = true,
+    /** The task's title, for screen readers. */
+    title: String? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val statusLabel = taskStatusOptionLabel(status)
+    val name = when {
+        !enabled || tapOpensPicker -> stringResource(Res.string.status)
+        status == "COMPLETED" -> if (title.isNullOrBlank()) stringResource(Res.string.desktop_reopen_task) else stringResource(Res.string.mark_named_task_not_done, title)
+        else -> if (title.isNullOrBlank()) stringResource(Res.string.desktop_mark_done) else stringResource(Res.string.mark_named_task_done, title)
+    }
     val haptics = LocalKgsHaptics.current
     Box(
         modifier = modifier
@@ -529,7 +540,11 @@ fun TaskStatusCheckbox(
                 onLongClick = { menuOpen = true },
                 // The long-press buzz Compose adds for the status menu follows the app setting too.
                 hapticFeedbackEnabled = haptics.enabled,
-            ),
+            )
+            .semantics {
+                contentDescription = name
+                stateDescription = statusLabel
+            },
         contentAlignment = Alignment.Center,
     ) {
         // The outer ring is always drawn; the state glyph (check / X / spinner) lives

@@ -13,8 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -112,7 +110,6 @@ fun CalendarAppScaffold(
         if (bookPosture != null) shell.closeTaskDrawer()
     }
     val density = LocalDensity.current
-    val quietInteraction = remember { MutableInteractionSource() }
     // Narrow desktop windows have no room for the sidebar and use the phone layout instead.
     val chrome = LocalCalendarChrome.current
     val windowWidth = currentCalendarWindowLayout().widthDp
@@ -344,11 +341,7 @@ fun CalendarAppScaffold(
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .clickable(
-                                    interactionSource = quietInteraction,
-                                    indication = null,
-                                    onClick = { shell.setCreateMenuExpanded(false) },
-                                ),
+                                .dismissArea(named = false) { shell.setCreateMenuExpanded(false) },
                         )
                     }
                 }

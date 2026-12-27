@@ -300,9 +300,9 @@ class TabletOnDeviceInstrumentedTest {
     private companion object {
         const val EventTitle = "Tablet check"
         const val Draft = "Half typed"
-        const val PinSidebar = "Keep the sidebar open beside the calendar"
-        const val UnpinSidebar = "Close the sidebar"
-        const val PinTasks = "Keep the tasks open beside the calendar"
-        const val UnpinTasks = "Close the tasks pane"
+        const val PinSidebar = "Pin the sidebar"
+        const val UnpinSidebar = "Unpin the sidebar"
+        const val PinTasks = "Pin the tasks"
+        const val UnpinTasks = "Unpin the tasks"
     }
 }

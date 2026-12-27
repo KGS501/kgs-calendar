@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -323,7 +325,7 @@ private fun DrawerCollectionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CollectionToggle(color = Color(collection.color), checked = visibleInViews) {
+        CollectionToggle(collection.displayName, color = Color(collection.color), checked = visibleInViews) {
             onVisibleInViewsChanged(!visibleInViews)
         }
         // A hidden calendar fades back, with its labels.
@@ -398,7 +400,7 @@ fun HiddenCalendarCreationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        CollectionToggle(color = Color(collection.color), checked = false, onClick = onUnhide)
+                        CollectionToggle(collection.displayName, color = Color(collection.color), checked = false, onClick = onUnhide)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 collection.displayName,
@@ -464,7 +466,7 @@ fun CalendarCapabilityChip(label: String, color: Color) {
  * with a slight overshoot, unchecking shrinks it away.
  */
 @Composable
-fun CollectionToggle(color: Color, checked: Boolean, onClick: () -> Unit) {
+fun CollectionToggle(name: String, color: Color, checked: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val boxScale by animateFloatAsState(
@@ -487,7 +489,8 @@ fun CollectionToggle(color: Color, checked: Boolean, onClick: () -> Unit) {
                 indication = null,
                 role = Role.Checkbox,
                 onValueChange = { onClick() },
-            ),
+            )
+            .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -576,7 +579,6 @@ fun TaskDrawer(
         animationSpec = tween(if (visible) 145 else 115, easing = if (visible) MotionStandard else MotionStandardAccelerate),
         label = "taskDrawerProgress",
     )
-    val quietInteraction = remember { MutableInteractionSource() }
     val density = LocalDensity.current
     val drawerWidth = 336.dp + WindowInsets.sideCutout.asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
     val drawerWidthPx = with(density) { drawerWidth.toPx() }
@@ -598,11 +600,7 @@ fun TaskDrawer(
                     .fillMaxSize()
                     .alpha(effectiveProgress)
                     .background(Color.Black.copy(alpha = 0.42f))
-                    .clickable(
-                        interactionSource = quietInteraction,
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
+                    .dismissArea(onDismiss = onDismiss),
             )
         }
         Surface(
@@ -794,7 +792,7 @@ private fun TaskSidebarContent(
                 Icon(
                     Icons.Default.Add,
                     contentDescription = stringResource(Res.string.new_task),
-                    tint = accentContainerContentColor(),
+                    tint = onAccentContainerColor(),
                     modifier = Modifier.size(22.dp),
                 )
             }

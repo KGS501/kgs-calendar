@@ -33,12 +33,15 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
 import com.kgs.calendar.ui.*
+import com.kgs.calendar.ui.dismissArea
 import com.kgs.calendar.ui.layout.sideCutout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -62,7 +65,6 @@ fun SharedDrawerSheet(
         animationSpec = tween(if (visible) 135 else 115, easing = if (visible) MotionStandard else MotionStandardAccelerate),
         label = "drawerProgress",
     )
-    val quietInteraction = remember { MutableInteractionSource() }
     val contentWidth by androidx.compose.animation.core.animateDpAsState(
         if (expanded) 460.dp else 292.dp, label = "sidebarWidth",
     )
@@ -78,7 +80,7 @@ fun SharedDrawerSheet(
         if (effectiveProgress > 0.01f) {
             Box(
                 Modifier.fillMaxSize().alpha(effectiveProgress).background(Color.Black.copy(alpha = 0.58f))
-                    .clickable(interactionSource = quietInteraction, indication = null, onClick = onDismiss),
+                    .dismissArea(onDismiss = onDismiss),
             )
         }
         // Stays composed while closed, so opening it doesn't build its whole content again (calendar
@@ -211,6 +213,8 @@ fun KgsLogoBurstButton(contentDescription: String?) {
     Box(
         modifier = Modifier
             .size(58.dp)
+            // Beside the app's name the logo is only decoration.
+            .then(if (contentDescription == null) Modifier.semantics { hideFromAccessibility() } else Modifier)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 burstJob?.cancel()
                 burstJob = scope.launch {

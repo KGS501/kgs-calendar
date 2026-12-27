@@ -4,9 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +35,7 @@ import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionLong
 import com.kgs.calendar.ui.MotionStandard
 import com.kgs.calendar.ui.MotionStandardAccelerate
+import com.kgs.calendar.ui.dismissArea
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -84,7 +83,6 @@ internal fun PaneDrawer(
     val widthPx = with(LocalDensity.current) { width.toPx() }
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
-    val quiet = remember { MutableInteractionSource() }
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -92,7 +90,7 @@ internal fun PaneDrawer(
                 .graphicsLayer { alpha = progress.value * (1f - dock) }
                 .background(Color.Black.copy(alpha = 0.42f))
                 .then(
-                    if (docking) Modifier else Modifier.clickable(interactionSource = quiet, indication = null) { dismiss() },
+                    if (docking) Modifier else Modifier.dismissArea { dismiss() },
                 ),
         )
         val corner = 18.dp * (1f - dock)
