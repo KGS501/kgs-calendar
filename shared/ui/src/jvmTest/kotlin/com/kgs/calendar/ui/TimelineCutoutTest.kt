@@ -20,8 +20,9 @@ class TimelineCutoutTest {
 
     private fun card(id: String, start: Int, end: Int, color: Int) = timedEvent(id, day, start, end, color, title = "")
 
+    /** Several days, since a day alone has room for the cards side by side. */
     private fun draw(vararg events: EventEntity): Bitmap =
-        TimelineScene(events.toList(), day, CalendarViewMode.Day).use { it.settle() }
+        TimelineScene(events.toList(), day, CalendarViewMode.ThreeDay).use { it.settle() }
 
     /** Beside each edge of [front] lies the timeline for the width of the gap, and then the card behind. */
     private fun assertGap(image: Bitmap, timeline: Bitmap, front: IntRect, behind: Int) {

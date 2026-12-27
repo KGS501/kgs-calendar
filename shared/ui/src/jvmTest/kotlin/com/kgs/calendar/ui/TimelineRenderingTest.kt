@@ -51,6 +51,35 @@ class TimelineRenderingTest {
         }
     }
 
+    /** The later one lies over the earlier one in the week, and beside it in the day. They part and meet without a jump. */
+    @Test
+    fun overlappingEventsPartInTheDayView() {
+        val overlapping = listOf(
+            timedEvent("long", thursday, 1, 8, pink, title = ""),
+            timedEvent("short", thursday, 3, 5, teal, title = ""),
+        )
+        for (chrome in CalendarChrome.entries) TimelineScene(overlapping, thursday, chrome = chrome).use { scene ->
+            fun cards(bitmap: org.jetbrains.skia.Bitmap) = assertNotNull(bitmap.boundsOf(pink)) to assertNotNull(bitmap.boundsOf(teal))
+            val (long, short) = cards(scene.settle())
+            assertTrue(short.left < long.right, "not over each other in the week")
+            fun play(view: CalendarViewMode, from: androidx.compose.ui.unit.IntRect): androidx.compose.ui.unit.IntRect {
+                scene.state = scene.state.copy(selectedView = view)
+                var card = from
+                repeat(45) {
+                    val next = cards(scene.frame()).second
+                    assertTrue(abs(next.left - card.left) < 130 && abs(next.right - card.right) < 130, "$chrome, $view: from $card to $next")
+                    card = next
+                }
+                return cards(scene.settle()).second
+            }
+            play(CalendarViewMode.Day, short)
+            val (dayLong, dayShort) = cards(scene.settle())
+            assertTrue(dayLong.right <= dayShort.left, "$chrome: $dayLong and $dayShort are not side by side")
+            assertEquals(dayLong.width.toFloat(), dayShort.width.toFloat(), 4f)
+            assertEquals(short, play(CalendarViewMode.ThreeDay, dayShort))
+        }
+    }
+
     @Test
     fun aMorphCanBeTurnedAround() = TimelineScene(events, thursday).use { scene ->
         val week = assertNotNull(scene.settle().boundsOf(pink))

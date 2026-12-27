@@ -92,7 +92,7 @@ private fun TabletPanes?.toPaneLayout(landscape: Boolean, viewModel: CalendarVie
     tasksPaneWidthDp = this?.tasksWidthDp ?: PaneLayoutPreferences.DefaultTasksPaneWidthDp,
     tasksPanePinned = this?.tasksPinned ?: false,
     sidebarPinned = this?.sidebarPinned ?: landscape,
-    keepsCalendarRoom = true,
+    columnsGiveWay = true,
     onChanged = {
         viewModel.settings.setTabletPanes(
             landscape,
