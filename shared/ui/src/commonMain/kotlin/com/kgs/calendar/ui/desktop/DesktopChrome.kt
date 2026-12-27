@@ -501,7 +501,12 @@ private fun CreateButton(onCreateEvent: () -> Unit, onCreateTask: () -> Unit, sh
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = onAccent, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = if (showLabel) null else stringResource(Res.string.create),
+                    tint = onAccent,
+                    modifier = Modifier.size(20.dp),
+                )
                 if (showLabel) {
                     Text(
                         stringResource(Res.string.create),
