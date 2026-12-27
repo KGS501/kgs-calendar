@@ -17,10 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
 import com.kgs.calendar.ui.platform.LocalPlatformContext
 import androidx.lifecycle.Lifecycle
@@ -35,6 +32,7 @@ import com.kgs.calendar.ui.layout.SheetOrigin
 import com.kgs.calendar.ui.model.occurrenceStartForEdit
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
+import com.kgs.calendar.ui.shell.CalendarUnderPages
 import com.kgs.calendar.ui.shell.eventDraftColor
 import com.kgs.calendar.ui.shell.newEventSchedule
 import com.kgs.calendar.ui.shell.newTaskSchedule
@@ -405,10 +403,7 @@ private fun CalendarAppBody(
         LocalPendingMutations provides state.pendingMutationItems,
         LocalExitingResourceHrefs provides exitingResourceHrefs,
     ) {
-        // Under a page over the whole window the calendar isn't drawn. That spares the work, and Android 10 needs
-        // it: its renderer joins the page's plain background with the one of a tablet's pinned tasks, which are
-        // drawn after that and so showed through the page.
-        Box(Modifier.fillMaxSize().drawWithContent { if (!shell.calendarHidden) drawContent() }) {
+        CalendarUnderPages(shell) {
             CalendarAppScaffold(
                 viewModel = viewModel,
                 state = state,

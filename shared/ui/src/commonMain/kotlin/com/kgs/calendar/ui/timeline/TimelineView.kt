@@ -1456,15 +1456,11 @@ fun TimelineView(
             }
         }
         if (overdueTasksExpanded) {
-            val dismissInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .zIndex(39f)
-                    .clickable(
-                        interactionSource = dismissInteraction,
-                        indication = null,
-                    ) { onOverdueTasksExpandedChange(false) }
+                    .dismissArea { onOverdueTasksExpandedChange(false) }
                     .testTag("timeline-overdue-dismiss-layer"),
             )
         }
