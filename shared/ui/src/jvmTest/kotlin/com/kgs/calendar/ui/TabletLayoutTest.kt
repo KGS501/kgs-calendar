@@ -42,6 +42,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.nio.file.Files
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.DateTimeFormatter
@@ -220,6 +221,24 @@ class TabletLayoutTest {
         assertEquals(settings, where(Res.string.app_settings.text(defaultAppLocale())), "the button scrolled along")
     }
 
+    @Test
+    fun theSearchOpensAtTheFirstResultFromToday() {
+        // An unfolded foldable, a phone and a desktop window.
+        for ((width, height) in listOf(730 to 757, 400 to 860, 1200 to 800)) tablet(width, height) {
+            if (width == 1200) chrome = CalendarChrome.Desktop
+            settle()
+            openSearch()
+            search("sync")
+            settle(); settle(); shot("search-$width")
+            val today = LocalDate.now()
+            val days = texts("agenda-header-day")
+            // Past results come before the first one from today on, which has its day pinned beside it.
+            assertTrue(days.isNotEmpty(), "no results")
+            val first = generateSequence(today) { it.plusDays(1) }.first { it.dayOfWeek == DayOfWeek.TUESDAY }
+            assertEquals(first.dayOfMonth.toString(), days.first(), "$days")
+        }
+    }
+
     private fun tablet(width: Int, height: Int, test: Tablet.() -> Unit) {
         Tablet(width, height).use { it.test() }
     }
@@ -362,6 +381,14 @@ private class Tablet(private val width: Int, private val height: Int) : AutoClos
     }
 
     fun select(view: CalendarViewMode) = ui { viewModel.selectView(view) }
+
+    /** A button on a phone, a field on wider windows. */
+    fun openSearch() {
+        if (shows(Res.string.search)) tapText(Res.string.search.text(defaultAppLocale())) else tap(Res.string.search)
+        settle()
+    }
+
+    fun search(query: String) = ui { viewModel.search.setSearchQuery(query) }
 
     fun dark() = runBlocking { graph.settingsStore.setColorMode(AppColorMode.Dark) }
 
