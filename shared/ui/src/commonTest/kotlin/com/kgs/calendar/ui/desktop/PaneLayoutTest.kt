@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 class PaneLayoutTest {
     private fun tablet(sidebar: Boolean = false, tasks: Boolean = false, onChanged: (PaneLayoutPreferences) -> Unit = {}) =
-        PaneLayoutPreferences(sidebarPinned = sidebar, tasksPanePinned = tasks, keepsCalendarRoom = true, onChanged = onChanged)
+        PaneLayoutPreferences(sidebarPinned = sidebar, tasksPanePinned = tasks, columnsGiveWay = true, onChanged = onChanged)
 
     private fun calendarWidth(window: Float, panes: FittedPanes) =
         window - listOfNotNull(panes.sidebarWidthDp, panes.tasksWidthDp).sumOf { (it + PaneSeamWidth.value).toDouble() }.toFloat()
@@ -92,7 +92,7 @@ class PaneLayoutTest {
 
     @Test
     fun draggingStartsFromTheShownWidth() {
-        val panes = PaneLayoutPreferences(sidebarWidthDp = 420f, tasksPanePinned = false, keepsCalendarRoom = true)
+        val panes = PaneLayoutPreferences(sidebarWidthDp = 420f, tasksPanePinned = false, columnsGiveWay = true)
         val shown = panes.fitted(700f).sidebarWidthDp!!
         assertTrue(shown < 420f)
         panes.dragSidebar(-10f, 700f)
@@ -102,9 +102,41 @@ class PaneLayoutTest {
     @Test
     fun theDesktopKeepsItsColumnsInAnyWindow() {
         val panes = PaneLayoutPreferences(tasksPanePinned = true)
-        assertEquals(FittedPanes(296f, 336f), panes.fitted(780f))
+        assertEquals(FittedPanes(296f, 336f), panes.fitted(964f))
+        val narrower = panes.fitted(900f)
+        assertTrue(narrower.sidebarWidthDp!! in 249f..295f && narrower.tasksWidthDp!! in 281f..335f, "$narrower")
+        assertEquals(MinCalendarWidthDp, calendarWidth(900f, narrower), 0.01f)
+        // Neither goes away; the calendar takes what is left.
+        assertEquals(FittedPanes(248f, 280f), panes.fitted(780f))
+        assertEquals(FittedPanes(248f, 280f), panes.fitted(400f))
+        // What the user set is kept for when there is room again.
+        assertEquals(FittedPanes(296f, 336f), panes.fitted(1280f))
         panes.pinTasksPane(false)
         assertEquals(FittedPanes(296f, null), panes.fitted(780f))
+        assertEquals(FittedPanes(248f, null), panes.fitted(400f))
+    }
+
+    @Test
+    fun aDraggedColumnFollowsThePointerInANarrowWindow() {
+        for (panes in listOf(PaneLayoutPreferences(tasksPanePinned = true), tablet(sidebar = true, tasks = true))) {
+            val before = panes.fitted(900f)
+            repeat(5) { panes.dragSidebar(-2f, 900f) }
+            val after = panes.fitted(900f)
+            assertEquals(before.sidebarWidthDp!! - 10f, after.sidebarWidthDp!!, 0.01f)
+            assertEquals(before.tasksWidthDp!!, after.tasksWidthDp!!, 0.01f)
+            // The calendar has 10 dp to give, and no more.
+            repeat(5) { panes.dragTasksPane(-20f, 900f) }
+            assertEquals(before.tasksWidthDp!! + 10f, panes.fitted(900f).tasksWidthDp!!, 0.01f)
+            assertEquals(MinCalendarWidthDp, calendarWidth(900f, panes.fitted(900f)), 0.01f)
+        }
+    }
+
+    @Test
+    fun aDragWithNoRoomLeavesTheSetWidths() {
+        val panes = PaneLayoutPreferences(tasksPanePinned = true)
+        panes.dragSidebar(40f, 760f)
+        panes.dragTasksPane(-40f, 760f)
+        assertEquals(FittedPanes(296f, 336f), panes.fitted(1280f))
     }
 
     @Test
@@ -129,16 +161,16 @@ class PaneLayoutTest {
         fun items(width: Int, tasksButton: Boolean = false, fontScale: Float = 1f) = narrowToolbarItems(width.dp, tasksButton, fontScale)
         assertEquals(null, items(460))
         assertEquals(null, items(510, tasksButton = true))
-        // Closer together everything still fits beside the default columns in a window 970 dp wide.
-        assertEquals(ToolbarItem.entries - ToolbarItem.Tasks, items(306)?.toList())
+        // Closer together everything still fits the calendar's usual smallest width.
+        assertEquals(ToolbarItem.entries - ToolbarItem.Tasks, items(299)?.toList())
         assertEquals(ToolbarItem.entries, items(459, tasksButton = true)?.toList())
-        assertEquals(setOf(ToolbarItem.Create, ToolbarItem.Search, ToolbarItem.Focus), items(300))
+        assertEquals(setOf(ToolbarItem.Create, ToolbarItem.Search, ToolbarItem.Focus), items(290))
         assertEquals(setOf(ToolbarItem.Create, ToolbarItem.Tasks), items(200, tasksButton = true))
-        assertEquals(emptySet(), items(104))
+        assertEquals(emptySet(), items(100))
         // Larger text makes the name of the view wider.
         assertTrue(items(480, fontScale = 1.5f) != null)
-        for (tasksButton in listOf(false, true)) for (width in 104..500) items(width, tasksButton)?.let { shown ->
-            assertTrue(shown.fold(104.dp) { sum, item -> sum + item.width } <= width.dp, "$shown in $width")
+        for (tasksButton in listOf(false, true)) for (width in 100..500) items(width, tasksButton)?.let { shown ->
+            assertTrue(shown.fold(100.dp) { sum, item -> sum + item.width } <= width.dp, "$shown in $width")
         }
     }
 

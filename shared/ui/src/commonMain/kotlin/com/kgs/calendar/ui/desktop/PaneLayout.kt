@@ -54,8 +54,11 @@ class PaneLayoutPreferences(
     yearRowHeightDp: Float = DefaultYearRowHeightDp,
     monthRowScale: Float = 1f,
     sidebarPinned: Boolean = true,
-    /** Tablets keep room for the calendar: columns get narrower or give way (see [fitted]). Desktop windows don't. */
-    private val keepsCalendarRoom: Boolean = false,
+    /**
+     * Columns get narrower to keep room for the calendar (see [fitted]). Where that isn't enough, one gives way
+     * on tablets; in a desktop window both stay, and the calendar gets what is left.
+     */
+    private val columnsGiveWay: Boolean = false,
     private val onChanged: (PaneLayoutPreferences) -> Unit = {},
 ) {
     var sidebarWidthDp by mutableFloatStateOf(sidebarWidthDp.coerceIn(SidebarWidthRangeDp))
@@ -108,26 +111,32 @@ class PaneLayoutPreferences(
     fun fitted(windowWidthDp: Float): FittedPanes {
         val sidebar = sidebarWidthDp.takeIf { sidebarPinned }
         val tasks = tasksPaneWidthDp.takeIf { tasksPanePinned }
-        return if (keepsCalendarRoom) fitPanes(windowWidthDp, sidebar, tasks) else FittedPanes(sidebar, tasks)
+        return fitPanes(windowWidthDp, sidebar, tasks, columnsGiveWay)
     }
 
     fun dragSidebar(deltaDp: Float, windowWidthDp: Float) {
         val shown = fitted(windowWidthDp)
         val from = shown.sidebarWidthDp ?: return
-        sidebarWidthDp = (from + deltaDp).coerceIn(widthRange(SidebarWidthRangeDp, windowWidthDp, shown.tasksWidthDp))
+        val width = (from + deltaDp).coerceIn(widthRange(SidebarWidthRangeDp, windowWidthDp, shown.tasksWidthDp))
+        if (width == from) return
+        sidebarWidthDp = width
+        // The other column stays as it is shown, or it would take or give room at every step.
+        shown.tasksWidthDp?.let { tasksPaneWidthDp = it }
     }
 
     /** The pane is right of its seam, so dragging the seam left makes it wider. */
     fun dragTasksPane(deltaDp: Float, windowWidthDp: Float) {
         val shown = fitted(windowWidthDp)
         val from = shown.tasksWidthDp ?: return
-        tasksPaneWidthDp = (from - deltaDp).coerceIn(widthRange(TasksPaneWidthRangeDp, windowWidthDp, shown.sidebarWidthDp))
+        val width = (from - deltaDp).coerceIn(widthRange(TasksPaneWidthRangeDp, windowWidthDp, shown.sidebarWidthDp))
+        if (width == from) return
+        tasksPaneWidthDp = width
+        shown.sidebarWidthDp?.let { sidebarWidthDp = it }
     }
 
     private fun widthRange(
         range: ClosedFloatingPointRange<Float>, windowWidthDp: Float, otherWidthDp: Float?,
     ): ClosedFloatingPointRange<Float> {
-        if (!keepsCalendarRoom) return range
         val free = windowWidthDp - MinCalendarWidthDp - PaneSeamWidth.value - (otherWidthDp?.plus(PaneSeamWidth.value) ?: 0f)
         return range.start..free.coerceIn(range)
     }
@@ -137,7 +146,7 @@ class PaneLayoutPreferences(
         fitPanes(windowWidthDp, SidebarWidthRangeDp.start, null).sidebarWidthDp != null
 
     fun canPinTasks(windowWidthDp: Float): Boolean =
-        !keepsCalendarRoom || fitPanes(windowWidthDp, null, TasksPaneWidthRangeDp.start).tasksWidthDp != null
+        !columnsGiveWay || fitPanes(windowWidthDp, null, TasksPaneWidthRangeDp.start).tasksWidthDp != null
 
     /** Pins or unpins the sidebar; where both columns don't fit, the newly pinned one takes the other's place. */
     fun pinSidebar(pinned: Boolean, windowWidthDp: Float) {
@@ -151,7 +160,7 @@ class PaneLayoutPreferences(
         pinTasksPane(pinned)
     }
 
-    private fun bothFit(windowWidthDp: Float) = !keepsCalendarRoom ||
+    private fun bothFit(windowWidthDp: Float) = !columnsGiveWay ||
         fitPanes(windowWidthDp, SidebarWidthRangeDp.start, TasksPaneWidthRangeDp.start).let {
             it.sidebarWidthDp != null && it.tasksWidthDp != null
         }
@@ -186,14 +195,15 @@ class PaneLayoutPreferences(
 /** The widths of the side columns that are open beside the calendar; null for one that isn't. */
 data class FittedPanes(val sidebarWidthDp: Float?, val tasksWidthDp: Float?)
 
-/** The calendar's own column never gets narrower than this on a tablet, about a small phone's width. */
+/** The calendar's own column gets no narrower than this while the others can, about a small phone's width. */
 internal const val MinCalendarWidthDp = 300f
 
 /**
- * Fits the wanted columns into a tablet's window: both get narrower first, down to their smallest widths,
- * and where that isn't enough the tasks and then the sidebar go back to sliding in over the calendar.
+ * Fits the wanted columns into a window: both get narrower first, down to their smallest widths. Where that
+ * isn't enough, the tasks and then the sidebar [giveWay] and go back to sliding in over the calendar, or both
+ * stay at their smallest.
  */
-internal fun fitPanes(windowWidthDp: Float, sidebarWidthDp: Float?, tasksWidthDp: Float?): FittedPanes {
+internal fun fitPanes(windowWidthDp: Float, sidebarWidthDp: Float?, tasksWidthDp: Float?, giveWay: Boolean = true): FittedPanes {
     val free = windowWidthDp - MinCalendarWidthDp
     val seam = PaneSeamWidth.value
     val sidebarMin = PaneLayoutPreferences.SidebarWidthRangeDp.start
@@ -205,13 +215,13 @@ internal fun fitPanes(windowWidthDp: Float, sidebarWidthDp: Float?, tasksWidthDp
         val sidebarSpare = sidebarWidthDp - sidebarMin
         val tasksSpare = tasksWidthDp - tasksMin
         val spare = sidebarSpare + tasksSpare
-        if (spare < excess) return fitPanes(windowWidthDp, sidebarWidthDp, null)
+        if (spare < excess) return if (giveWay) fitPanes(windowWidthDp, sidebarWidthDp, null) else FittedPanes(sidebarMin, tasksMin)
         return FittedPanes(sidebarWidthDp - excess * sidebarSpare / spare, tasksWidthDp - excess * tasksSpare / spare)
     }
     val room = free - seam
     return FittedPanes(
-        sidebarWidthDp?.takeIf { room >= sidebarMin }?.coerceAtMost(room),
-        tasksWidthDp?.takeIf { room >= tasksMin }?.coerceAtMost(room),
+        sidebarWidthDp?.takeIf { !giveWay || room >= sidebarMin }?.coerceAtMost(maxOf(room, sidebarMin)),
+        tasksWidthDp?.takeIf { !giveWay || room >= tasksMin }?.coerceAtMost(maxOf(room, tasksMin)),
     )
 }
 

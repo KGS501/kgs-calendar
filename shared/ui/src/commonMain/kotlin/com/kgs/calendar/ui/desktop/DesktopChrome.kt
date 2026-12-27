@@ -150,7 +150,7 @@ internal fun CalendarUiState.visibleDays(yearViewOpen: Boolean): ClosedRange<Loc
 
 /** The parts of the toolbar that it can do without, the most useful first, and the room each takes in a narrow one. */
 internal enum class ToolbarItem(val width: Dp) {
-    Create(50.dp), Tasks(46.dp), Search(46.dp), Focus(46.dp), Arrows(60.dp)
+    Create(50.dp), Tasks(46.dp), Search(46.dp), Focus(46.dp), Arrows(56.dp)
 }
 
 /**
@@ -161,7 +161,7 @@ internal enum class ToolbarItem(val width: Dp) {
 internal fun narrowToolbarItems(width: Dp, tasksButton: Boolean, fontScale: Float): Set<ToolbarItem>? {
     val viewName = 65.dp * fontScale.coerceAtLeast(1f)
     if (width >= 395.dp + viewName + if (tasksButton) 50.dp else 0.dp) return null
-    var room = width - 104.dp
+    var room = width - 100.dp
     return ToolbarItem.entries.filter { tasksButton || it != ToolbarItem.Tasks }.takeWhile {
         room -= it.width
         room >= 0.dp
@@ -200,9 +200,9 @@ internal fun DesktopToolbar(
         val items = narrowToolbarItems(maxWidth, tasksButton = !tasksPinned, LocalDensity.current.fontScale)
         val narrow = items != null
         fun shows(item: ToolbarItem) = items == null || item in items
-        val arrowSize = if (narrow) 28.dp else ToolbarControlSize
+        val arrowSize = if (narrow) 26.dp else ToolbarControlSize
         DesktopToolbarLayout(
-            modifier = Modifier.fillMaxSize().padding(horizontal = if (narrow) 8.dp else 18.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = if (narrow) 6.dp else 18.dp),
             gap = if (narrow) 6.dp else 16.dp,
             navigation = {
                 Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
