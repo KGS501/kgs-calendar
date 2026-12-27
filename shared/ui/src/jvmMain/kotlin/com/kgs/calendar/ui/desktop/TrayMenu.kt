@@ -85,6 +85,7 @@ import java.awt.Toolkit
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import kotlinx.datetime.LocalDate
+import com.kgs.calendar.domain.time.toTimeText
 import com.kgs.calendar.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.flow.flowOf
@@ -375,7 +376,7 @@ private fun EventEntity.timeLabel(today: LocalDate, zone: ZoneId): String {
         day == today.plusDays(1) -> stringResource(Res.string.tray_tomorrow)
         else -> day.format(DateTimeFormatter.ofPattern("EEE", locale))
     }
-    val time = if (allDay) stringResource(Res.string.all_day) else start.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+    val time = if (allDay) stringResource(Res.string.all_day) else startsAtMillis.toTimeText(zone)
     return if (dayLabel != null) "$dayLabel $time" else time
 }
 
