@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -343,8 +344,11 @@ fun ModalEditorDialog(
             color = popupSurfaceColor(),
         ) {
             ProvidePopupSurface {
+                // In a low window, such as above the keyboard of a phone held sideways, all of it scrolls.
                 Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 22.dp),
+                    modifier = Modifier
+                        .fadingScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(title, color = WarmInk, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
