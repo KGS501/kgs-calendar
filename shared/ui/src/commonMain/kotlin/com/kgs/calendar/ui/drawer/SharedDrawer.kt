@@ -37,7 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.LayoutDirection
 import com.kgs.calendar.ui.*
+import com.kgs.calendar.ui.layout.sideCutout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -61,9 +63,10 @@ fun SharedDrawerSheet(
         label = "drawerProgress",
     )
     val quietInteraction = remember { MutableInteractionSource() }
-    val drawerWidth by androidx.compose.animation.core.animateDpAsState(
+    val contentWidth by androidx.compose.animation.core.animateDpAsState(
         if (expanded) 460.dp else 292.dp, label = "sidebarWidth",
     )
+    val drawerWidth = contentWidth + WindowInsets.sideCutout.asPaddingValues().calculateLeftPadding(LayoutDirection.Ltr)
     val drawerWidthPx = with(LocalDensity.current) { drawerWidth.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     val effectiveProgress = (drawerProgress + dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)
@@ -107,8 +110,9 @@ fun SharedDrawerSheet(
             shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp),
             color = MaterialTheme.colorScheme.background,
             shadowElevation = 0.dp,
-            content = content,
-        )
+        ) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.sideCutout.only(WindowInsetsSides.Left))) { content() }
+        }
     }
 }
 

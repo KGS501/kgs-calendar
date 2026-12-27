@@ -37,6 +37,7 @@ import kotlin.time.Instant
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.time.DateTimeFormatter
 import com.kgs.calendar.time.FormatStyle
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun IcsImportScreen(
@@ -49,7 +50,7 @@ fun IcsImportScreen(
     Scaffold(
         bottomBar = {
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().sideCutoutPadding().padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -66,7 +67,7 @@ fun IcsImportScreen(
         },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.fillMaxSize().padding(padding).sideCutoutPadding(),
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

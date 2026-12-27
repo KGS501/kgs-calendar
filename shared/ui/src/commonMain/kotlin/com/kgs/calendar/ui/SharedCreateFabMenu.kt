@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sqrt
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun SharedCreateFabMenu(
@@ -110,7 +111,7 @@ fun SharedCreateFabMenu(
                         onClick = { onExpandedChange(false) },
                     ),
             ) {
-                Canvas(Modifier.fillMaxSize()) {
+                Canvas(Modifier.fillMaxSize().sideCutoutPadding()) {
                     val center = Offset(size.width - 56.dp.toPx(), size.height - 52.dp.toPx())
                     val maxRadius = sqrt(size.width * size.width + size.height * size.height) * 1.08f
                     drawCircle(
@@ -138,6 +139,7 @@ fun SharedCreateFabMenu(
         ) {
             Column(
                 modifier = Modifier
+                    .sideCutoutPadding()
                     .padding(end = 24.dp, bottom = navBottom + 108.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End,
@@ -155,6 +157,7 @@ fun SharedCreateFabMenu(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .sideCutoutPadding()
                 .padding(end = 28.dp, bottom = navBottom + 28.dp)
                 .size(fabSize)
                 .shadow(fabElevation, RoundedCornerShape(fabCorner))

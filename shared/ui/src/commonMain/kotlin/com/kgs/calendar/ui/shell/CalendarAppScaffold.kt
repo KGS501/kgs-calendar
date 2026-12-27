@@ -70,6 +70,7 @@ import com.kgs.calendar.ui.MotionLong
 import com.kgs.calendar.ui.desktop.DesktopYearPane
 import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 /** The calendar with its create button, drawers and search overlay, blurred behind the create menu. */
 @Composable
@@ -253,7 +254,7 @@ fun CalendarAppScaffold(
                         content = calendarShell,
                     )
                 } else {
-                    calendarShell()
+                    Box(Modifier.fillMaxSize().sideCutoutPadding()) { calendarShell() }
                 }
             }
             // The desktop creates from its toolbar instead of a floating button.
