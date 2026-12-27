@@ -133,6 +133,8 @@ internal fun popupPlacement(
         val y = (preferred?.y ?: (space.center.y - h / 2)).coerceIn(space.top, maxOf(space.top, space.bottom - h))
         return Rect(Offset(x, y), Size(w, h))
     }
+    // A place's size comes from its edges, so it can be a rounding error off.
+    fun isWhole(place: Rect) = place.width > width - 0.5f && place.height > height - 0.5f
     val centered = place(area)
     if (avoid == null || avoid.isEmpty || !centered.overlaps(avoid.inflate(gap))) return centered
     val beside = when (side) {
@@ -147,10 +149,10 @@ internal fun popupPlacement(
         area.copy(bottom = avoid.top - gap),
         area.copy(top = avoid.bottom + gap),
     ).filter { !it.isEmpty }.map(::place)
-        .filter { !preserveSize || it.size == centered.size }
+        .filter { !preserveSize || isWhole(it) }
     if (preferred != null) {
         val nearest = compareBy<Rect> { (it.topLeft - preferred).getDistanceSquared() }
-        options.filter { it.size == centered.size }.minWithOrNull(nearest)?.let { return it }
+        options.filter { isWhole(it) }.minWithOrNull(nearest)?.let { return it }
         options.filter { it.size.isUsableFor(centered.size) }.minWithOrNull(nearest)?.let { return it }
     }
     if (!preserveSize && options.none { it.size.isUsableFor(centered.size) }) {
@@ -297,9 +299,6 @@ private class PopupDragSession(private val motion: PopupMotion, private val onWa
         }
     }
 
-    private fun Rect.isAbout(other: Rect) = abs(left - other.left) < 2f && abs(right - other.right) < 2f &&
-        abs(top - other.top) < 2f && abs(bottom - other.bottom) < 2f
-
     private fun free(position: Offset): Rect {
         val size = Size(minOf(desired.width, window.width - 2 * margin), minOf(desired.height, window.height - 2 * margin))
         return Rect(popupDragPosition(window, size, margin, position), size)
@@ -340,8 +339,14 @@ private val MaxTrail = 48.dp
 /** How long the window waits for the timeline to make room; no longer where no timeline is shown. */
 private const val FramesToWait = 3
 
+/** How far a card moves without having gone anywhere: a task wiggles for its priority. */
+private val CardWobble = 5.dp
+
 /** How long a window follows its card after the screen was turned. */
 private const val TurnNanos = 1_000_000_000L
+
+private fun Rect.isAbout(other: Rect, tolerance: Float = 2f) = abs(left - other.left) < tolerance && abs(right - other.right) < tolerance &&
+    abs(top - other.top) < tolerance && abs(bottom - other.bottom) < tolerance
 
 /** How much of a window is seen while a draft passes under it. */
 private const val PassedOpacity = 0.35f
@@ -424,12 +429,17 @@ internal fun DesktopCalendarPopup(
         }
         // On a turned screen the card is somewhere else, once the calendar has settled there.
         val widthBefore = remember { floatArrayOf(window.width) }
+        val wobble = with(density) { CardWobble.toPx() }
         if (!editor && anchors != null && clickedKey != null) LaunchedEffect(window.width) {
             if (widthBefore[0] == window.width) return@LaunchedEffect
             widthBefore[0] = window.width
             val turned = withFrameNanos { it }
             // A card that is gone, or is just being laid out again, leaves the window where it is.
-            while (withFrameNanos { it } - turned < TurnNanos) anchors.whereIs(clickedKey)?.let { clicked = it }
+            while (withFrameNanos { it } - turned < TurnNanos) {
+                val here = anchors.whereIs(clickedKey) ?: continue
+                // A card that only wobbles doesn't take the window along.
+                if (clicked?.isAbout(here, wobble) != true) clicked = here
+            }
         }
         val push = with(density) { PushToCross.toPx() }
         val glideFrom = with(density) { GlideFrom.toPx() }
