@@ -33,13 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,8 +62,11 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.time.Instant
 
-/** The day the app's weeks start on, for dialogs that are far from the calendar's state. */
-internal val LocalFirstDayOfWeek = staticCompositionLocalOf { DayOfWeek.MONDAY }
+/**
+ * The day the app's weeks start on, for dialogs that are far from the calendar's state. Not static: the
+ * whole app lies under it and would be composed anew at a change.
+ */
+internal val LocalFirstDayOfWeek = compositionLocalOf { DayOfWeek.MONDAY }
 
 /**
  * The date picker's months to page through and its list of years, looking like Material's. That one starts its

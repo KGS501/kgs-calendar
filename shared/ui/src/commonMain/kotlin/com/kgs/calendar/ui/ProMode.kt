@@ -3,11 +3,11 @@ package com.kgs.calendar.ui
 import com.kgs.calendar.ui.res.StringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import com.kgs.calendar.ui.res.stringResource
 
 /** Whether pro mode is on: the app leaves out its explanations and hints, for more compact pages. */
-val LocalProMode = staticCompositionLocalOf { false }
+val LocalProMode = compositionLocalOf { false }
 
 /**
  * An explanation, such as a settings row's help line or a page's footnote: the text, or null in pro

@@ -78,7 +78,6 @@ fun CalendarAppScaffold(
     state: CalendarUiState,
     renderState: CalendarUiState,
     shell: CalendarShellUiState,
-    problemItems: List<ProblemItem>,
     today: LocalDate,
     defaultWireframeColor: Int,
     foregroundRecenterRequest: Int,
