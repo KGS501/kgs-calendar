@@ -23,6 +23,8 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.data.local.entity.EventEntity
@@ -154,6 +156,13 @@ internal class TimelineScene(
     fun move(to: Offset) = pointer(PointerEventType.Move, to)
 
     fun release(at: Offset) = pointer(PointerEventType.Release, at)
+
+    /** How far the first of the chosen days is from its place. */
+    fun offsetOfSelectedDay(): Int? {
+        fun find(node: SemanticsNode): Int? =
+            node.config.getOrNull(TimelineSelectedDayOffsetPxSemanticsKey) ?: node.children.firstNotNullOfOrNull(::find)
+        return scene.semanticsOwners.firstNotNullOfOrNull { find(it.unmergedRootSemanticsNode) }
+    }
 
     /** At the time of the scene, so that a swipe is as fast in every run. */
     private fun pointer(type: PointerEventType, at: Offset) = scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000)

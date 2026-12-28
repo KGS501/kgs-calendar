@@ -2,6 +2,7 @@ package com.kgs.calendar.ui
 
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.minusDays
+import com.kgs.calendar.time.plusDays
 import kotlinx.datetime.LocalDate
 import org.junit.Rule
 import kotlin.test.Test
@@ -58,6 +59,28 @@ class DayMoveTest {
             scene.settle().close()
             val shown = scene.state.selectedDate
             if (shown != saved) problems += "$dayLater frames after the view: $shown and not $saved"
+        }
+        assertEquals(emptyList(), problems)
+    }
+
+    /** A day chosen while the days zoom counts, and not the one the zoom would have ended on. */
+    @Test
+    fun aDayChosenDuringAZoomIsKept() {
+        val problems = mutableListOf<String>()
+        for (week in listOf(false, true)) for (from in listOf(CalendarViewMode.Day, CalendarViewMode.ThreeDay)) for (days in listOf(2, -20)) {
+            for (frame in listOf(1, 18, 26)) TimelineScene(emptyList(), today, view = from).use { scene ->
+                scene.state = scene.state.copy(weekViewEnabled = week, fullWeekSwipeEnabled = week)
+                scene.settle(5).close()
+                val to = if (from == CalendarViewMode.Day) CalendarViewMode.ThreeDay else CalendarViewMode.Day
+                scene.state = scene.state.copy(selectedView = to)
+                repeat(frame) { scene.render() }
+                val chosen = today.plusDays(days.toLong())
+                scene.state = scene.state.copy(selectedDate = chosen)
+                repeat(80) { scene.render() }
+                val case = "week $week, to $to, $days days in frame $frame"
+                if (scene.state.selectedDate != chosen) problems += "$case: ${scene.state.selectedDate} and not $chosen"
+                if (scene.offsetOfSelectedDay() != 0) problems += "$case: it is at ${scene.offsetOfSelectedDay()}"
+            }
         }
         assertEquals(emptyList(), problems)
     }
