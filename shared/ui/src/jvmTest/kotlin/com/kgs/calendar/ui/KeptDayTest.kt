@@ -133,6 +133,10 @@ class KeptDayTest {
     @Test
     fun aSwipeEndsOnItsDayWhileTheColumnsChange() = swipesEndOnTheirDay(View.Days, View.Day)
 
+    /** Until it ends, the week before it is still the chosen one, but the days don't go back there. */
+    @Test
+    fun aWeekSwipeEndsInItsWeekWhileTheColumnsChange() = swipesEndOnTheirDay(View.Week)
+
     private fun swipesEndOnTheirDay(vararg views: View) {
         val problems = mutableListOf<String>()
         for (screen in listOf(upright, phone)) for (view in views) app(screen, view, today) {

@@ -638,7 +638,11 @@ fun TimelineView(
         if (hourHeightDp < minHourHeightDp) onHourHeightChange(minHourHeightDp)
     }
 
+    // What the days were last placed for: the page and the view.
+    val placedFor = remember { arrayOf(pagerPage to timelineMode) }
     LaunchedEffect(pagerPage, morphContext, state.dateNavigationSerial, dayViewportWidthPx, timelineMode) {
+        val onlyTheWidthChanged = placedFor[0] == pagerPage to timelineMode
+        placedFor[0] = pagerPage to timelineMode
         // A morph owns the visible timeline until its final handoff, and moves the hidden pager itself.
         if (morphContext != null) return@LaunchedEffect
         if (state.dateNavigationSerial > handledWidgetDateNavigationSerial) {
@@ -665,6 +669,8 @@ fun TimelineView(
             programmaticTargetPage = null
             return@LaunchedEffect
         }
+        // A swipe goes on to its own day, which isn't the chosen one before it ends there.
+        if (onlyTheWidthChanged && programmaticTargetPage == null && pagerState.isScrollInProgress) return@LaunchedEffect
         // A move that was under way goes on: it ends on its day, whatever began this effect anew.
         if (programmaticTargetPage != null || pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
             programmaticTargetPage = pagerPage
