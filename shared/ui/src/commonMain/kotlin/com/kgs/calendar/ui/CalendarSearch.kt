@@ -105,6 +105,7 @@ import com.kgs.calendar.domain.event.isTentative
 import com.kgs.calendar.domain.task.isInactive
 import com.kgs.calendar.domain.time.toDate
 import com.kgs.calendar.ui.layout.ListContentMaxWidth
+import com.kgs.calendar.ui.layout.agendaMaxWidth
 import com.kgs.calendar.ui.layout.centeredContentPadding
 import com.kgs.calendar.ui.layout.centeredMaxWidth
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
@@ -288,7 +289,7 @@ internal fun SearchOptionsBar(
         modifier = modifier
             .testTag("search-options-bar")
             .fillMaxWidth()
-            .centeredMaxWidth(largeScreenMaxWidth(ListContentMaxWidth))
+            .centeredMaxWidth(agendaMaxWidth())
             .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1017,7 +1018,7 @@ fun SearchResultsList(
     }
 
     // The list spans its pane so it scrolls from anywhere; its content stays centred on wide screens.
-    val listMaxWidth = largeScreenMaxWidth(ListContentMaxWidth)
+    val listMaxWidth = agendaMaxWidth()
     val proMode = LocalProMode.current
     // One stretch layer for the scrolling rows and their floating date header.
     val stretch = rememberOverscrollEffect()
@@ -1138,7 +1139,7 @@ fun SearchResultsList(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = topInset)
-                .centeredMaxWidth(largeScreenMaxWidth(ListContentMaxWidth)),
+                .centeredMaxWidth(agendaMaxWidth()),
         )
     }
     }
