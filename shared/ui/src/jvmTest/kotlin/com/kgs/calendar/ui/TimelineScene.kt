@@ -76,10 +76,16 @@ internal class TimelineScene(
     val menu = ItemContextMenuState()
     val scroll = ScrollState(0)
     private var time = 0L
+
+    /** How long a frame takes. On a slow device a whole movement fits between two of them. */
+    var frameMillis = 16L
+
+    /** Whether the start screen still covers the timeline. */
+    var startScreenShown = false
     private val dispatcher = QueueDispatcher()
     private val scene = ImageComposeScene(width, height, Density(density), coroutineContext = dispatcher) {
         KgsCalendarTheme(darkTheme = false) {
-            CompositionLocalProvider(LocalCalendarChrome provides chrome, LocalItemContextMenu provides menu) {
+            CompositionLocalProvider(LocalCalendarChrome provides chrome, LocalItemContextMenu provides menu, LocalStartScreenShown provides { startScreenShown }) {
                 // The page the timeline lies on in the app.
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 MonthTransition(inMonthTransition, state) { state -> TimelineView(
@@ -121,7 +127,7 @@ internal class TimelineScene(
     }
 
     private fun nextTime(): Long {
-        time += 16_000_000L
+        time += frameMillis * 1_000_000L
         return time
     }
 

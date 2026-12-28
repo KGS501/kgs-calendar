@@ -7,6 +7,7 @@ import kotlinx.datetime.*
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -136,6 +137,7 @@ import com.kgs.calendar.ui.calendar.DayStartHour
 import com.kgs.calendar.ui.calendar.DefaultTaskDurationMillis as DEFAULT_TASK_DURATION_MILLIS
 import com.kgs.calendar.ui.calendar.toDayDate
 import com.kgs.calendar.ui.calendar.toDayPage
+import com.kgs.calendar.ui.timeline.animateToDay
 import com.kgs.calendar.ui.timeline.fallbackPagerSnapPageLimit
 import com.kgs.calendar.ui.timeline.FullWeekPagerFlingBehavior
 import com.kgs.calendar.ui.timeline.NearestDayFlingBehavior
@@ -284,6 +286,10 @@ fun TimelineView(
     landscapeCompactRequested: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    // Under the start screen the saved view, day and number of days replace the defaults. Nobody sees or did that, so
+    // it happens at once. Asked without waiting for the answer to change: the calendar needs no new frame then.
+    val startScreen = LocalStartScreenShown.current
+    val startsUp: () -> Boolean = { Snapshot.withoutReadObservation { startScreen() } }
     val calendarTime = LocalCalendarTimeSnapshot.current
     val now = calendarTime.nowMinute
     val density = LocalDensity.current
@@ -363,7 +369,7 @@ fun TimelineView(
     // zooms the pager so that the day can expand from ANY column.
     val animatedDayCount by steadyFloatAsState(
         targetValue = targetDayCount.toFloat(),
-        animationSpec = tween(MorphDurationMs, easing = MorphEasing),
+        animationSpec = if (startsUp()) snap() else tween(MorphDurationMs, easing = MorphEasing),
         label = "dayColumnCount",
     )
     // 0 = full multi-day, 1 = full 1-day. Derived from the animating count so everything that moves
@@ -639,6 +645,12 @@ fun TimelineView(
             programmaticTargetPage = null
             return@LaunchedEffect
         }
+        if (startsUp()) {
+            programmaticTargetPage = pagerPage
+            pagerState.scrollToPage(pagerPage)
+            programmaticTargetPage = null
+            return@LaunchedEffect
+        }
         // A resized viewport (e.g. a desktop pane dragged wider) keeps the pager's offset as a
         // fraction of the old page: snap back, so no sliver of the neighbouring day shows.
         if (pagerState.currentPage == pagerPage &&
@@ -650,16 +662,14 @@ fun TimelineView(
             programmaticTargetPage = null
             return@LaunchedEffect
         }
-        if (pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
+        // A move that was under way goes on: it ends on its day, whatever began this effect anew.
+        if (programmaticTargetPage != null || pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
             programmaticTargetPage = pagerPage
             val distance = pagerPage - pagerState.currentPage
             if (abs(distance) > 8) {
                 pagerState.scrollToPage(pagerPage - distance.coerceIn(-3, 3))
             }
-            pagerState.animateScrollToPage(
-                page = pagerPage,
-                animationSpec = tween(durationMillis = 320, easing = MotionEmphasized),
-            )
+            pagerState.animateToDay(pagerPage, tween(durationMillis = 320, easing = MotionEmphasized))
             programmaticTargetPage = null
         }
     }

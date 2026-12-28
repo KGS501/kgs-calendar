@@ -6,6 +6,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
+import androidx.compose.foundation.pager.LazyLayoutScrollScope
 import androidx.compose.foundation.pager.PagerState
 import com.kgs.calendar.domain.model.WEEK_DAY_COUNT
 import com.kgs.calendar.domain.model.coerceMultiDayCount
@@ -177,9 +178,54 @@ class NearestDayFlingBehavior(
     ): Float = if (abs(initialVelocity) < minimumFlingVelocity) {
         settleOn(pagerState, pagerState.currentPage, initialVelocity, animationSpec, onRemainingDistanceUpdated)
     } else {
-        with(flings) { performFling(initialVelocity, onRemainingDistanceUpdated) }
+        val dayStep = pagerState.dayStepPx()
+        val velocityLeft = with(flings) { performFling(initialVelocity, onRemainingDistanceUpdated) }
+        // The pager throws by pixels. With another width of the days they end between two of them.
+        if (pagerState.dayStepPx() != dayStep) scrollBy(pagerState.distanceToPage(pagerState.currentPage))
+        velocityLeft
     }
 }
+
+/**
+ * Moves by the days that were planned when it started: a pinned pane, a turned screen or another number of days
+ * changes their width, and the pixels planned before would then lead to another day.
+ */
+private class DayStepScrollScope(private val pagerState: PagerState, private val pixels: ScrollScope) : ScrollScope {
+    private val planned = pagerState.dayStepPx()
+
+    override fun scrollBy(pixels: Float): Float {
+        val now = pagerState.dayStepPx()
+        if (now == planned || now == 0f || planned == 0f) return this.pixels.scrollBy(pixels)
+        return this.pixels.scrollBy(pixels * now / planned) * planned / now
+    }
+}
+
+/**
+ * [PagerState.animateScrollToPage] that arrives at [page] even when the days get another width on the way. It does
+ * the same otherwise: from far away it begins one screen before the day.
+ */
+suspend fun PagerState.animateToDay(page: Int, animationSpec: AnimationSpec<Float>) {
+    if (page == currentPage && currentPageOffsetFraction == 0f) return
+    scroll {
+        val pager = LazyLayoutScrollScope(this@animateToDay, this)
+        updateTargetPage(page)
+        val first = pager.firstVisibleItemIndex
+        val last = pager.lastVisibleItemIndex
+        if (page !in first..last && abs(page - first) >= FarPages) {
+            val screen = last - first + 1
+            pager.snapToItem(if (page > first) (page - screen).coerceAtLeast(first) else (page + screen).coerceAtMost(first), 0)
+        }
+        val days = DayStepScrollScope(this@animateToDay, this)
+        var covered = 0f
+        animate(0f, pager.calculateDistanceTo(page).toFloat(), animationSpec = animationSpec) { value, _ ->
+            covered += days.scrollBy(value - covered)
+        }
+        distanceToPage(page).let { if (it != 0f) scrollBy(it) }
+    }
+}
+
+/** As in Compose. */
+private const val FarPages = 3
 
 /** Animates to exactly [targetPage]; returns the velocity that is left. */
 private suspend fun ScrollScope.settleOn(
@@ -195,6 +241,7 @@ private suspend fun ScrollScope.settleOn(
         return 0f
     }
 
+    val days = DayStepScrollScope(pagerState, this)
     var consumedDistance = 0f
     var velocityLeft = initialVelocity
     onRemainingDistanceUpdated(initialDistance)
@@ -204,7 +251,7 @@ private suspend fun ScrollScope.settleOn(
         initialVelocity = initialVelocity,
         animationSpec = animationSpec,
     ) { value, velocity ->
-        val consumed = scrollBy(value - consumedDistance)
+        val consumed = days.scrollBy(value - consumedDistance)
         consumedDistance += consumed
         velocityLeft = velocity
         onRemainingDistanceUpdated(pagerState.distanceToPage(targetPage))
@@ -218,8 +265,10 @@ private suspend fun ScrollScope.settleOn(
 
 fun PagerState.pagePosition(): Float = currentPage + currentPageOffsetFraction
 
+private fun PagerState.dayStepPx(): Float = (layoutInfo.pageSize + layoutInfo.pageSpacing).toFloat()
+
 private fun PagerState.distanceToPage(targetPage: Int): Float {
-    val pageSizeWithSpacing = (layoutInfo.pageSize + layoutInfo.pageSpacing).toFloat()
+    val pageSizeWithSpacing = dayStepPx()
     if (pageSizeWithSpacing == 0f) return 0f
     return (targetPage - currentPage) * pageSizeWithSpacing -
         currentPageOffsetFraction * pageSizeWithSpacing
