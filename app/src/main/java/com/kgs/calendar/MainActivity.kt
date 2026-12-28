@@ -34,6 +34,7 @@ import com.kgs.calendar.ui.KgsCalendarApp
 import com.kgs.calendar.ui.layout.ProvideFoldPosture
 import com.kgs.calendar.ui.layout.rememberWindowFoldFeatures
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -75,6 +76,9 @@ class MainActivity : ComponentActivity() {
         maybeRequestNotificationPermission()
         if (savedInstanceState == null) {
             maybeRequestExactAlarmPermission()
+        }
+        lifecycleScope.launch {
+            graph.settingsStore.colorMode.distinctUntilChanged().collect(::followInStartWindow)
         }
         setContent {
             // Jetpack WindowManager reports the fold; the tabletop and book layouts read it as LocalFoldPosture.
