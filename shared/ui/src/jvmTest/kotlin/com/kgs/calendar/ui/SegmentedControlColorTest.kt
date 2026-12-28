@@ -16,6 +16,8 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.ui.theme.SharedCalendarTheme
@@ -120,9 +122,9 @@ class SegmentedControlColorTest {
         return covered.firstOrNull()?.let { it to covered.size }
     }
 
-    private fun selector(selected: () -> String) = ImageComposeScene(400, 60) {
+    private fun selector(onSelected: (String) -> Unit = {}, selected: () -> String) = ImageComposeScene(400, 60) {
         SharedCalendarTheme(AppThemeMode.KgsBlue, true) {
-            DialogSegmentedControl(listOf("Mon", "Sun", "Sat"), selected(), { it }, {})
+            DialogSegmentedControl(listOf("Mon", "Sun", "Sat"), selected(), { it }, onSelected)
         }
     }
 
@@ -140,6 +142,29 @@ class SegmentedControlColorTest {
             // Two segments and the gaps between them further, and just as wide as before.
             assertTrue(lefts.last() - start.first in 262..267, "$start $lefts")
             assertEquals(start.second, pills.last().second)
+        } finally {
+            scene.close()
+        }
+    }
+
+    /** Saving a setting takes a moment; the pill doesn't wait for it, and stays when it is saved. */
+    @Test
+    fun thePillSetsOffAtTheTap() {
+        var day by mutableStateOf("Mon")
+        var asked: String? = null
+        val scene = selector(onSelected = { asked = it }) { day }
+        try {
+            val start = scene.selectorPill(0)!!.first
+            // Not with the finger, whose ripple would tint the pill.
+            fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+            val saturday = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }.filter { SemanticsActions.OnClick in it.config }.maxBy { it.boundsInRoot.left }
+            saturday.config[SemanticsActions.OnClick].action!!()
+            val moving = (1..40).map { scene.selectorPill(it)!!.first }
+            assertEquals("Sat", asked)
+            assertTrue(moving[4] > start, "$start $moving")
+            assertTrue(moving.last() - start in 262..267, "$start $moving")
+            day = "Sat"
+            assertTrue((41..60).all { scene.selectorPill(it)!!.first == moving.last() })
         } finally {
             scene.close()
         }

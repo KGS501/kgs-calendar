@@ -70,6 +70,7 @@ import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -315,7 +316,15 @@ fun <T> DialogSegmentedControl(
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val index = options.indexOf(selected)
+    val chosen = options.indexOf(selected)
+    // A setting comes back changed only once it is saved and gone through the calendar. The pill sets off at
+    // the tap, and returns if the choice isn't taken.
+    var tapped by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(tapped, chosen) {
+        if (tapped != chosen) delay(SegmentChoiceTimeoutMillis)
+        tapped = null
+    }
+    val index = tapped ?: chosen
     val position = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
     // Nothing may be chosen yet; the pill then fades in at the first choice.
     val presence = remember { Animatable(if (index < 0) 0f else 1f) }
@@ -346,7 +355,10 @@ fun <T> DialogSegmentedControl(
                         .weight(1f)
                         .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .selectable(selected = i == index, role = Role.Tab) { onSelected(option) }
+                        .selectable(selected = i == index, role = Role.Tab) {
+                            tapped = i
+                            onSelected(option)
+                        }
                         .padding(horizontal = 8.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -363,6 +375,8 @@ fun <T> DialogSegmentedControl(
         }
     }
 }
+
+private const val SegmentChoiceTimeoutMillis = 1_500L
 
 /**
  * The pill behind the chosen one of [count] equally wide segments. [position] is the segment it lies
