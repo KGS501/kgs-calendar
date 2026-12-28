@@ -20,12 +20,11 @@ import com.kgs.calendar.widget.model.WidgetSize
 import com.kgs.calendar.widget.render.DayWidgetRenderer
 import com.kgs.calendar.widget.theme.WidgetPalette
 import kotlinx.datetime.LocalDate
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** The launcher's own list keeps its place while the widget is redrawn. Robolectric has no such list. */
+/** The launcher's list keeps its place while the widget is redrawn. */
 class DayWidgetScrollInstrumentedTest {
     @Test
     fun theHoursKeepTheirPlaceUntilTheWidgetGoesBackToToday() {
@@ -43,15 +42,18 @@ class DayWidgetScrollInstrumentedTest {
             waitFor("the hours") { hours.childCount > 0 }
 
             scenario.onActivity { hours.setSelection(4) }
-            waitFor("scrolled down") { hours.firstVisiblePosition == 4 }
+            waitFor("scrolled down") { hours.isAtTop(4) }
             scenario.onActivity { render(startsAtTop = false).reapply(it, root) }
             Thread.sleep(1_000)
-            scenario.onActivity { assertEquals("a refresh must not scroll", 4, hours.firstVisiblePosition) }
+            scenario.onActivity { assertTrue("a refresh must not scroll", hours.isAtTop(4)) }
 
             scenario.onActivity { render(startsAtTop = true).reapply(it, root) }
-            waitFor("back at the top") { hours.firstVisiblePosition == 0 && hours.getChildAt(0).top == hours.listPaddingTop }
+            waitFor("back at the top") { hours.isAtTop(0) }
         }
     }
+
+    /** The list draws outside its bounds, so it also keeps the row above, and that one is its first visible position. */
+    private fun ListView.isAtTop(row: Int): Boolean = getChildAt(row - firstVisiblePosition)?.top == 0
 
     private fun render(startsAtTop: Boolean): RemoteViews {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
