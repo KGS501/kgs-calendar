@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kgs.calendar.AppGraph
 import com.kgs.calendar.navigation.CalendarLaunchTarget
 import com.kgs.calendar.navigation.SharedEventDraft
+import com.kgs.calendar.startColors
 import com.kgs.calendar.ui.editor.EditorDraftFiles
 import com.kgs.calendar.ui.editor.EditorDraftStore
 import java.io.File
@@ -24,6 +25,7 @@ class CalendarViewModelFactory(
     private val deliverInitialLaunchEvents: Boolean = true,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        val (themeMode, colorMode) = graph.settingsStore.startColors()
         return CalendarViewModel(
             repository = graph.repository,
             settingsStore = graph.settingsStore,
@@ -41,6 +43,8 @@ class CalendarViewModelFactory(
             initialCalendarLaunchTarget = initialCalendarLaunchTarget,
             initialSharedEvent = initialSharedEvent,
             deliverInitialLaunchEvents = deliverInitialLaunchEvents,
+            initialThemeMode = themeMode,
+            initialColorMode = colorMode,
             editorDrafts = EditorDraftStore(
                 EditorDraftFiles(File(graph.appContext.noBackupFilesDir, EDITOR_DRAFT_DIRECTORY)),
             ),

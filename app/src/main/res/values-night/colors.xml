@@ -1,0 +1,4 @@
+<resources>
+    <color name="startup_bg">@color/startup_bg_dark</color>
+    <bool name="startup_light">false</bool>
+</resources>
