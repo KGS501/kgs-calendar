@@ -12,6 +12,8 @@ import com.kgs.calendar.data.provider.IosEventStore
 import com.kgs.calendar.data.remote.CalDavHttpClient
 import com.kgs.calendar.data.remote.NextcloudLoginFlowClient
 import com.kgs.calendar.data.secure.KeychainCredentialsStore
+import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.data.settings.iosSettingsStore
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
 import com.kgs.calendar.importing.IcsImportViewModel
@@ -37,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import platform.EventKit.EKEventStoreChangedNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
@@ -70,6 +74,15 @@ class IosAppGraph private constructor() {
     private val http = platformHttpTransport(connectTimeoutSeconds = 20, readTimeoutSeconds = 40)
     val settingsStore = iosSettingsStore(appSupportDirectory)
     val timelineViewportMemory = TimelineOrientationViewportMemory()
+
+    /**
+     * The saved theme and light or dark setting for the loading screen's first frame, which would otherwise follow the
+     * system until the settings are loaded and then change. The settings are read on a thread of their own.
+     */
+    fun startColors(): Pair<AppThemeMode, AppColorMode> = runCatching {
+        runBlocking { withTimeoutOrNull(START_COLORS_TIMEOUT_MILLIS) { settingsStore.themeMode.first() to settingsStore.colorMode.first() } }
+    }.getOrNull() ?: (AppThemeMode.KgsBlue to AppColorMode.Auto)
+
     private val credentialsStore = KeychainCredentialsStore()
     private val calendarData = CalendarDataComponents(
         database = database,
@@ -206,6 +219,7 @@ class IosAppGraph private constructor() {
     companion object {
         private const val MAX_PICKED_IMAGE_BYTES = 25 * 1024 * 1024
         private const val MAX_ICS_BYTES = 2 * 1024 * 1024
+        private const val START_COLORS_TIMEOUT_MILLIS = 500L
         val shared: IosAppGraph by lazy { IosAppGraph() }
     }
 }
