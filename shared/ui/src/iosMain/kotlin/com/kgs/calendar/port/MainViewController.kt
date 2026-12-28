@@ -131,6 +131,7 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
 @Composable
 private fun CalendarRootContent(graph: IosAppGraph) {
     val viewModel: CalendarViewModel = viewModel {
+        val (themeMode, colorMode) = graph.startColors()
         CalendarViewModel(
             repository = graph.repository,
             settingsStore = graph.settingsStore,
@@ -146,6 +147,8 @@ private fun CalendarRootContent(graph: IosAppGraph) {
             calendarFileExporter = graph.calendarFileExporter,
             initialCalendarLaunchTarget = pendingLaunch.also { pendingLaunch = null },
             initialSharedEvent = pendingSharedEvent.also { pendingSharedEvent = null },
+            initialThemeMode = themeMode,
+            initialColorMode = colorMode,
             editorDrafts = graph.newEditorDraftStore(),
         )
     }
