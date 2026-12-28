@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.ui.theme.SharedCalendarTheme
@@ -32,6 +33,12 @@ class SettingsListColorTest {
         }
     }
 
+    /** Makes a change that the very next frame shows; from outside the scene it could come a frame later. */
+    private fun change(block: () -> Unit) {
+        block()
+        Snapshot.sendApplyNotifications()
+    }
+
     /** What the two rows are filled with in the next frame, between their text and their arrow. */
     private fun ImageComposeScene.rows(): List<Int> {
         val image = render(frame++ * 16_000_000L)
@@ -44,19 +51,23 @@ class SettingsListColorTest {
     @Test
     fun theListChangesBetweenLightAndDarkAtOnce() = list {
         val light = settledRows()
-        dark = true
+        change { dark = true }
         val first = rows()
         val settled = settledRows()
         assertNotEquals(light, settled)
         assertEquals(settled, first, "The rows were still on their way from light to dark")
-        dark = false
-        assertEquals(light, rows(), "The rows were still on their way from dark to light")
+        repeat(10) {
+            change { dark = false }
+            assertEquals(light, rows(), "The rows were still on their way from dark to light")
+            change { dark = true }
+            assertEquals(settled, rows(), "The rows were still on their way from light to dark")
+        }
     }
 
     @Test
     fun theOpenRowFadesToTheNextOne() = list {
         val before = settledRows()
-        open = 1
+        change { open = 1 }
         val frames = (1..40).map { rows() }
         assertEquals(before.reversed(), frames.last())
         for (row in 0..1) {
