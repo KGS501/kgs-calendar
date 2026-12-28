@@ -59,6 +59,7 @@ internal data class PreparedDayWidgetRender(
     val timeline: WidgetDayTimeline,
     val gridRows: List<WidgetDayGridRow>,
     val allDayExpanded: Boolean,
+    val startsAtTop: Boolean = false,
 )
 
 internal fun WidgetDayItem.hasDayPriorityMotion(): Boolean =

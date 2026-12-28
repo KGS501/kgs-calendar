@@ -19,7 +19,6 @@ internal object WidgetDayRollover {
 
     /** A little past midnight, so the renderer's LocalDate.now() is already the new day. */
     private const val ROLLOVER_DELAY_MILLIS = 5_000L
-    private const val ROLLOVER_WINDOW_MILLIS = 10L * 60L * 1000L
 
     fun cancel(context: Context) {
         context.getSystemService(AlarmManager::class.java)?.cancel(pendingIntent(context.applicationContext))
@@ -27,25 +26,7 @@ internal object WidgetDayRollover {
 
     fun schedule(context: Context, now: ZonedDateTime = ZonedDateTime.now()) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        val operation = pendingIntent(context.applicationContext)
-        if (android.os.Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()) {
-            try {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, nextRolloverAtMillis(now), operation)
-                return
-            } catch (_: SecurityException) {
-                // Permission can be revoked between checking and scheduling.
-            }
-        }
-        runCatching {
-            // set() may be deferred by up to an hour on Android 12+; 10 minutes is the shortest
-            // window an inexact alarm gets.
-            alarmManager.setWindow(
-                AlarmManager.RTC,
-                nextRolloverAtMillis(now),
-                ROLLOVER_WINDOW_MILLIS,
-                operation,
-            )
-        }
+        alarmManager.setQuietly(AlarmManager.RTC, nextRolloverAtMillis(now), pendingIntent(context.applicationContext), whileIdle = true)
     }
 
     internal fun nextRolloverAtMillis(now: ZonedDateTime): Long =
@@ -62,4 +43,24 @@ internal object WidgetDayRollover {
             Intent(context, KgsWidgetRefreshReceiver::class.java).setAction(ACTION_DAY_ROLLOVER),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+}
+
+private const val WINDOW_MILLIS = 10L * 60L * 1000L
+
+/**
+ * On time where that is allowed, else within ten minutes. With a [type] that does not wake the device.
+ * [whileIdle] uses up an allowance that the reminders need too.
+ */
+internal fun AlarmManager.setQuietly(type: Int, at: Long, operation: PendingIntent, whileIdle: Boolean = false) {
+    if (android.os.Build.VERSION.SDK_INT < 31 || canScheduleExactAlarms()) {
+        try {
+            if (whileIdle) setExactAndAllowWhileIdle(type, at, operation) else setExact(type, at, operation)
+            return
+        } catch (_: SecurityException) {
+            // Permission can be revoked between checking and scheduling.
+        }
+    }
+    // set() may be deferred by up to an hour on Android 12+; 10 minutes is the shortest
+    // window an inexact alarm gets.
+    runCatching { setWindow(type, at, WINDOW_MILLIS, operation) }
 }

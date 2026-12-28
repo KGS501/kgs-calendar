@@ -205,7 +205,7 @@ class WidgetMonthNavigationTest {
         coordinator.navigate(widgetId, MonthCommand.Next)
         val target = coordinator.navigate(widgetId, MonthCommand.Previous)
 
-        assertEquals(java.time.YearMonth.now(clock).let { YearMonth(it.year, it.monthValue) }, target.month)
+        assertEquals(null, target.month)
         assertEquals(-1, target.direction)
     }
 
@@ -214,7 +214,7 @@ class WidgetMonthNavigationTest {
         val next = coordinator.navigate(widgetId, MonthCommand.Next)
         val today = coordinator.navigate(widgetId, MonthCommand.Today)
 
-        assertEquals(java.time.YearMonth.now(clock).let { YearMonth(it.year, it.monthValue) }, today.month)
+        assertEquals(null, today.month)
         assertEquals(next.page, today.page)
         assertEquals(0, today.direction)
         assertFalse(coordinator.isCurrent(next))

@@ -87,6 +87,7 @@ internal class KgsWidgetUpdater(private val widgets: WidgetDependencies) {
                 metrics.recordBinderApply(SystemClock.elapsedRealtime() - start)
                 state.collectionSignatures.markApplied(kind, id, signature)
                 ticket.markApplied()
+                if (day?.startsAtTop == true) state.day.markAtTop(id)
                 result = PublishResult.Applied
             }
             if (revision == null) publish() else {

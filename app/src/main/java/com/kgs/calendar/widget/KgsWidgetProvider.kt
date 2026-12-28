@@ -204,6 +204,7 @@ abstract class KgsWidgetProvider(
         widgets.scheduler.navigation.submit {
             try {
                 change()
+                widgets.returnToToday.onTap()
                 widgets.scheduler.update(kind, intArrayOf(id), cause = WidgetUpdateCause.Navigation, onCompletion = pending::finish)
             } catch (error: Exception) {
                 android.util.Log.e(TAG, "Widget navigation failed", error)

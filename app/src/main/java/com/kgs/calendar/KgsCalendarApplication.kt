@@ -52,6 +52,7 @@ class KgsCalendarApplication : Application() {
     private val processLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             _processForegroundedAt.tryEmit(nowMillis())
+            appGraph.widgets.scheduler.launch { appGraph.widgets.returnToToday.now(evenWhilePaging = true) }
             foregroundSyncJob?.cancel()
             foregroundSyncJob = scope.launch {
                 while (isActive) {
@@ -103,6 +104,7 @@ class KgsCalendarApplication : Application() {
         registerWidgetRefreshHooks()
         scope.launch {
             if (KgsWidgetKind.entries.any(appGraph.widgets.scheduler::installed)) WidgetDayRollover.schedule(this@KgsCalendarApplication)
+            appGraph.widgets.returnToToday.onProcessStart()
             // Some launchers keep showing an empty widget after an update until the app pushes new views.
             appGraph.widgets.scheduler.upgrade.renderIfBuildChanged()
         }

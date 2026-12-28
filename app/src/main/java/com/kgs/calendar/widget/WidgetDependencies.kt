@@ -14,6 +14,7 @@ import com.kgs.calendar.widget.render.KgsWidgetRenderer
 import com.kgs.calendar.widget.state.WidgetStateStore
 import com.kgs.calendar.widget.update.KgsWidgetUpdateScheduler
 import com.kgs.calendar.widget.update.KgsWidgetUpdater
+import com.kgs.calendar.widget.update.WidgetReturnToToday
 import com.kgs.calendar.time.ZoneId
 
 /**
@@ -29,6 +30,7 @@ internal class WidgetDependencies(
     val appContext: Context = context.applicationContext
     val updater = KgsWidgetUpdater(this)
     val scheduler = KgsWidgetUpdateScheduler(this)
+    val returnToToday = WidgetReturnToToday(this)
 
     private val sortLock = Mutex()
 

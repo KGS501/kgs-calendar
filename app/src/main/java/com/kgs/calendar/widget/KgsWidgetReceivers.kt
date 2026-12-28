@@ -14,6 +14,7 @@ import com.kgs.calendar.MainActivity
 import com.kgs.calendar.reminder.ReminderScheduler
 import com.kgs.calendar.widget.model.resolveSubtasksExpandedByDefault
 import com.kgs.calendar.widget.update.WidgetDayRollover
+import com.kgs.calendar.widget.update.WidgetReturnToToday
 import com.kgs.calendar.widget.update.WidgetTaskToggle
 import com.kgs.calendar.widget.update.WidgetUpdateCause
 import kotlinx.datetime.LocalDate
@@ -54,6 +55,7 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                 val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 val source = intent.getStringExtra(EXTRA_WIDGET_SOURCE)
                 val target = KgsWidgetKind.entries.firstOrNull { it.name == source && id > 0 }?.let { WidgetTarget(it, id) }
+                graph.widgets.returnToToday.onTap()
                 graph.widgets.scheduler.taskWrites.submit { release ->
                     try {
                         val supportYear = com.kgs.calendar.ui.ChristmasSupport.yearOf(taskId)
@@ -98,6 +100,7 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                 val widgets = KgsCalendarApplication.graph(context.applicationContext).widgets
                 widgets.scheduler.navigation.submit { release ->
                     try {
+                        widgets.returnToToday.onTap()
                         val settings = widgets.settingsStore.widgetPreferences.first()
                         val defaultExpanded = settings.tasksWidgetSubtaskDefaultMode
                             .resolveSubtasksExpandedByDefault(settings.subtasksExpandedByDefault)
@@ -116,17 +119,32 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
 /**
  * Refreshes every widget when the date changes: the day-rollover alarm at midnight, a new time zone
  * or a changed clock. A clock or zone change also moves the next rollover and the reminder alarms.
+ * Also takes widgets back to today that were paged away and left alone.
  */
 class KgsWidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         val appContext = context.applicationContext
+        if (action == WidgetReturnToToday.ACTION_RETURN_TO_TODAY) {
+            val widgets = KgsCalendarApplication.graph(appContext).widgets
+            val pending = goAsync()
+            widgets.scheduler.launch {
+                try {
+                    widgets.returnToToday.now()
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
         if (action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED) {
             // Keep the process alive until every widget shows this build's views.
             val widgets = KgsCalendarApplication.graph(appContext).widgets
             val pending = goAsync()
             widgets.scheduler.launch {
                 try {
+                    // A restart ends every alarm, and nobody pages across one.
+                    widgets.returnToToday.now(evenWhilePaging = true)
                     widgets.scheduler.upgrade.renderIfBuildChanged()
                 } finally {
                     pending.finish()
@@ -148,6 +166,7 @@ class KgsWidgetRefreshReceiver : BroadcastReceiver() {
                 if (action == Intent.ACTION_TIMEZONE_CHANGED) runCatching { graph.reparseForCurrentZoneIfNeeded() }
                 // All-day and floating reminders were planned in local time.
                 if (!rollover) runCatching { ReminderScheduler.reschedule(appContext) }
+                if (action != Intent.ACTION_LOCALE_CHANGED) widgets.returnToToday.reset()
                 widgets.scheduler.updateAllAndAwait(if (rollover) WidgetUpdateCause.Periodic else WidgetUpdateCause.Configuration)
             } finally {
                 pending.finish()
