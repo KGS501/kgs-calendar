@@ -115,7 +115,11 @@
     <string name="sidebar_order_help">Ziehe die Griffe, um die Reihenfolge zu ändern. Sie gilt für die Seitenleiste und die Kalenderauswahl. Kalender bleiben in ihrer Gruppe; Gruppen änderst du in den Gruppeneinstellungen.</string>
     <string name="whats_new">Was ist neu?</string>
     <string name="news_tablet">Gemacht für Tablets</string>
-    <string name="news_tablet_body">Auf Tablets und aufgeklappten Handys stehen Kalenderliste und Aufgaben neben dem Kalender. Hefte die Spalten an, die du brauchst, und ziehe an ihren Rändern. Hoch- und Querformat merken sich je ein eigenes Layout.</string>
+    <string name="news_tablet_body">Auf Tablets und aufgeklappten Handys stehen Kalenderliste und Aufgaben neben dem Kalender. Hefte die Spalten an, die du brauchst, ziehe an ihren Rändern und wechsle die Ansicht direkt in der Kopfzeile. Hoch- und Querformat merken sich je ein eigenes Layout.</string>
+    <string name="news_day">Volle Tage auf einen Blick</string>
+    <string name="news_day_body">In der Tagesansicht rücken überlappende Karten auseinander und stehen nebeneinander, solange der Platz reicht.</string>
+    <string name="news_battery">Schont den Akku</string>
+    <string name="news_battery_body">Das Pulsieren wichtiger Aufgaben braucht jetzt viel weniger Strom.</string>
     <string name="news_series">Einzelne Tage zurückholen</string>
     <string name="news_series_body">Lösche ein paar Tage eines wiederkehrenden Termins und stelle jeden davon unter „Zuletzt gelöscht“ wieder her.</string>
     <string name="news_overlap">Überschneidungen klar erkennen</string>

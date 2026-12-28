@@ -350,6 +350,32 @@ class TabletLayoutTest {
         }
     }
 
+    /** Full-width cards were mostly empty. On a computer the list may stay wider. */
+    @Test
+    fun theAgendaIsANarrowListInTheMiddle() {
+        for ((width, height) in listOf(740 to 840, 1280 to 800, 600 to 960)) tablet(width, height) {
+            select(CalendarViewMode.Agenda)
+            awaitTaggedLike("agenda-row-"); shot("agenda-$width")
+            val list = assertNotNull(tagged("agenda-timeline-list"))
+            val rows = taggedLike("agenda-row-")
+            assertTrue(rows.size > 3, "$rows")
+            for (row in rows) {
+                assertTrue(row.width <= 560f && row.width > 480f, "$row in $list")
+                assertEquals(list.center.x, row.center.x, 1f, "$row in $list")
+            }
+            openSearch()
+            search("sync")
+            repeat(2) { settle() }
+            shot("agenda-search-$width")
+        }
+        Tablet(1280, 800, startChrome = CalendarChrome.Desktop).use { it.run {
+            select(CalendarViewMode.Agenda)
+            awaitTaggedLike("agenda-row-"); shot("agenda-desktop")
+            val rows = taggedLike("agenda-row-")
+            assertTrue(rows.isNotEmpty() && rows.all { row -> row.width > 600f }, "$rows")
+        } }
+    }
+
     @Test
     fun theYearViewIsForTheDesktopOnly() = tablet(1280, 800) {
         select(CalendarViewMode.Day)
@@ -458,6 +484,9 @@ class TabletLayoutTest {
     fun theSettingsListBreaksNoWords() {
         for (width in listOf(600, 730)) for (fontScale in listOf(1f, 1.3f, 1.5f)) {
             tablet(width, 757, fontScale, AppLanguageMode.German) {
+                // The nodes include the hidden calendar. In narrow day columns its titles may break, which depends on the weekday.
+                select(CalendarViewMode.Agenda)
+                awaitTaggedLike("agenda-row-")
                 tap(Res.string.menu)
                 settle()
                 where(Res.string.app_settings.text(locale)).center.let { tap(it.x, it.y) }
@@ -616,6 +645,17 @@ internal class Tablet(
 
     /** Where the floating window is, or null without one. */
     fun window(): Rect? = tagged(KgsModalBottomSheetSurfaceTag)
+
+    fun taggedLike(prefix: String): List<Rect> = ui {
+        nodes().filter { it.has(SemanticsProperties.TestTag) { name -> name.startsWith(prefix) } }.map { it.boundsInRoot }.filter { !it.isEmpty }
+    }
+
+    /** Lets the calendar load until something with such a tag is there. */
+    fun awaitTaggedLike(prefix: String) {
+        var tries = 0
+        do settle() while (taggedLike(prefix).isEmpty() && ++tries < 40)
+        settle()
+    }
 
     fun tagged(tag: String): Rect? = ui { nodes().firstOrNull { it.has(SemanticsProperties.TestTag) { name -> name == tag } }?.boundsInRoot }
 
