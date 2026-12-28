@@ -10,7 +10,6 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.ui.drawer.KgsWordmarkButton
 import com.kgs.calendar.ui.theme.SharedCalendarTheme
@@ -20,6 +19,8 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
 
 /** Where the app shows its icon or its name. With KGS_TEST_SHOTS set to a folder, the pictures are kept there. */
 class AppNameTest {
@@ -68,7 +69,11 @@ class AppNameTest {
     @Test
     fun theLoadingScreenShowsOnlyTheIcon() {
         for (dark in listOf(false, true)) {
-            val icon = ink("start", 400, 800, dark) { KgsStartupScreen(AppThemeMode.KgsBlue, if (dark) AppColorMode.Dark else AppColorMode.Light) }
+            // The app may have started long ago in another test, and the progress bar would be there too.
+            val start = TimeSource.Monotonic.markNow() + 1.minutes
+            val icon = ink("start", 400, 800, dark) {
+                SharedCalendarTheme(AppThemeMode.KgsBlue, dark) { StartupCover(ready = false, leave = 0f, start = start) }
+            }
             assertTrue(abs((icon.left + icon.right) / 2 - 200) <= 1, "${icon.left}..${icon.right}")
             assertTrue(icon.top > 340 && icon.bottom < 460, "${icon.top}..${icon.bottom}")
         }

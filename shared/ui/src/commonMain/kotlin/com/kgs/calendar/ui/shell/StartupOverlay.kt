@@ -46,6 +46,7 @@ import com.kgs.calendar.ui.theme.KgsCalendarTheme
 import com.kgs.calendar.ui.theme.LocalCalendarUiTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import com.kgs.calendar.ui.res.Res
 
@@ -107,11 +108,10 @@ private val startupStart by lazy { TimeSource.Monotonic.markNow() }
 
 /**
  * The icon, centred and sized to the window; [leave] (0 to 1) fades the cover out while it grows a
- * little. A quiet progress bar appears under it only if loading takes a while.
+ * little. A quiet progress bar appears under it only if loading takes a while from [start] on.
  */
 @Composable
-private fun StartupCover(ready: Boolean, leave: Float) {
-    val start = startupStart
+internal fun StartupCover(ready: Boolean, leave: Float, start: TimeMark = startupStart) {
     var slow by remember { mutableStateOf(start.elapsedNow().inWholeMilliseconds >= SlowAfterMs) }
     LaunchedEffect(Unit) {
         delay((SlowAfterMs - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L))
