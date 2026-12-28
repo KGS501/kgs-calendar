@@ -59,12 +59,11 @@ import com.kgs.calendar.ui.AgendaVisibleHeaderItem
 import com.kgs.calendar.ui.CalendarSearchResult
 import com.kgs.calendar.ui.CalendarSearchResultRow
 import com.kgs.calendar.ui.DetailSheet
-import com.kgs.calendar.ui.LocalAgendaDateWidth
+import com.kgs.calendar.ui.LocalAgendaMeasures
 import com.kgs.calendar.ui.SearchPastFutureDivider
 import com.kgs.calendar.ui.agendaStickyHeaderViewport
-import com.kgs.calendar.ui.agendaChronologyPresentation
 import com.kgs.calendar.ui.buildAgendaEventResults
-import com.kgs.calendar.ui.rememberAgendaDateWidth
+import com.kgs.calendar.ui.rememberAgendaMeasures
 import com.kgs.calendar.ui.rememberTaskHierarchyPresentation
 import com.kgs.calendar.ui.resolvedAgendaDateStackHeight
 import com.kgs.calendar.ui.resolvedAgendaDatePushDistance
@@ -257,10 +256,12 @@ fun AgendaTimeline(
             }
     }
 
+    val measures = rememberAgendaMeasures()
     val headerViewport: State<AgendaStickyHeaderViewport?> = remember(
         listState,
         plan?.headerSignals,
         density,
+        measures,
     ) {
         derivedStateOf {
             val signals = plan?.headerSignals ?: return@derivedStateOf null
@@ -278,7 +279,7 @@ fun AgendaTimeline(
                 dayElementHeight = with(density) {
                     resolvedAgendaDatePushDistance(density.fontScale).roundToPx()
                 },
-                informationElementHeight = with(density) { 22.dp.roundToPx() },
+                informationElementHeight = with(density) { measures.headerLineHeight.roundToPx() },
             )
         }
     }
@@ -290,7 +291,7 @@ fun AgendaTimeline(
     // One stretch layer for the scrolling rows and their floating date header.
     val stretch = rememberOverscrollEffect()
     val scrollInput = remember(stretch) { stretch?.withoutVisualEffect() }
-    CompositionLocalProvider(LocalAgendaDateWidth provides rememberAgendaDateWidth()) {
+    CompositionLocalProvider(LocalAgendaMeasures provides measures) {
     BoxWithConstraints(modifier.fillMaxSize().overscroll(stretch)) {
     val listSidePadding = centeredContentPadding(
         availableWidth = maxWidth,
@@ -307,7 +308,7 @@ fun AgendaTimeline(
                 start = listSidePadding,
                 // scrollToItem places the target after this padding. Keep the
                 // previous divider entirely behind the opaque month band.
-                top = agendaChronologyPresentation.topHeaderHeight + 6.dp + headerTopSpacing,
+                top = measures.headerHeight + 6.dp + headerTopSpacing,
                 end = listSidePadding,
                 bottom = 20.dp,
             ),
@@ -340,7 +341,7 @@ fun AgendaTimeline(
                                     // As tall as the date beside it, so the next day starts below it.
                                     .heightIn(min = agendaDateStackHeight)
                                     // In line with the text on the cards.
-                                    .padding(start = LocalAgendaDateWidth.current + 24.dp, top = 18.dp),
+                                    .padding(start = measures.dateWidth + 24.dp, top = 18.dp),
                                 style = androidx.compose.ui.text.TextStyle(
                                     fontFamily = LocalAppFontFamily.current,
                                     color = MaterialTheme.colorScheme.onSurface,

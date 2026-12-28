@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -480,13 +481,14 @@ class TabletLayoutTest {
         }
     }
 
-    /** "Mon" touched the edges of today's box, and at large text its letters were cut. */
+    /** "Mon" touched the edges of today's box, and at large text weekdays, months and years were cut. */
     @Test
-    fun theAgendasDatesHaveRoom() {
+    fun theAgendasHeaderShowsWholeDates() {
         val problems = mutableListOf<String>()
-        for (language in listOf(AppLanguageMode.English, AppLanguageMode.German)) for (fontScale in listOf(1f, 1.5f)) {
-            // A phone and a tablet.
-            for ((width, height) in listOf(400 to 860, 1280 to 800)) tablet(width, height, fontScale, language) {
+        // A phone, a tablet and a narrow phone with calendar weeks. The apps end at 1.5, this scene doesn't.
+        val screens = listOf(Triple(400, 860, 1f), Triple(400, 860, 1.5f), Triple(1280, 800, 1f), Triple(1280, 800, 1.5f), Triple(360, 640, 1.5f), Triple(360, 640, 2f))
+        for (language in listOf(AppLanguageMode.English, AppLanguageMode.German)) for ((width, height, fontScale) in screens) {
+            tablet(width, height, fontScale, language) {
                 fun check(page: String, list: String) {
                     val name = "$page-${locale.language}-$width-$fontScale"
                     shot(name)
@@ -494,16 +496,22 @@ class TabletLayoutTest {
                     val column = taggedLike("agenda-header-day").last()
                     val month = taggedLike("agenda-header-month").last()
                     val dates = lettersIn("agenda-header-day")
-                    assertTrue(dates.size >= 4, "$name: $dates")
+                    assertTrue(dates.size >= 2, "$name: $dates")
                     for ((text, letters) in dates) {
                         if (letters.left < column.left + 4f || letters.right > column.right - 4f) problems += "$name: no room beside $text, $letters in $column"
                         assertEquals(column.center.x, letters.center.x, 1f, "$name: $text")
                     }
-                    val cards = clickable(list).filter { it.width > 200f }
+                    for (lane in listOf("month", "year", "week").map { "agenda-header-$it" }) problems += cutIn(lane).map { "$name: $it is cut" }
+                    val cards = ui { topmost(list).filter { SemanticsActions.OnClick in it.config }.map { it.boundsInRoot } }.filter { it.width > 200f }
                     assertTrue(cards.isNotEmpty(), "$name: no cards")
                     // A card that pulses is a little larger.
                     if (cards.none { abs(it.left - month.left) < 1f }) problems += "$name: the cards aren't below the month, $cards, $month"
+                    // Past cards lie behind the first month, which stays at the top.
+                    for ((text, letters) in lettersIn("agenda-header-month").drop(1)) {
+                        if (cards.any { it.overlaps(letters) }) problems += "$name: $text touches a card"
+                    }
                 }
+                if (width == 360) ui { viewModel.settings.setShowCalendarWeeks(true) }
                 select(CalendarViewMode.Agenda)
                 awaitTaggedLike("agenda-row-")
                 assertNotNull(tagged("agenda-current-day"), "today isn't marked")
@@ -515,6 +523,21 @@ class TabletLayoutTest {
             }
         }
         assertEquals(emptyList(), problems)
+    }
+
+    /** No month in the demo data is as long as "September". */
+    @Test
+    fun theAgendasColumnsFitTheLongestMonth() {
+        val measures = AgendaMeasures(dateWidth = 69.dp, monthWidth = 140.dp, yearWidth = 66.dp, weekWidth = 86.dp, headerLineHeight = 33.dp)
+        assertEquals(39.dp, measures.headerHeight)
+        // Room for everything, a smaller gap, and smaller text only where even that doesn't fit.
+        assertEquals(AgendaHeaderColumns(145.dp, 66.dp, 1f), agendaHeaderColumns(measures, 300.dp, showCalendarWeeks = false))
+        assertEquals(AgendaHeaderColumns(142.dp, 66.dp, 1f), agendaHeaderColumns(measures, 213.dp, showCalendarWeeks = false))
+        val tight = agendaHeaderColumns(measures, 243.dp, showCalendarWeeks = true)
+        assertTrue(tight.textScale in 0.7f..0.8f, "$tight")
+        assertEquals(243f, (tight.monthWidth + tight.yearWidth + measures.weekWidth * (tight.textScale / 0.98f)).value + 10f, 0.1f)
+        // At normal text the year stays where it was.
+        assertEquals(120.dp, agendaHeaderColumns(measures.copy(monthWidth = 93.dp, yearWidth = 44.dp), 300.dp, showCalendarWeeks = false).monthWidth)
     }
 
     /** On an unfolded foldable the list's longest German words didn't fit at large text; the smallest tablet shows one page then. */
@@ -727,16 +750,30 @@ internal class Tablet(
         else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
     }
 
+    /** The topmost element with this tag and everything in it. */
+    fun topmost(tag: String): List<SemanticsNode> {
+        fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+        return all(nodes().last { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
+    }
+
     /** The texts in the topmost element with this tag, and where their letters are even if something cuts them off. */
     fun lettersIn(tag: String): List<Pair<String, Rect>> = ui {
-        fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
-        all(nodes().last { node -> node.has(SemanticsProperties.TestTag) { it == tag } }).filter { SemanticsProperties.Text in it.config }.mapNotNull { node ->
+        topmost(tag).filter { SemanticsProperties.Text in it.config }.mapNotNull { node ->
             val results = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
             val layout = results.firstOrNull() ?: return@mapNotNull null
             val at = node.positionInRoot
-            layout.layoutInput.text.text to Rect(at.x + layout.getLineLeft(0), at.y, at.x + layout.getLineRight(0), at.y + layout.size.height)
+            val whole = layout.layoutInput.text.text
+            val shown = layout.getLineEnd(0, visibleEnd = true)
+            val text = if (shown < whole.length || layout.isLineEllipsized(0)) whole.take(shown) + "…" else whole
+            text to Rect(at.x + layout.getLineLeft(0), at.y, at.x + layout.getLineRight(0), at.y + layout.size.height)
         }
+    }
+
+    /** The texts in the topmost element with this tag that don't fit into it. */
+    fun cutIn(tag: String): List<String> {
+        val area = taggedLike(tag).lastOrNull() ?: return emptyList()
+        return lettersIn(tag).filter { (text, letters) -> "…" in text || letters.right > area.right + 1f }.map { it.first }
     }
 
     /** The weekdays and dates in the days' headers that don't fit into their place. */

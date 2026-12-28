@@ -51,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -84,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -982,7 +984,8 @@ fun SearchResultsList(
     val agendaDayElementHeightPx = with(density) {
         resolvedAgendaDatePushDistance(density.fontScale).roundToPx()
     }
-    val agendaInformationElementHeightPx = with(density) { 22.dp.roundToPx() }
+    val agendaMeasures = rememberAgendaMeasures()
+    val agendaInformationElementHeightPx = with(density) { agendaMeasures.headerLineHeight.roundToPx() }
     val agendaInformationContentTopInsetPx = with(density) { 5.dp.roundToPx() }
     val topInsetPx = with(density) { topInset.roundToPx() }
     val displayedAgendaHeaderViewport = remember(
@@ -1023,14 +1026,14 @@ fun SearchResultsList(
     // One stretch layer for the scrolling rows and their floating date header.
     val stretch = rememberOverscrollEffect()
     val scrollInput = remember(stretch) { stretch?.withoutVisualEffect() }
-    CompositionLocalProvider(LocalAgendaDateWidth provides rememberAgendaDateWidth()) {
+    CompositionLocalProvider(LocalAgendaMeasures provides agendaMeasures) {
     BoxWithConstraints(Modifier.fillMaxSize().overscroll(stretch)) {
     val listSidePadding = centeredContentPadding(
         availableWidth = maxWidth,
         maxWidth = listMaxWidth,
         basePadding = 18.dp,
     )
-    val cardTextStart = if (agendaDateHierarchy) LocalAgendaDateWidth.current + 24.dp else 62.dp
+    val cardTextStart = if (agendaDateHierarchy) LocalAgendaMeasures.current.dateWidth + 24.dp else 62.dp
     LazyColumn(
         overscrollEffect = scrollInput,
         state = listState,
@@ -1042,7 +1045,7 @@ fun SearchResultsList(
             top = topInset + if (agendaDateHierarchy) {
                 // As in the agenda: the row it scrolls to rests right below the month, which covers
                 // the past/future divider above that row completely.
-                agendaChronologyPresentation.topHeaderHeight + 6.dp + agendaHeaderTopSpacing
+                agendaMeasures.headerHeight + 6.dp + agendaHeaderTopSpacing
             } else {
                 20.dp
             },
@@ -1340,21 +1343,24 @@ private fun AgendaDynamicTopHeader(
     topSpacing: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
-    val informationFontSize = agendaChronologyPresentation.informationFontSizeSp
     val neutralColor = MaterialTheme.colorScheme.onSurface
-    val dateWidth = LocalAgendaDateWidth.current
-    val monthLaneWidth = agendaChronologyPresentation.monthLaneWidth
-    val yearLaneWidth = agendaChronologyPresentation.yearLaneWidth
-    Box(
+    val measures = LocalAgendaMeasures.current
+    val dateWidth = measures.dateWidth
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
             .zIndex(1_000f),
     ) {
+        val columns = agendaHeaderColumns(measures, maxWidth - 18.dp - dateWidth - 12.dp - 18.dp, showCalendarWeeks)
+        fun TextUnit.scaled(density: Density): TextUnit =
+            if (columns.textScale == 1f || !isSp) this else with(density) { (toPx() * columns.textScale).toSp() }
+        val informationFontSize = agendaChronologyPresentation.informationFontSizeSp.sp.scaled(LocalDensity.current)
+        val informationLetterSpacing = LocalTextStyle.current.letterSpacing.scaled(LocalDensity.current)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(agendaChronologyPresentation.topHeaderHeight + topSpacing)
+                .height(measures.headerHeight + topSpacing)
                 .background(
                     background.copy(alpha = calendarInformationChrome.agendaStickyHeaderAlpha),
                 ),
@@ -1392,28 +1398,27 @@ private fun AgendaDynamicTopHeader(
                     end = 18.dp,
                 ),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(AgendaHeaderColumnGap),
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(AgendaHeaderColumnGap),
             ) {
                 AgendaStickyValueLane(
                     viewport = viewport.month,
                     modifier = Modifier
                         .testTag("agenda-header-month")
-                        .width(monthLaneWidth)
+                        .width(columns.monthWidth)
                         .fillMaxHeight(),
                 ) { monthDate ->
                     Text(
-                        text = YearMonth.from(monthDate).atDay(1).format(
-                            DateTimeFormatter.ofPattern("MMMM", LocalAppLocale.current),
-                        ),
+                        text = monthDate.agendaMonth(LocalAppLocale.current),
                         color = neutralColor,
-                        fontSize = informationFontSize.sp,
+                        fontSize = informationFontSize,
+                        letterSpacing = informationLetterSpacing,
                         lineHeight = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1424,13 +1429,14 @@ private fun AgendaDynamicTopHeader(
                     viewport = viewport.year,
                     modifier = Modifier
                         .testTag("agenda-header-year")
-                        .width(yearLaneWidth)
+                        .width(columns.yearWidth)
                         .fillMaxHeight(),
                 ) { yearDate ->
                     Text(
                         text = yearDate.year.toString(),
                         color = neutralColor,
-                        fontSize = informationFontSize.sp,
+                        fontSize = informationFontSize,
+                        letterSpacing = informationLetterSpacing,
                         lineHeight = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1450,7 +1456,8 @@ private fun AgendaDynamicTopHeader(
                             weekDate.calendarWeekNumber(firstDayOfWeek),
                         ),
                         color = neutralColor,
-                        fontSize = agendaChronologyPresentation.weekFontSizeSp.sp,
+                        fontSize = informationFontSize,
+                        letterSpacing = informationLetterSpacing,
                         lineHeight = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1495,7 +1502,7 @@ private fun AgendaDateStack(
     val highlightedTextColor = Color.White
     Column(
         modifier = Modifier
-            .width(LocalAgendaDateWidth.current)
+            .width(LocalAgendaMeasures.current.dateWidth)
             .then(if (highlighted) Modifier.testTag("agenda-current-day") else Modifier)
             .then(
                 if (highlighted) {
@@ -1521,7 +1528,7 @@ private fun AgendaDateStack(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
-        // The column is wide enough for every weekday; see rememberAgendaDateWidth.
+        // The column is wide enough for every weekday; see rememberAgendaMeasures.
         Text(
             text = date.agendaWeekday(LocalAppLocale.current),
             color = if (highlighted) highlightedTextColor else color,
@@ -1542,7 +1549,7 @@ fun AgendaBoundaryMarker(
     firstDayOfWeek: DayOfWeek,
 ) {
     if (!agendaChronologyRenderingPolicy.renderValuesInsideListRows) {
-        Spacer(Modifier.fillMaxWidth().height(28.dp))
+        Spacer(Modifier.fillMaxWidth().height(LocalAgendaMeasures.current.headerHeight))
         return
     }
     val informationFontSize = agendaChronologyPresentation.informationFontSizeSp
@@ -1554,7 +1561,7 @@ fun AgendaBoundaryMarker(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Spacer(Modifier.width(LocalAgendaDateWidth.current))
+        Spacer(Modifier.width(LocalAgendaMeasures.current.dateWidth))
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.Top,
@@ -1882,7 +1889,7 @@ private fun searchDateColumnWidth(
     agendaDateHierarchy: Boolean,
 ): Dp = when {
     !agendaDateHierarchy -> 50.dp
-    else -> LocalAgendaDateWidth.current
+    else -> LocalAgendaMeasures.current.dateWidth
 }
 
 @Composable
@@ -1894,7 +1901,7 @@ private fun AgendaEventDateColumn(
 ) {
     Column(
         modifier = Modifier
-            .width(LocalAgendaDateWidth.current)
+            .width(LocalAgendaMeasures.current.dateWidth)
             .then(if (height != null) Modifier.height(height) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
