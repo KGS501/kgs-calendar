@@ -66,7 +66,7 @@ fun monthOverviewSelectionPlan(
 )
 
 data class AgendaChronologyPresentation(
-    /** The least width of the date column; see [rememberAgendaDateWidth]. */
+    /** The least width of the date column; see [rememberAgendaMeasures]. */
     val eventGutterMinWidth: androidx.compose.ui.unit.Dp,
     val topHeaderHeight: androidx.compose.ui.unit.Dp,
     val dateStackHeight: androidx.compose.ui.unit.Dp,
@@ -74,8 +74,8 @@ data class AgendaChronologyPresentation(
     val dateLineHeightSp: Float,
     val dateHorizontalPadding: androidx.compose.ui.unit.Dp,
     val dateVerticalPadding: androidx.compose.ui.unit.Dp,
+    /** From the start of the month to the year, where there is room. */
     val monthLaneWidth: androidx.compose.ui.unit.Dp,
-    val yearLaneWidth: androidx.compose.ui.unit.Dp,
     val informationFontSizeSp: Float,
     val weekFontSizeSp: Float,
 )
@@ -89,31 +89,90 @@ val agendaChronologyPresentation = AgendaChronologyPresentation(
     dateHorizontalPadding = 5.dp,
     dateVerticalPadding = 2.dp,
     monthLaneWidth = 120.dp,
-    yearLaneWidth = 64.dp,
     informationFontSizeSp = 18f,
     weekFontSizeSp = 18f,
 )
 
-/** The width of the date column beside the cards of the agenda and the search results, from [rememberAgendaDateWidth]. */
-val LocalAgendaDateWidth = staticCompositionLocalOf { agendaChronologyPresentation.eventGutterMinWidth }
+/** How much room the dates of the agenda and the search results need in this language, font and text size. */
+data class AgendaMeasures(
+    /** The date column beside the cards, with room beside the widest weekday. */
+    val dateWidth: Dp,
+    /** The widest month, year and week number. */
+    val monthWidth: Dp,
+    val yearWidth: Dp,
+    val weekWidth: Dp,
+    /** One line of the header with the month. */
+    val headerLineHeight: Dp,
+) {
+    /** The header, and the gap for it between two months. */
+    val headerHeight: Dp get() = headerLineHeight + agendaChronologyPresentation.topHeaderHeight - AgendaHeaderLineHeight
+}
 
-/** Leaves room beside the widest weekday in this language and text size, so the box of today doesn't touch it. */
+private val AgendaHeaderLineHeight = 22.dp
+
+val LocalAgendaMeasures = staticCompositionLocalOf {
+    AgendaMeasures(
+        dateWidth = agendaChronologyPresentation.eventGutterMinWidth,
+        monthWidth = 100.dp,
+        yearWidth = 50.dp,
+        weekWidth = 60.dp,
+        headerLineHeight = AgendaHeaderLineHeight,
+    )
+}
+
 @Composable
-fun rememberAgendaDateWidth(): Dp {
+fun rememberAgendaMeasures(): AgendaMeasures {
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val density = LocalDensity.current
     val locale = LocalAppLocale.current
+    val weeks = listOf(38, 44, 50).map { stringResource(Res.string.calendar_week_label, it) }
     val style = LocalTextStyle.current.copy(
         fontSize = agendaChronologyPresentation.informationFontSizeSp.sp,
         fontWeight = FontWeight.SemiBold,
     )
-    return remember(measurer, density, locale, style) {
+    return remember(measurer, density, locale, style, weeks) {
+        fun widest(texts: List<String>): Dp =
+            with(density) { texts.maxOf { measurer.measure(it, style, maxLines = 1).size.width }.toDp() }
         val monday = LocalDate(2026, 1, 5)
-        val widest = (0L..6L).maxOf { measurer.measure(monday.plusDays(it).agendaWeekday(locale), style, maxLines = 1).size.width }
-        (with(density) { widest.toDp() } + agendaChronologyPresentation.dateHorizontalPadding * 2)
-            .coerceAtLeast(agendaChronologyPresentation.eventGutterMinWidth)
+        AgendaMeasures(
+            dateWidth = (widest((0L..6L).map { monday.plusDays(it).agendaWeekday(locale) }) + agendaChronologyPresentation.dateHorizontalPadding * 2)
+                .coerceAtLeast(agendaChronologyPresentation.eventGutterMinWidth),
+            monthWidth = widest((0L..11L).map { LocalDate(2026, 1, 1).plusMonths(it).agendaMonth(locale) }),
+            yearWidth = widest(('0'..'9').map { digit -> digit.toString().repeat(4) }),
+            weekWidth = widest(weeks),
+            headerLineHeight = with(density) { AgendaHeaderLineHeight.value.sp.toDp() }.coerceAtLeast(AgendaHeaderLineHeight),
+        )
     }
 }
+
+/** Where the month, the year and the week number stand above the cards. */
+data class AgendaHeaderColumns(
+    val monthWidth: Dp,
+    val yearWidth: Dp,
+    /** Below 1 where they don't fit side by side otherwise. */
+    val textScale: Float,
+)
+
+/** On a narrow screen the gap after the month shrinks first, and only then the text; nothing is cut. */
+fun agendaHeaderColumns(measures: AgendaMeasures, availableWidth: Dp, showCalendarWeeks: Boolean): AgendaHeaderColumns {
+    val gap = AgendaHeaderColumnGap
+    val week = if (showCalendarWeeks) measures.weekWidth else 0.dp
+    val gaps = if (showCalendarWeeks) gap * 2 else gap
+    val textWidth = measures.monthWidth + measures.yearWidth + week
+    val free = availableWidth - gaps - textWidth
+    if (free < 0.dp) {
+        val scale = ((availableWidth - gaps) / textWidth).coerceAtLeast(0.1f)
+        // The letters get a little less than their columns, as their widths don't shrink evenly.
+        return AgendaHeaderColumns(measures.monthWidth * scale, measures.yearWidth * scale, textScale = scale * 0.98f)
+    }
+    val monthWidth = maxOf(agendaChronologyPresentation.monthLaneWidth, measures.monthWidth + gap)
+    return AgendaHeaderColumns(minOf(monthWidth, measures.monthWidth + free), measures.yearWidth, textScale = 1f)
+}
+
+val AgendaHeaderColumnGap = 5.dp
+
+fun LocalDate.agendaMonth(locale: AppLocale): String =
+    format(DateTimeFormatter.ofPattern("MMMM", locale))
 
 fun LocalDate.agendaWeekday(locale: AppLocale): String =
     format(DateTimeFormatter.ofPattern("EEE", locale)).replace(".", "")

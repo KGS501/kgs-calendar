@@ -26,7 +26,6 @@ class CalendarInformationPresentationTest {
         assertEquals(52.dp, resolvedAgendaDateStackHeight(fontScale = 1.2f))
         assertEquals(58.dp, resolvedAgendaDatePushDistance(fontScale = 1.2f))
         assertTrue(agendaChronologyPresentation.monthLaneWidth >= 120.dp)
-        assertTrue(agendaChronologyPresentation.yearLaneWidth >= 60.dp)
     }
 
     @Test
