@@ -28,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -338,6 +340,8 @@ fun <T> DialogSegmentedControl(
         }
     }
     val selectedText = selectedSegmentContentColor()
+    val labels = options.map { label(it) }
+    val widestLabel = widestSegmentLabel(labels)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -363,10 +367,11 @@ fun <T> DialogSegmentedControl(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        label(option),
+                        labels[i],
+                        modifier = Modifier.shrinkWithLabelsUpTo(widestLabel),
                         color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, selectedText, share),
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
+                        fontSize = SegmentLabelSize,
+                        lineHeight = SegmentLabelLineHeight,
                         fontWeight = if (share >= 0.5f) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                     )
@@ -377,6 +382,42 @@ fun <T> DialogSegmentedControl(
 }
 
 private const val SegmentChoiceTimeoutMillis = 1_500L
+private val SegmentLabelSize = 14.sp
+private val SegmentLabelLineHeight = 18.sp
+
+/** Width in pixels of the widest of [labels], each as bold as when it is chosen. */
+@Composable
+private fun widestSegmentLabel(labels: List<String>): Int {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val style = LocalTextStyle.current.merge(
+        fontSize = SegmentLabelSize,
+        lineHeight = SegmentLabelLineHeight,
+        fontWeight = FontWeight.SemiBold,
+    )
+    return remember(measurer, style, labels) {
+        labels.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+    }
+}
+
+/**
+ * Shrinks a label by as much as one [widest] pixels wide needs to fit, so that no label of a control is cut
+ * off and all stay equally large. The label keeps its height, and the control with it.
+ */
+private fun Modifier.shrinkWithLabelsUpTo(widest: Int): Modifier = layout { measurable, constraints ->
+    val label = measurable.measure(Constraints())
+    val scale = if (widest > constraints.maxWidth) constraints.maxWidth.toFloat() / widest else 1f
+    val width = label.width.coerceAtMost(constraints.maxWidth)
+    layout(width, label.height) {
+        if (scale == 1f) {
+            label.place(0, 0)
+        } else {
+            label.placeWithLayer((width - label.width) / 2, 0) {
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+    }
+}
 
 /**
  * The pill behind the chosen one of [count] equally wide segments. [position] is the segment it lies
