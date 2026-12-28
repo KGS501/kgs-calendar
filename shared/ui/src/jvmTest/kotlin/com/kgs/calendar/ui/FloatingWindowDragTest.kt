@@ -78,6 +78,7 @@ class FloatingWindowDragTest {
             scene.test()
         } finally {
             scene.close()
+            dispatcher.runQueued()
         }
     }
 
@@ -214,6 +215,7 @@ class FloatingWindowDragTest {
             check("closing", List(40) { frame() })
         } finally {
             scene.close()
+            dispatcher.runQueued()
         }
     }
 
@@ -246,6 +248,7 @@ class FloatingWindowDragTest {
                 assertEquals(before, place to size)
             } finally {
                 scene.close()
+                dispatcher.runQueued()
             }
         }
     }

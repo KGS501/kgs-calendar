@@ -138,7 +138,11 @@ internal class TimelineScene(
     /** At the time of the scene, so that a swipe is as fast in every run. */
     private fun pointer(type: PointerEventType, at: Offset) = scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000)
 
-    override fun close() = scene.close()
+    override fun close() {
+        scene.close()
+        // Compose ends in the queue. Until then it keeps the scene, and a few hundred of them fill the memory.
+        dispatcher.runQueued()
+    }
 
     companion object {
         const val HourHeight = 52f
