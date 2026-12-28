@@ -5,6 +5,7 @@ import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
 import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.Bitmap
+import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,6 +13,9 @@ import kotlin.test.assertTrue
 
 /** A card in front of others cuts them away along its edge, and the timeline shows in the gap. */
 class TimelineCutoutTest {
+    @get:Rule
+    val onMainThread = OnMainThread()
+
     private val day = LocalDate(2026, 11, 5)
     private val pink = 0xFFD81B60.toInt()
     private val teal = 0xFF00897B.toInt()

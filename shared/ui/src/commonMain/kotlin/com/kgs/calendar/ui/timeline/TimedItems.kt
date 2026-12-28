@@ -1167,7 +1167,9 @@ private class AnimatedLane(private val left: State<Float>, private val right: St
 
 /**
  * Whether the day has just got another number of cards side by side. Not a state: only the cards whose place that
- * changes are composed anew, right after it is set, and the others need not know.
+ * changes are composed anew, right after it is set, and the others need not know. They have to be composed in the
+ * same pass as their day for that: with a subcomposition between the two, such as BoxWithConstraints, they would
+ * always find it reset.
  */
 @Stable
 private class DayReflow(var columns: Int) { var now = false }

@@ -10,8 +10,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.junit.Rule
 
 class TimelineRenderingTest {
+    @get:Rule
+    val onMainThread = OnMainThread()
+
     private val monday = LocalDate(2026, 11, 2)
     private val thursday = LocalDate(2026, 11, 5)
     private val pink = 0xFFD81B60.toInt()

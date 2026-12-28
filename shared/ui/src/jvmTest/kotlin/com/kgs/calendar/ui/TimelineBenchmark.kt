@@ -39,7 +39,7 @@ object TimelineBenchmark {
         val started = System.nanoTime()
         val gc = { java.lang.management.ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionTime } }
         val scenes = if ("twice" in args) 2 else 1
-        repeat(scenes) { TimelineScene(events, monday.plusDays(3), width = 1600, height = 900).use { scene ->
+        java.awt.EventQueue.invokeAndWait { repeat(scenes) { TimelineScene(events, monday.plusDays(3), width = 1600, height = 900).use { scene ->
             scene.frame().close()
             println("first frame ${(System.nanoTime() - started) / 1_000_000} ms")
             scene.settle(10).close()
@@ -67,6 +67,6 @@ object TimelineBenchmark {
             val still = (1..60).map { val start = System.nanoTime(); scene.render(); (System.nanoTime() - start) / 1e6 }
             println("only drawing, nothing moves: %.1f ms".format(still.average()))
             println("gc ${gc()} ms")
-        } }
+        } } }
     }
 }
