@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +98,9 @@ internal fun StartupOverlay(ready: Boolean, alwaysShow: Boolean = false, onGone:
         StartupCover(ready = ready, leave = leave.value)
     }
 }
+
+/** Whether [StartupOverlay] still covers the app. */
+internal val LocalStartScreenShown = staticCompositionLocalOf { { false } }
 
 /** When the first startup screen appeared; a cover that follows another goes on from there. */
 private val startupStart by lazy { TimeSource.Monotonic.markNow() }

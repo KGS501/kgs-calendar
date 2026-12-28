@@ -7,6 +7,7 @@ import kotlinx.datetime.*
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -136,6 +137,7 @@ import com.kgs.calendar.ui.calendar.DayStartHour
 import com.kgs.calendar.ui.calendar.DefaultTaskDurationMillis as DEFAULT_TASK_DURATION_MILLIS
 import com.kgs.calendar.ui.calendar.toDayDate
 import com.kgs.calendar.ui.calendar.toDayPage
+import com.kgs.calendar.ui.timeline.animateToDay
 import com.kgs.calendar.ui.timeline.fallbackPagerSnapPageLimit
 import com.kgs.calendar.ui.timeline.FullWeekPagerFlingBehavior
 import com.kgs.calendar.ui.timeline.NearestDayFlingBehavior
@@ -162,7 +164,10 @@ import com.kgs.calendar.ui.timeline.TimelineTimedDragStart
 import com.kgs.calendar.ui.timeline.TimelineViewportState
 import com.kgs.calendar.ui.timeline.updateVerticalPinch
 import com.kgs.calendar.ui.time.LocalCalendarTimeSnapshot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -284,6 +289,10 @@ fun TimelineView(
     landscapeCompactRequested: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    // Under the start screen the saved view, day and number of days replace the defaults. Nobody sees or did that, so
+    // it happens at once. Asked without waiting for the answer to change: the calendar needs no new frame then.
+    val startScreen = LocalStartScreenShown.current
+    val startsUp: () -> Boolean = { Snapshot.withoutReadObservation { startScreen() } }
     val calendarTime = LocalCalendarTimeSnapshot.current
     val now = calendarTime.nowMinute
     val density = LocalDensity.current
@@ -363,7 +372,7 @@ fun TimelineView(
     // zooms the pager so that the day can expand from ANY column.
     val animatedDayCount by steadyFloatAsState(
         targetValue = targetDayCount.toFloat(),
-        animationSpec = tween(MorphDurationMs, easing = MorphEasing),
+        animationSpec = if (startsUp()) snap() else tween(MorphDurationMs, easing = MorphEasing),
         label = "dayColumnCount",
     )
     // 0 = full multi-day, 1 = full 1-day. Derived from the animating count so everything that moves
@@ -629,11 +638,21 @@ fun TimelineView(
         if (hourHeightDp < minHourHeightDp) onHourHeightChange(minHourHeightDp)
     }
 
+    // What the days were last placed for: the page and the view.
+    val placedFor = remember { arrayOf(pagerPage to timelineMode) }
     LaunchedEffect(pagerPage, morphContext, state.dateNavigationSerial, dayViewportWidthPx, timelineMode) {
+        val onlyTheWidthChanged = placedFor[0] == pagerPage to timelineMode
+        placedFor[0] = pagerPage to timelineMode
         // A morph owns the visible timeline until its final handoff, and moves the hidden pager itself.
         if (morphContext != null) return@LaunchedEffect
         if (state.dateNavigationSerial > handledWidgetDateNavigationSerial) {
             handledWidgetDateNavigationSerial = state.dateNavigationSerial
+            programmaticTargetPage = pagerPage
+            pagerState.scrollToPage(pagerPage)
+            programmaticTargetPage = null
+            return@LaunchedEffect
+        }
+        if (startsUp()) {
             programmaticTargetPage = pagerPage
             pagerState.scrollToPage(pagerPage)
             programmaticTargetPage = null
@@ -650,16 +669,21 @@ fun TimelineView(
             programmaticTargetPage = null
             return@LaunchedEffect
         }
-        if (pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
+        // A swipe goes on to its own day, which isn't the chosen one before it ends there.
+        if (onlyTheWidthChanged && programmaticTargetPage == null && pagerState.isScrollInProgress) return@LaunchedEffect
+        // A move that was under way goes on: it ends on its day, whatever began this effect anew.
+        if (programmaticTargetPage != null || pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
             programmaticTargetPage = pagerPage
             val distance = pagerPage - pagerState.currentPage
-            if (abs(distance) > 8) {
-                pagerState.scrollToPage(pagerPage - distance.coerceIn(-3, 3))
+            try {
+                if (abs(distance) > 8) {
+                    pagerState.scrollToPage(pagerPage - distance.coerceIn(-3, 3))
+                }
+                pagerState.animateToDay(pagerPage, tween(durationMillis = 320, easing = MotionEmphasized))
+            } catch (stopped: CancellationException) {
+                // Either this effect begins anew, or a finger took hold of the days: then it decides where they stay.
+                currentCoroutineContext().ensureActive()
             }
-            pagerState.animateScrollToPage(
-                page = pagerPage,
-                animationSpec = tween(durationMillis = 320, easing = MotionEmphasized),
-            )
             programmaticTargetPage = null
         }
     }
@@ -1001,7 +1025,7 @@ fun TimelineView(
         val betweenTimelines = previousView == CalendarViewMode.Day || previousView == CalendarViewMode.ThreeDay
         val playing = morphContext
         val context = when {
-            !betweenTimelines || rawDayViewportWidthPx <= 0 -> null
+            !betweenTimelines || rawDayViewportWidthPx <= 0 || startsUp() -> null
             playing != null -> reversedMorph(playing)
             // A week has its first day selected, unless the user chose another one, say in the small calendar.
             selectedView == CalendarViewMode.Day -> expandDraftMorph() ?: expandMorph(

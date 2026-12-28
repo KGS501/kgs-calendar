@@ -30,8 +30,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewModelScope
 import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppLanguageMode
+import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.data.settings.TabletPanes
 import com.kgs.calendar.desktop.DesktopAppGraph
 import com.kgs.calendar.desktop.seedDemoData
@@ -53,6 +55,8 @@ import com.kgs.calendar.ui.platform.desktopShortcutLabel
 import com.kgs.calendar.ui.platform.isDesktopModifierKey
 import com.kgs.calendar.ui.res.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
@@ -577,14 +581,19 @@ internal class Tablet(
     demo: Boolean = true,
     fontScale: Float = 1f,
     language: AppLanguageMode = AppLanguageMode.System,
+    /** What was set before the app starts. */
+    prepare: suspend SettingsStore.() -> Unit = {},
 ) : AutoCloseable {
     private val folder = Files.createTempDirectory("kgs-tablet").toFile()
     private val graph = DesktopAppGraph(folder)
-    val viewModel: CalendarViewModel
+    lateinit var viewModel: CalendarViewModel
+        private set
+    private val fontScale = fontScale
     private lateinit var scene: ImageComposeScene
     private var time = 0L
     // Its own, so that no test finds the columns another one pinned.
-    private val panes = PaneLayoutPreferences()
+    var panes = PaneLayoutPreferences()
+        private set
     private val info = object : WindowInfo {
         override val isWindowFocused = true
         override var containerSize by mutableStateOf(IntSize(width, height))
@@ -595,7 +604,7 @@ internal class Tablet(
 
     /** What the platform gives: a large touch screen makes a tablet of [CalendarChrome.Mobile]. */
     var chrome by mutableStateOf(startChrome)
-    private val owner = object : LifecycleOwner {
+    private class Owner : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this)
     }
 
@@ -606,12 +615,23 @@ internal class Tablet(
             graph.settingsStore.setLanguageMode(language)
             graph.settingsStore.setWelcomeCompleted(true)
             graph.settingsStore.dismissWhatsNew()
+            graph.settingsStore.prepare()
         }
+        open()
+        until("the calendar is loaded") { isLoaded() }
+        repeat(2) { settle() }
+    }
+
+    private fun isLoaded() = viewModel.uiState.value.initialDataLoaded && viewModel.tabletPanes.value != null
+
+    private fun open() {
         viewModel = graph.createViewModel()
+        val owner = Owner()
         ui {
-            (owner.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.RESUMED
-            // On the UI thread, as in the apps. By default, coroutines go on where their delay ended, and the pulse would lock up with a frame.
-            scene = ImageComposeScene(width, height, Density(1f, fontScale), coroutineContext = Dispatchers.Main.immediate) {
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            // On the UI thread and one after the other, as in the apps. By default, coroutines go on where their delay ended, and
+            // the pulse would lock up with a frame; run on the spot, a scroll would begin in the middle of a composition.
+            scene = ImageComposeScene(width, height, Density(1f, fontScale), coroutineContext = Dispatchers.Main) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner, LocalCalendarChrome provides chrome, LocalWindowInfo provides info,
                     LocalPaneLayout provides panes,
@@ -619,8 +639,36 @@ internal class Tablet(
                 ) { KgsCalendarApp(viewModel) }
             }
         }
-        until("the calendar is loaded") { viewModel.uiState.value.initialDataLoaded && viewModel.tabletPanes.value != null }
-        repeat(2) { settle() }
+    }
+
+    /**
+     * Ends the app and starts it again, with [window] as the columns of a desktop window. Unlike the first start it is
+     * drawn from the beginning, as on a device, which may take [frameMillis] for a frame; [onFrame] gets the number
+     * of frames since the calendar was loaded.
+     */
+    fun restart(window: PaneLayoutPreferences = panes, frameMillis: Int = 16, onFrame: (Int) -> Unit = {}) {
+        ui {
+            scene.close()
+            viewModel.viewModelScope.cancel()
+        }
+        panes = window
+        open()
+        val end = System.nanoTime() + 20_000_000_000
+        var loaded = 0
+        while (loaded < 960 / frameMillis + 8) {
+            check(System.nanoTime() < end) { "Timed out until the calendar is loaded again" }
+            frames(1, frameMillis)
+            if (ui { isLoaded() }) onFrame(loaded++) else Thread.sleep(2)
+        }
+    }
+
+    /** What the app finds at the next start. */
+    fun save(date: kotlinx.datetime.LocalDate) = runBlocking { graph.settingsStore.setSelectedDate(date) }
+
+    /** The day the next start begins with. A chosen day is only saved after a while. */
+    fun savedDate(): kotlinx.datetime.LocalDate {
+        Thread.sleep(800)
+        return runBlocking { graph.settingsStore.selectedDate.first() }
     }
 
     fun <T> ui(block: () -> T): T {
@@ -642,10 +690,10 @@ internal class Tablet(
     fun frames(count: Int, stepMillis: Int = 16) = repeat(count) { ui { render(stepMillis).close() } }
 
     /** Lets every animation end and the data it asked for arrive. */
-    fun settle() {
-        frames(16, stepMillis = 50)
+    fun settle(stepMillis: Int = 50) {
+        frames(800 / stepMillis, stepMillis)
         Thread.sleep(120)
-        frames(8, stepMillis = 50)
+        frames(400 / stepMillis, stepMillis)
     }
 
     private fun touch(type: PointerEventType, at: Offset) =

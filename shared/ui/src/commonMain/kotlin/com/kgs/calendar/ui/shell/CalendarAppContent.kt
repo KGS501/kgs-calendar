@@ -72,6 +72,8 @@ fun CalendarAppContent(
     val tooltips = remember(desktop) { if (desktop) DesktopTooltips() else null }
     val priorityClock = remember(desktop) { PriorityClock(scope, desktop) }
     val readOnlyHrefs = remember(state.collections) { state.collections.readOnlyHrefs() }
+    var startScreenShown by remember { mutableStateOf(!state.initialDataLoaded || desktop) }
+    val isStartScreenShown = remember { { startScreenShown } }
     CompositionLocalProvider(
         LocalDesktopTooltips provides tooltips,
         LocalPriorityClock provides priorityClock,
@@ -80,9 +82,10 @@ fun CalendarAppContent(
         LocalViewControls provides controls,
         LocalItemContextMenu provides itemMenu.takeIf { panes },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
+        LocalStartScreenShown provides isStartScreenShown,
     ) {
         if (desktop) SelectionEffects(itemMenu.selection, viewModel)
-        CalendarAppBody(viewModel, state, today, itemMenu)
+        CalendarAppBody(viewModel, state, today, itemMenu, onStartScreenGone = { startScreenShown = false })
         FocusPicker(state, controls, options)
         if (tooltips != null) DesktopTooltipHost(tooltips)
     }
@@ -94,6 +97,7 @@ private fun CalendarAppBody(
     state: CalendarUiState,
     today: LocalDate,
     itemMenu: ItemContextMenuState,
+    onStartScreenGone: () -> Unit,
 ) {
     val defaultWireframeColor = WarmBrown.toArgb()
     val context = LocalPlatformContext.current
@@ -469,7 +473,7 @@ private fun CalendarAppBody(
         showHiddenSaveNotice = { href, kind -> showHiddenSaveNotice(href, kind) },
     )
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
-    StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop)
+    StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop, onGone = onStartScreenGone)
     val whatsNewPending by viewModel.settings.whatsNewPending.collectAsState(false)
     if (state.initialDataLoaded && state.welcomeCompleted && whatsNewPending && !shell.anyOverlayOpen) {
         WhatsNewDialog(onDismiss = viewModel.settings::dismissWhatsNew)
