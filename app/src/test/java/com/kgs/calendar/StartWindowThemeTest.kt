@@ -5,16 +5,30 @@ import android.content.res.Resources
 import android.graphics.drawable.InsetDrawable
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.data.settings.AppThemeMode
+import com.kgs.calendar.data.settings.SettingsStore
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class StartWindowThemeTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
@@ -56,6 +70,24 @@ class StartWindowThemeTest {
         // Android draws the picture with 162 dp, and then shows it with 288 dp.
         icon.setBounds(0, 0, 1620, 1620)
         assertEquals(size, icon.drawable!!.bounds.width() * 288f / 1620f, 1f)
+    }
+
+    @Test
+    fun `loading screen starts with the saved colours`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = SettingsStore(
+                PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "settings.preferences_pb") },
+            )
+            assertEquals(AppThemeMode.KgsBlue to AppColorMode.Auto, store.startColors())
+            runBlocking {
+                store.setThemeMode(AppThemeMode.KgsWarm)
+                store.setColorMode(AppColorMode.Dark)
+            }
+            assertEquals(AppThemeMode.KgsWarm to AppColorMode.Dark, store.startColors())
+        } finally {
+            scope.cancel()
+        }
     }
 
     private fun assertStartWindow(theme: Int, light: Boolean) {

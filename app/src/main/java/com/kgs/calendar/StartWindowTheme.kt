@@ -5,6 +5,11 @@ import android.content.res.Resources
 import android.os.Build
 import androidx.annotation.StyleRes
 import com.kgs.calendar.data.settings.AppColorMode
+import com.kgs.calendar.data.settings.AppThemeMode
+import com.kgs.calendar.data.settings.SettingsStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Theme of the start window for the app's light or dark setting; Auto keeps the one of the manifest. */
 @StyleRes
@@ -23,3 +28,13 @@ internal fun Activity.followInStartWindow(colorMode: AppColorMode) {
         splashScreen.setSplashScreenTheme(colorMode.startWindowTheme())
     }
 }
+
+/**
+ * The saved theme and light or dark setting for the loading screen's first frame, which would otherwise follow the
+ * system until the settings are loaded and then change. The read is short, and Android's start window stays meanwhile.
+ */
+internal fun SettingsStore.startColors(): Pair<AppThemeMode, AppColorMode> = runCatching {
+    runBlocking { withTimeoutOrNull(StartColorsTimeoutMillis) { themeMode.first() to colorMode.first() } }
+}.getOrNull() ?: (AppThemeMode.KgsBlue to AppColorMode.Auto)
+
+private const val StartColorsTimeoutMillis = 500L
