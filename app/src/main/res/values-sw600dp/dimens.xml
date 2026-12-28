@@ -1,4 +1,4 @@
 <resources>
-    <!-- Leaves a splash logo of about 90 dp: (288 - 1.5 x size) / 2. -->
-    <dimen name="splash_icon_inset">76dp</dimen>
+    <!-- Leaves a splash logo of 90 dp: (288 - size) / 2 / 288. -->
+    <fraction name="splash_icon_inset">34.4%</fraction>
 </resources>

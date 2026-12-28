@@ -2,6 +2,7 @@ package com.kgs.calendar
 
 import android.content.Context
 import android.content.res.Resources
+import android.graphics.drawable.InsetDrawable
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.test.core.app.ApplicationProvider
@@ -37,6 +38,25 @@ class StartWindowThemeTest {
     @Test
     fun `automatic setting leaves the start window to the system`() =
         assertEquals(Resources.ID_NULL, AppColorMode.Auto.startWindowTheme())
+
+    @Test
+    @Config(sdk = [34], qualifiers = "sw411dp")
+    fun `splash logo is as large as the loading screen's on a phone`() = assertSplashLogo(72f)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "sw600dp")
+    fun `splash logo is as large as the loading screen's on a small tablet`() = assertSplashLogo(90f)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "sw800dp")
+    fun `splash logo is as large as the loading screen's on a large tablet`() = assertSplashLogo(112f)
+
+    private fun assertSplashLogo(size: Float) {
+        val icon = context.getDrawable(R.drawable.kgs_splash_icon) as InsetDrawable
+        // Android draws the picture with 162 dp, and then shows it with 288 dp.
+        icon.setBounds(0, 0, 1620, 1620)
+        assertEquals(size, icon.drawable!!.bounds.width() * 288f / 1620f, 1f)
+    }
 
     private fun assertStartWindow(theme: Int, light: Boolean) {
         val background = if (light) 0xFFEDF6FF.toInt() else 0xFF101923.toInt()
