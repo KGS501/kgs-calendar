@@ -213,15 +213,6 @@ fun WelcomeScreen(
             )
             Spacer(Modifier.height(22.dp))
             Text(
-                stringResource(Res.string.app_name),
-                color = WarmInk,
-                fontSize = 31.sp,
-                lineHeight = 35.sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
                 stringResource(Res.string.welcome_question),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 17.sp,

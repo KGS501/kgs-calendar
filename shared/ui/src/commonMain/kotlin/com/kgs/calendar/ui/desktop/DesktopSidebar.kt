@@ -73,13 +73,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,7 +99,7 @@ import com.kgs.calendar.ui.LocalAppLocale
 import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.CalendarSourceList
 import com.kgs.calendar.ui.CalendarUiState
-import com.kgs.calendar.ui.drawer.KgsLogoBurstButton
+import com.kgs.calendar.ui.drawer.KgsWordmarkButton
 import com.kgs.calendar.ui.drawer.SharedDrawerActionRow
 import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionMedium
@@ -153,24 +150,8 @@ internal fun DesktopSidebar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            KgsLogoBurstButton(contentDescription = null)
             // Beside the pin or in a narrow sidebar the name shrinks rather than being cut off.
-            BasicText(
-                "KGS Calendar",
-                // On top of the style Text would use, for its letter spacing.
-                style = LocalTextStyle.current.merge(
-                    color = WarmInk,
-                    fontSize = 20.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = com.kgs.calendar.ui.theme.LocalAppFontFamily.current ?: FontFamily.SansSerif,
-                ),
-                maxLines = 1,
-                softWrap = false,
-                // The steps are counted in rounded pixels: a little over 20 makes sure that 20 is one of them.
-                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 20.1.sp, stepSize = 0.5.sp),
-                modifier = Modifier.weight(1f),
-            )
+            Box(Modifier.weight(1f)) { KgsWordmarkButton(Modifier.padding(start = 6.dp), height = 18.dp) }
             if (onPinnedChange != null) {
                 IconButton(onClick = { onPinnedChange(!pinned) }, modifier = Modifier.offset(x = 6.dp).size(44.dp)) {
                     Icon(

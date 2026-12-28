@@ -156,7 +156,7 @@ fun CalendarDrawer(
                         .padding(top = statusTop + 22.dp, bottom = 12.dp),
                 ) {
                     run {
-                        SharedDrawerHeader("KGS Calendar")
+                        SharedDrawerHeader()
                         DrawerViewItems(state, onViewSelected)
                         DrawerRefreshItem(onSync)
                         HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
