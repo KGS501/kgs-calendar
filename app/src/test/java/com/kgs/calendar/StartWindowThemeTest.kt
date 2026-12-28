@@ -2,6 +2,9 @@ package com.kgs.calendar
 
 import android.content.Context
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.InsetDrawable
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
@@ -23,6 +26,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class StartWindowThemeTest {
@@ -64,6 +68,22 @@ class StartWindowThemeTest {
     @Test
     @Config(sdk = [34], qualifiers = "sw800dp")
     fun `splash logo is as large as the loading screen's on a large tablet`() = assertSplashLogo(112f)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "sw411dp-night")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `splash logo keeps its white blocks on a dark background`() {
+        val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        context.getDrawable(R.drawable.kgs_splash_icon)!!.apply { setBounds(0, 0, 400, 400) }.draw(Canvas(bitmap))
+        // The logo lies between 150 and 250.
+        val blue = 0xFF2F5AEA.toInt()
+        assertEquals(blue, bitmap.getPixel(200, 228))
+        listOf(185 to 203, 200 to 203, 214 to 188, 214 to 217).forEach { (x, y) ->
+            assertEquals("$x, $y", Color.WHITE, bitmap.getPixel(x, y))
+        }
+        // Between the pins, above the body.
+        assertEquals(Color.TRANSPARENT, bitmap.getPixel(200, 165))
+    }
 
     private fun assertSplashLogo(size: Float) {
         val icon = context.getDrawable(R.drawable.kgs_splash_icon) as InsetDrawable

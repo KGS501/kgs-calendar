@@ -1,0 +1,10 @@
+<!-- White under the logo's inner shapes, which are cut out of kgs_logo_vector. The same area as in KgsAppLogo.kt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="2000"
+    android:viewportHeight="2000">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M560,620H1450V1500H560Z" />
+</vector>
