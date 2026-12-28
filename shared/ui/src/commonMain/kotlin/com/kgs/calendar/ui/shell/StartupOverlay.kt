@@ -6,18 +6,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,9 +35,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
@@ -73,7 +68,7 @@ fun KgsStartupScreen(themeMode: AppThemeMode, colorMode: AppColorMode) {
 
 /**
  * Covers the app from its first frame until the calendar is loaded and laid out, then gives way to it:
- * the app's icon and name in the middle of the window, in the user's colours, as in the startup screen
+ * the app's icon in the middle of the window, in the user's colours, as in the startup screen
  * the desktop window shows before the app is set up. [alwaysShow] puts it up even when the calendar is ready
  * at once, as on the desktop, where it continues the window's own startup screen.
  */
@@ -107,8 +102,8 @@ internal fun StartupOverlay(ready: Boolean, alwaysShow: Boolean = false, onGone:
 private val startupStart by lazy { TimeSource.Monotonic.markNow() }
 
 /**
- * The icon and the name, centred and sized to the window; [leave] (0 to 1) fades the cover out while
- * they grow a little. A quiet progress bar appears under the name only if loading takes a while.
+ * The icon, centred and sized to the window; [leave] (0 to 1) fades the cover out while it grows a
+ * little. A quiet progress bar appears under it only if loading takes a while.
  */
 @Composable
 private fun StartupCover(ready: Boolean, leave: Float) {
@@ -133,9 +128,8 @@ private fun StartupCover(ready: Boolean, leave: Float) {
     ) {
         // As large in a small window as in a large one, relative to it, within sensible bounds.
         val logoSize = (minOf(maxWidth, maxHeight) * 0.15f).coerceIn(72.dp, 112.dp)
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier.graphicsLayer {
                 val scale = 1f + 0.05f * MotionEmphasized.transform(leave)
                 scaleX = scale
@@ -143,17 +137,10 @@ private fun StartupCover(ready: Boolean, leave: Float) {
             },
         ) {
             StartupLogo(Modifier.size(logoSize))
-            Spacer(Modifier.height(logoSize * 0.22f))
-            Text(
-                stringResource(Res.string.app_name),
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(22.dp))
             LinearProgressIndicator(
+                // Below the icon, which stays in the very middle, where the system's own startup screen has it.
                 modifier = Modifier
+                    .offset(y = logoSize / 2 + 26.dp)
                     .width(120.dp)
                     .height(3.dp)
                     .graphicsLayer { alpha = progressAlpha },
@@ -166,7 +153,8 @@ private fun StartupCover(ready: Boolean, leave: Float) {
 }
 
 @Composable
-private fun StartupLogo(modifier: Modifier) = com.kgs.calendar.ui.KgsAppLogo(modifier)
+private fun StartupLogo(modifier: Modifier) =
+    com.kgs.calendar.ui.KgsAppLogo(modifier, contentDescription = stringResource(Res.string.app_name))
 
 private const val LeaveDurationMs = 320
 private const val SlowAfterMs = 900L
