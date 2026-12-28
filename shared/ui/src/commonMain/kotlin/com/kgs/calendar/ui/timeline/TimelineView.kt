@@ -73,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -979,6 +980,11 @@ fun TimelineView(
         }
     }
 
+    // About a dozen days are composed. What they get stays the same, so that only the ones that change are composed anew.
+    val headerTap = rememberHandler(onHeaderTap)
+    val currentDayWidthPx by rememberUpdatedState(pagerDayWidthPx)
+    val dayWidthNow: () -> Float = remember { { currentDayWidthPx } }
+
     // The view changed elsewhere: the view switcher, the sidebar or a shortcut. Between the 1-day and
     // the multi-day view it is the same morph, around the selected day.
     var shownView by remember { mutableStateOf(selectedView) }
@@ -1366,11 +1372,9 @@ fun TimelineView(
                 Box(modifier = Modifier.zIndex(if (containsTimedDraft) 2f else 0f).then(whileHidden)) {
                 DayPagerColumn(
                     day = day,
-                    visibleStartDate = visibleStartDate,
-                    visibleEndDate = visibleEndDate,
                     allDayHeight = animatedAllDayHeight,
                     hourHeightDp = hourHeightDp,
-                    dayWidthPx = pagerDayWidthPx,
+                    dayWidthPx = dayWidthNow,
                     taskColorMode = state.taskColorMode,
                     events = eventsByDay[day].orEmpty(),
                     tasks = tasksByDay[day].orEmpty(),
@@ -1380,7 +1384,7 @@ fun TimelineView(
                     bottomObscuredHeight = timelineBottomInset,
                     bodyScrollableState = bodyScrollableState,
                     onDateSelected = onDateSelected,
-                    onDayHeaderClick = onHeaderTap,
+                    onDayHeaderClick = headerTap,
                     onSlotSelected = onSlotSelected,
                     onDraftInteraction = onDraftInteraction,
                     onDraftTap = onDraftTap,
@@ -1909,17 +1913,18 @@ private fun DayHeader(
     selected: Boolean,
     mode: TimelineDayHeaderMode,
     rowWidths: DayHeaderRowWidths?,
-    initialWidthPx: Float,
+    widthPx: () -> Float,
     morphCompactness: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Only a change between the two sizes recomposes the header, not every width in between.
     val density = LocalDensity.current
-    var compactWidth by remember { mutableStateOf(isCompactDayHeader(with(density) { initialWidthPx.toDp() })) }
+    val initialWidthPx = { Snapshot.withoutReadObservation { widthPx() } }
+    var compactWidth by remember { mutableStateOf(isCompactDayHeader(with(density) { initialWidthPx().toDp() })) }
     val compact = morphCompactness == null && compactWidth
     val locale = LocalAppLocale.current
     val weekday = remember(day, locale) { day.headerWeekday(locale) }
-    var rowFit by remember(rowWidths) { mutableStateOf(rowWidths?.fit(initialWidthPx)) }
+    var rowFit by remember(rowWidths) { mutableStateOf(rowWidths?.fit(initialWidthPx())) }
     Box(
         modifier = modifier.onSizeChanged {
             compactWidth = isCompactDayHeader(with(density) { it.width.toDp() })
@@ -2077,8 +2082,6 @@ val LocalTimedDragReporter = compositionLocalOf<TimelineTimedDragReporter> {
 @Composable
 private fun DayPagerColumn(
     day: LocalDate,
-    visibleStartDate: LocalDate,
-    visibleEndDate: LocalDate,
     allDayHeight: () -> Dp,
     events: List<EventEntity>,
     tasks: List<TaskEntity>,
@@ -2087,7 +2090,8 @@ private fun DayPagerColumn(
     onDraftInteraction: () -> Unit,
     onDraftTap: () -> Unit,
     hourHeightDp: Float,
-    dayWidthPx: Float,
+    /** The width at rest. Whoever asks for it while composing is composed anew when it changes. */
+    dayWidthPx: () -> Float,
     timeScroll: androidx.compose.foundation.ScrollState,
     bottomObscuredHeight: Dp,
     bodyScrollableState: androidx.compose.foundation.gestures.ScrollableState,
@@ -2129,7 +2133,7 @@ private fun DayPagerColumn(
             selected = day == LocalCalendarTimeSnapshot.current.today,
             mode = dayHeaderMode,
             rowWidths = dayHeaderRowWidths,
-            initialWidthPx = dayWidthPx,
+            widthPx = dayWidthPx,
             morphCompactness = dayHeaderCompactness,
             modifier = Modifier
                 .zIndex(4f)

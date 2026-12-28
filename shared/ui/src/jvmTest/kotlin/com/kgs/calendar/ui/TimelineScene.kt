@@ -1,8 +1,13 @@
 package com.kgs.calendar.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -44,7 +50,7 @@ internal class TimelineScene(
     private val width: Int = 1200,
     private val height: Int = 800,
     landscape: Boolean = true,
-    /** Within the container of the month transition, as in the app. Compose then measures everything in two passes. */
+    /** Beside the month view, with the transition between them, as in the app. Compose then measures everything in two passes. */
     inMonthTransition: Boolean = false,
     density: Float = 1f,
 ) : AutoCloseable {
@@ -68,11 +74,11 @@ internal class TimelineScene(
             CompositionLocalProvider(LocalCalendarChrome provides chrome, LocalItemContextMenu provides menu) {
                 // The page the timeline lies on in the app.
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-                MonthTransition(inMonthTransition) { TimelineView(
+                MonthTransition(inMonthTransition, state) { state -> TimelineView(
                     state = state,
                     selectedView = state.selectedView,
-                    onDateSelected = { state = state.copy(selectedDate = it) },
-                    onViewSelected = { state = state.copy(selectedView = it) },
+                    onDateSelected = { this@TimelineScene.state = this@TimelineScene.state.copy(selectedDate = it) },
+                    onViewSelected = { this@TimelineScene.state = this@TimelineScene.state.copy(selectedView = it) },
                     onMultiDayCountChanged = {},
                     onTaskStatusChanged = { _, _ -> },
                     onEventMoved = { _, _, _, _, _ -> },
@@ -92,7 +98,7 @@ internal class TimelineScene(
                     onHourHeightChange = {},
                     initialTimeScrollApplied = true,
                     onInitialTimeScrollApplied = {},
-                    monthMorphDay = selectedDate,
+                    monthMorphDay = state.selectedDate,
                     isLandscape = landscape,
                 ) }
             }
@@ -151,15 +157,25 @@ internal class TimelineScene(
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun MonthTransition(present: Boolean, content: @Composable () -> Unit) {
-    if (!present) return content()
+private fun MonthTransition(present: Boolean, state: CalendarUiState, timeline: @Composable (CalendarUiState) -> Unit) {
+    if (!present) return timeline(state)
+    // While it leaves, the timeline keeps what it showed last.
+    val last = remember { arrayOf(state) }
+    if (state.selectedView != CalendarViewMode.Month) last[0] = state
     SharedTransitionLayout {
-        AnimatedVisibility(visible = true) {
+        AnimatedContent(
+            targetState = state.selectedView == CalendarViewMode.Month,
+            transitionSpec = {
+                (fadeIn(tween(MorphDurationMs, easing = MorphEasing)) togetherWith fadeOut(tween(MorphDurationMs, easing = MorphEasing)))
+                    .using(SizeTransform(clip = false))
+            },
+        ) { month ->
             CompositionLocalProvider(
                 LocalSharedTransitionScope provides this@SharedTransitionLayout,
                 LocalMorphAnimatedVisibilityScope provides this,
-                content = content,
-            )
+            ) {
+                if (month) MonthView(state, {}, {}, state.selectedDate, null, {}, {}) else timeline(last[0])
+            }
         }
     }
 }

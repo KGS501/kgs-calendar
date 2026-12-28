@@ -40,6 +40,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -129,7 +131,7 @@ import com.kgs.calendar.ui.theme.LocalAppFontFamily
 fun DayTimedColumn(
     day: LocalDate,
     hourHeightDp: Float,
-    dayWidthPx: Float,
+    dayWidthPx: () -> Float,
     taskColorMode: TaskColorMode,
     events: List<EventEntity>,
     tasks: List<TaskEntity>,
@@ -156,6 +158,12 @@ fun DayTimedColumn(
     val gridColor = WarmGrid
     val fontScale = LocalDensity.current.fontScale
     val priorityLabels = LocalViewOptions.current.priorityLabels
+    val reflow = remember { DayReflow(sideBySideColumns) }
+    if (reflow.columns != sideBySideColumns) {
+        reflow.columns = sideBySideColumns
+        reflow.now = true
+    }
+    SideEffect { reflow.now = false }
     val timedItems = remember(day, events, tasks, hourHeightDp, fontScale, priorityLabels, sideBySideColumns) {
         layoutTimedItemsForDay(
             day = day,
@@ -185,54 +193,61 @@ fun DayTimedColumn(
                 is TimedCalendarItem.TaskItem -> item.task.resourceHref to (item.task.startAtMillis ?: item.task.dueAtMillis)
             }
             androidx.compose.runtime.key(identity) {
+                // The handlers hold on to the event or the task itself. Its item is a new one with every new layout.
                 when (val item = layout.item) {
-                    is TimedCalendarItem.EventItem -> TimedEventBlock(
-                        event = item.event,
-                        placement = layout.placement,
-                        column = layout.column,
-                        sideBySideColumns = sideBySideColumns,
-                        inSight = inSight,
-                        day = day,
-                        hourHeightDp = hourHeightDp,
-                        color = item.event.displayColor(),
-                        dayWidthPx = dayWidthPx,
-                        onMove = { targetDate, start, end ->
-                            onEventMoved(item.event.resourceHref, item.event.occurrenceStartForEdit(), targetDate, start, end)
-                        },
-                        onMoveAllDay = { targetDate ->
-                            onEventMovedAllDay(item.event.resourceHref, item.event.occurrenceStartForEdit(), targetDate)
-                        },
-                        onClick = { onDetail(DetailSheet.Event(item.event)) },
-                    )
-                    is TimedCalendarItem.TaskItem -> TimedTaskBlock(
-                        task = item.task,
-                        placement = layout.placement,
-                        column = layout.column,
-                        sideBySideColumns = sideBySideColumns,
-                        inSight = inSight,
-                        day = day,
-                        hourHeightDp = hourHeightDp,
-                        color = item.task.displayColor(taskColorMode),
-                        dayWidthPx = dayWidthPx,
-                        onTaskStatusChanged = onTaskStatusChanged,
-                        onMove = { targetDate, start, end ->
-                            onTaskMoved(
-                                item.task.resourceHref,
-                                item.task.startAtMillis ?: item.task.dueAtMillis ?: nowMillis(),
-                                targetDate,
-                                start,
-                                end,
-                            )
-                        },
-                        onMoveAllDay = { targetDate ->
-                            onTaskMovedAllDay(
-                                item.task.resourceHref,
-                                item.task.startAtMillis ?: item.task.dueAtMillis ?: nowMillis(),
-                                targetDate,
-                            )
-                        },
-                        onClick = { onDetail(DetailSheet.Task(item.task)) },
-                    )
+                    is TimedCalendarItem.EventItem -> {
+                        val event = item.event
+                        TimedEventBlock(
+                            event = event,
+                            placement = layout.placement,
+                            column = layout.column,
+                            reflow = reflow,
+                            inSight = inSight,
+                            day = day,
+                            hourHeightDp = hourHeightDp,
+                            color = event.displayColor(),
+                            dayWidthPx = dayWidthPx,
+                            onMove = { targetDate, start, end ->
+                                onEventMoved(event.resourceHref, event.occurrenceStartForEdit(), targetDate, start, end)
+                            },
+                            onMoveAllDay = { targetDate ->
+                                onEventMovedAllDay(event.resourceHref, event.occurrenceStartForEdit(), targetDate)
+                            },
+                            onClick = { onDetail(DetailSheet.Event(event)) },
+                        )
+                    }
+                    is TimedCalendarItem.TaskItem -> {
+                        val task = item.task
+                        TimedTaskBlock(
+                            task = task,
+                            placement = layout.placement,
+                            column = layout.column,
+                            reflow = reflow,
+                            inSight = inSight,
+                            day = day,
+                            hourHeightDp = hourHeightDp,
+                            color = task.displayColor(taskColorMode),
+                            dayWidthPx = dayWidthPx,
+                            onTaskStatusChanged = onTaskStatusChanged,
+                            onMove = { targetDate, start, end ->
+                                onTaskMoved(
+                                    task.resourceHref,
+                                    task.startAtMillis ?: task.dueAtMillis ?: nowMillis(),
+                                    targetDate,
+                                    start,
+                                    end,
+                                )
+                            },
+                            onMoveAllDay = { targetDate ->
+                                onTaskMovedAllDay(
+                                    task.resourceHref,
+                                    task.startAtMillis ?: task.dueAtMillis ?: nowMillis(),
+                                    targetDate,
+                                )
+                            },
+                            onClick = { onDetail(DetailSheet.Task(task)) },
+                        )
+                    }
                 }
             }
         }
@@ -241,7 +256,7 @@ fun DayTimedColumn(
                 draft = EditorSchedulePreview(draft.date, draft.start, draft.end, draft.allDay),
                 color = draft.color,
                 hourHeightDp = hourHeightDp,
-                dayWidthPx = dayWidthPx,
+                dayWidthPx = dayWidthPx(),
                 onDraftChanged = { changed ->
                     onDraftEventChanged(
                         DraftEventSelection(changed.date, changed.start, changed.end, draft.color, changed.allDay),
@@ -336,12 +351,12 @@ private fun TimedEventBlock(
     event: EventEntity,
     placement: TimedPlacement,
     column: TimelineLane,
-    sideBySideColumns: Int,
+    reflow: DayReflow,
     inSight: () -> Boolean,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
-    dayWidthPx: Float,
+    dayWidthPx: () -> Float,
     onMove: (LocalDate, LocalTime, LocalTime) -> Unit,
     onMoveAllDay: (LocalDate) -> Unit,
     onClick: () -> Unit,
@@ -376,7 +391,7 @@ private fun TimedEventBlock(
     }
     val density = LocalDensity.current
     val hourHeightPxForDrag = with(density) { hourHeightDp.dp.toPx() }
-    val dayStepPx = dayWidthPx + with(density) { DayColumnSpacing.toPx() }
+    val dayStepPx = if (isDragging) dayWidthPx() + with(density) { DayColumnSpacing.toPx() } else 0f
     val duration = (placement.endMinute - placement.startMinute).coerceAtLeast(DraftMinDurationMinutes)
     val snappedDayDelta = if (dayStepPx > 0f) (dragX / dayStepPx).roundToInt() else 0
     val snappedMinuteDelta = if (hourHeightPxForDrag > 0f) {
@@ -438,9 +453,8 @@ private fun TimedEventBlock(
     } else {
         null
     }
-    val dragModifier = Modifier.pointerInput(event.resourceHref, event.startsAtMillis, placement, hourHeightDp, dayWidthPx) {
+    val dragModifier = Modifier.pointerInput(event.resourceHref, event.startsAtMillis, placement, hourHeightDp) {
         val hourHeightPx = with(density) { hourHeightDp.dp.toPx() }
-        val dayStep = dayWidthPx + with(density) { DayColumnSpacing.toPx() }
         detectDragGesturesAfterLongPress(
             onDragStart = { offset ->
                 haptics.dragStart()
@@ -499,6 +513,7 @@ private fun TimedEventBlock(
                 if (rootOverlayDrag) {
                     dragReporter.end()
                 } else {
+                    val dayStep = dayWidthPx() + with(density) { DayColumnSpacing.toPx() }
                     val dayDelta = if (dayStep > 0f) (dragX / dayStep).roundToInt() else 0
                     val minuteDelta = ((dragY / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
                     val nextStart = (placement.startMinute + minuteDelta)
@@ -519,7 +534,7 @@ private fun TimedEventBlock(
             },
         )
     }
-    val lane = rememberAnimatedLane(column, sideBySideColumns, inSight)
+    val lane = rememberAnimatedLane(column, reflow, inSight)
     val depth = lane.depth(column)
     if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha)
     Row(
@@ -677,12 +692,12 @@ private fun TimedTaskBlock(
     task: TaskEntity,
     placement: TimedPlacement,
     column: TimelineLane,
-    sideBySideColumns: Int,
+    reflow: DayReflow,
     inSight: () -> Boolean,
     day: LocalDate,
     hourHeightDp: Float,
     color: Int,
-    dayWidthPx: Float,
+    dayWidthPx: () -> Float,
     onTaskStatusChanged: (TaskEntity, String) -> Unit,
     onMove: (LocalDate, LocalTime, LocalTime) -> Unit,
     onMoveAllDay: (LocalDate) -> Unit,
@@ -720,7 +735,7 @@ private fun TimedTaskBlock(
     }
     val density = LocalDensity.current
     val hourHeightPxForDrag = with(density) { hourHeightDp.dp.toPx() }
-    val dayStepPx = dayWidthPx + with(density) { DayColumnSpacing.toPx() }
+    val dayStepPx = if (isDragging) dayWidthPx() + with(density) { DayColumnSpacing.toPx() } else 0f
     val duration = (placement.endMinute - placement.startMinute).coerceAtLeast(DraftMinDurationMinutes)
     val snappedDayDelta = if (dayStepPx > 0f) (dragX / dayStepPx).roundToInt() else 0
     val snappedMinuteDelta = if (hourHeightPxForDrag > 0f) {
@@ -767,9 +782,8 @@ private fun TimedTaskBlock(
         compactVerticalPadding.value,
         max(0f, ((placement.heightDp - 2f) - checkboxBoxSize) / 2f),
     ).dp
-    val dragModifier = Modifier.pointerInput(task.resourceHref, placement, hourHeightDp, dayWidthPx) {
+    val dragModifier = Modifier.pointerInput(task.resourceHref, placement, hourHeightDp) {
         val hourHeightPx = with(density) { hourHeightDp.dp.toPx() }
-        val dayStep = dayWidthPx + with(density) { DayColumnSpacing.toPx() }
         detectDragGesturesAfterLongPress(
             onDragStart = { offset ->
                 haptics.dragStart()
@@ -828,6 +842,7 @@ private fun TimedTaskBlock(
                 if (rootOverlayDrag) {
                     dragReporter.end()
                 } else {
+                    val dayStep = dayWidthPx() + with(density) { DayColumnSpacing.toPx() }
                     val dayDelta = if (dayStep > 0f) (dragX / dayStep).roundToInt() else 0
                     val minuteDelta = ((dragY / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
                     val nextStart = (placement.startMinute + minuteDelta)
@@ -848,7 +863,7 @@ private fun TimedTaskBlock(
             },
         )
     }
-    val lane = rememberAnimatedLane(column, sideBySideColumns, inSight)
+    val lane = rememberAnimatedLane(column, reflow, inSight)
     val depth = lane.depth(column)
     val motion = rememberPriorityMotion(if (inactive) null else task.priority)
     if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha, motion)
@@ -1151,19 +1166,20 @@ private class AnimatedLane(private val left: State<Float>, private val right: St
 }
 
 /**
- * Keep each occurrence alive across visibility changes and reflow it into its new lane. Where that is because
- * the day has another number of [sideBySideColumns], it moves in step with a day that grows or shrinks between
- * the 1-day and the multi-day view. The other days get theirs once they are out of sight, and have to be ready
- * for a swipe then.
+ * Whether the day has just got another number of cards side by side. Not a state: only the cards whose place that
+ * changes are composed anew, right after it is set, and the others need not know.
+ */
+@Stable
+private class DayReflow(var columns: Int) { var now = false }
+
+/**
+ * Keep each occurrence alive across visibility changes and reflow it into its new lane. Where that is because of a
+ * [reflow] of the day, it moves in step with a day that grows or shrinks between the 1-day and the multi-day view.
+ * The other days get theirs once they are out of sight, and have to be ready for a swipe then.
  */
 @Composable
-private fun rememberAnimatedLane(column: TimelineLane, sideBySideColumns: Int, inSight: () -> Boolean): AnimatedLane {
-    val spec = remember(column) { LaneSpec() }
-    val seen = remember { intArrayOf(sideBySideColumns) }
-    if (seen[0] != sideBySideColumns) {
-        seen[0] = sideBySideColumns
-        spec.withDay = true
-    }
+private fun rememberAnimatedLane(column: TimelineLane, reflow: DayReflow, inSight: () -> Boolean): AnimatedLane {
+    val spec = remember(column) { LaneSpec(withDay = reflow.now) }
     val animation: AnimationSpec<Float> = when {
         !inSight() -> snap()
         spec.withDay -> tween(MorphDurationMs, easing = MorphEasing)
@@ -1174,7 +1190,7 @@ private fun rememberAnimatedLane(column: TimelineLane, sideBySideColumns: Int, i
     return remember(left, right) { AnimatedLane(left, right) }
 }
 
-private class LaneSpec { var withDay = false }
+private class LaneSpec(val withDay: Boolean)
 
 private fun Modifier.animatedLane(lane: AnimatedLane): Modifier = layout { measurable, constraints ->
     val width = constraints.maxWidth
