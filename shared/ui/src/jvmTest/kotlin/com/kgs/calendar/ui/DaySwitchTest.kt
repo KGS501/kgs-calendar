@@ -20,7 +20,6 @@ import com.kgs.calendar.time.*
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
-import java.awt.EventQueue
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,9 +29,13 @@ import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ImageInfo
+import org.junit.Rule
 
 /** The switch between the 1-day and the multi-day view lays out only the days in sight. Nobody may see that. */
 class DaySwitchTest {
+    @get:Rule
+    val onMainThread = OnMainThread()
+
     private val wednesday = LocalDate(2026, 11, 4)
     private val pink = 0xFFD81B60.toInt()
     private val teal = 0xFF00897B.toInt()
@@ -57,12 +60,7 @@ class DaySwitchTest {
             it.settle().close()
         }
 
-    /** On the thread Compose works on in the app. On another one, parts of a frame may come a frame late. */
-    private fun onEachDevice(test: (Device) -> Unit) {
-        var result = Result.success(Unit)
-        EventQueue.invokeAndWait { result = runCatching { devices.forEach(test) } }
-        result.getOrThrow()
-    }
+    private fun onEachDevice(test: (Device) -> Unit) = devices.forEach(test)
 
     /** Two overlapping cards, which stand side by side in the day where there is room. */
     private fun overlapping(day: LocalDate) = arrayOf(

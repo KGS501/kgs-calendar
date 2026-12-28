@@ -32,6 +32,7 @@ import com.kgs.calendar.time.*
 import com.kgs.calendar.ui.desktop.CalendarChrome
 import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
+import java.awt.EventQueue
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,6 +40,9 @@ import kotlinx.coroutines.Runnable
 import kotlinx.datetime.LocalDate
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ImageInfo
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
 /** The timeline drawn offscreen, frame by frame, with a clock the test moves. */
 internal class TimelineScene(
@@ -54,6 +58,10 @@ internal class TimelineScene(
     inMonthTransition: Boolean = false,
     density: Float = 1f,
 ) : AutoCloseable {
+    init {
+        check(EventQueue.isDispatchThread()) { "Use the OnMainThread rule" }
+    }
+
     var state by mutableStateOf(
         CalendarUiState(
             events = events,
@@ -176,6 +184,20 @@ private fun MonthTransition(present: Boolean, state: CalendarUiState, timeline: 
             ) {
                 if (month) MonthView(state, {}, {}, state.selectedDate, null, {}, {}) else timeline(last[0])
             }
+        }
+    }
+}
+
+/**
+ * Runs each test on the thread Compose works on in the app. Compose reports changed states from there. To a frame that
+ * is drawn on another thread at that moment they may come too late: a part of it stays behind and jumps in the next.
+ */
+class OnMainThread : TestRule {
+    override fun apply(test: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            var result = Result.success(Unit)
+            EventQueue.invokeAndWait { result = runCatching { test.evaluate() } }
+            result.getOrThrow()
         }
     }
 }
