@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.agenda
 
+import androidx.compose.runtime.CompositionLocalProvider
 import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.ui.MotionMedium
 import com.kgs.calendar.ui.MotionStandard
@@ -58,10 +59,12 @@ import com.kgs.calendar.ui.AgendaVisibleHeaderItem
 import com.kgs.calendar.ui.CalendarSearchResult
 import com.kgs.calendar.ui.CalendarSearchResultRow
 import com.kgs.calendar.ui.DetailSheet
+import com.kgs.calendar.ui.LocalAgendaDateWidth
 import com.kgs.calendar.ui.SearchPastFutureDivider
 import com.kgs.calendar.ui.agendaStickyHeaderViewport
 import com.kgs.calendar.ui.agendaChronologyPresentation
 import com.kgs.calendar.ui.buildAgendaEventResults
+import com.kgs.calendar.ui.rememberAgendaDateWidth
 import com.kgs.calendar.ui.rememberTaskHierarchyPresentation
 import com.kgs.calendar.ui.resolvedAgendaDateStackHeight
 import com.kgs.calendar.ui.resolvedAgendaDatePushDistance
@@ -287,6 +290,7 @@ fun AgendaTimeline(
     // One stretch layer for the scrolling rows and their floating date header.
     val stretch = rememberOverscrollEffect()
     val scrollInput = remember(stretch) { stretch?.withoutVisualEffect() }
+    CompositionLocalProvider(LocalAgendaDateWidth provides rememberAgendaDateWidth()) {
     BoxWithConstraints(modifier.fillMaxSize().overscroll(stretch)) {
     val listSidePadding = centeredContentPadding(
         availableWidth = maxWidth,
@@ -335,7 +339,8 @@ fun AgendaTimeline(
                                     .fillMaxWidth()
                                     // As tall as the date beside it, so the next day starts below it.
                                     .heightIn(min = agendaDateStackHeight)
-                                    .padding(start = 62.dp, top = 18.dp),
+                                    // In line with the text on the cards.
+                                    .padding(start = LocalAgendaDateWidth.current + 24.dp, top = 18.dp),
                                 style = androidx.compose.ui.text.TextStyle(
                                     fontFamily = LocalAppFontFamily.current,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -373,6 +378,7 @@ fun AgendaTimeline(
                 .align(Alignment.TopCenter)
                 .centeredMaxWidth(listMaxWidth),
         )
+    }
     }
 }
 

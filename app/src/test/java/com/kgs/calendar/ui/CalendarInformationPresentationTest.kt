@@ -198,7 +198,7 @@ class CalendarInformationPresentationTest {
 
     @Test
     fun agendaUsesANarrowGutterRegardlessOfWhetherCalendarWeeksAreShown() {
-        assertEquals(38.dp, agendaChronologyPresentation.eventGutterWidth)
+        assertEquals(38.dp, agendaChronologyPresentation.eventGutterMinWidth)
         assertEquals(28.dp, agendaChronologyPresentation.topHeaderHeight)
         assertEquals(44.dp, agendaChronologyPresentation.dateStackHeight)
         assertEquals(18f, agendaChronologyPresentation.informationFontSizeSp)

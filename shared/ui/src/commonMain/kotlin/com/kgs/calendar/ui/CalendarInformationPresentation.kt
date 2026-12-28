@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import com.kgs.calendar.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgs.calendar.ui.res.Res
@@ -60,7 +66,8 @@ fun monthOverviewSelectionPlan(
 )
 
 data class AgendaChronologyPresentation(
-    val eventGutterWidth: androidx.compose.ui.unit.Dp,
+    /** The least width of the date column; see [rememberAgendaDateWidth]. */
+    val eventGutterMinWidth: androidx.compose.ui.unit.Dp,
     val topHeaderHeight: androidx.compose.ui.unit.Dp,
     val dateStackHeight: androidx.compose.ui.unit.Dp,
     val datePushGap: androidx.compose.ui.unit.Dp,
@@ -74,18 +81,42 @@ data class AgendaChronologyPresentation(
 )
 
 val agendaChronologyPresentation = AgendaChronologyPresentation(
-    eventGutterWidth = 38.dp,
+    eventGutterMinWidth = 38.dp,
     topHeaderHeight = 28.dp,
     dateStackHeight = 44.dp,
     datePushGap = 6.dp,
     dateLineHeightSp = 20f,
-    dateHorizontalPadding = 2.dp,
+    dateHorizontalPadding = 5.dp,
     dateVerticalPadding = 2.dp,
     monthLaneWidth = 120.dp,
     yearLaneWidth = 64.dp,
     informationFontSizeSp = 18f,
     weekFontSizeSp = 18f,
 )
+
+/** The width of the date column beside the cards of the agenda and the search results, from [rememberAgendaDateWidth]. */
+val LocalAgendaDateWidth = staticCompositionLocalOf { agendaChronologyPresentation.eventGutterMinWidth }
+
+/** Leaves room beside the widest weekday in this language and text size, so the box of today doesn't touch it. */
+@Composable
+fun rememberAgendaDateWidth(): Dp {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val locale = LocalAppLocale.current
+    val style = LocalTextStyle.current.copy(
+        fontSize = agendaChronologyPresentation.informationFontSizeSp.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    return remember(measurer, density, locale, style) {
+        val monday = LocalDate(2026, 1, 5)
+        val widest = (0L..6L).maxOf { measurer.measure(monday.plusDays(it).agendaWeekday(locale), style, maxLines = 1).size.width }
+        (with(density) { widest.toDp() } + agendaChronologyPresentation.dateHorizontalPadding * 2)
+            .coerceAtLeast(agendaChronologyPresentation.eventGutterMinWidth)
+    }
+}
+
+fun LocalDate.agendaWeekday(locale: AppLocale): String =
+    format(DateTimeFormatter.ofPattern("EEE", locale)).replace(".", "")
 
 fun resolvedAgendaDateStackHeight(fontScale: Float): androidx.compose.ui.unit.Dp =
     agendaChronologyPresentation.dateStackHeight +

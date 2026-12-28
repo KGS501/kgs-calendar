@@ -61,6 +61,7 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.format.DateTimeFormatter
 import javax.swing.SwingUtilities
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -479,6 +480,43 @@ class TabletLayoutTest {
         }
     }
 
+    /** "Mon" touched the edges of today's box, and at large text its letters were cut. */
+    @Test
+    fun theAgendasDatesHaveRoom() {
+        val problems = mutableListOf<String>()
+        for (language in listOf(AppLanguageMode.English, AppLanguageMode.German)) for (fontScale in listOf(1f, 1.5f)) {
+            // A phone and a tablet.
+            for ((width, height) in listOf(400 to 860, 1280 to 800)) tablet(width, height, fontScale, language) {
+                fun check(page: String, list: String) {
+                    val name = "$page-${locale.language}-$width-$fontScale"
+                    shot(name)
+                    // The search lies over the agenda, which has the same header.
+                    val column = taggedLike("agenda-header-day").last()
+                    val month = taggedLike("agenda-header-month").last()
+                    val dates = lettersIn("agenda-header-day")
+                    assertTrue(dates.size >= 4, "$name: $dates")
+                    for ((text, letters) in dates) {
+                        if (letters.left < column.left + 4f || letters.right > column.right - 4f) problems += "$name: no room beside $text, $letters in $column"
+                        assertEquals(column.center.x, letters.center.x, 1f, "$name: $text")
+                    }
+                    val cards = clickable(list).filter { it.width > 200f }
+                    assertTrue(cards.isNotEmpty(), "$name: no cards")
+                    // A card that pulses is a little larger.
+                    if (cards.none { abs(it.left - month.left) < 1f }) problems += "$name: the cards aren't below the month, $cards, $month"
+                }
+                select(CalendarViewMode.Agenda)
+                awaitTaggedLike("agenda-row-")
+                assertNotNull(tagged("agenda-current-day"), "today isn't marked")
+                check("agenda", list = "agenda-timeline-list")
+                openSearch()
+                search("sync")
+                repeat(2) { settle() }
+                check("search", list = "search-results-list")
+            }
+        }
+        assertEquals(emptyList(), problems)
+    }
+
     /** On an unfolded foldable the list's longest German words didn't fit at large text; the smallest tablet shows one page then. */
     @Test
     fun theSettingsListBreaksNoWords() {
@@ -689,6 +727,18 @@ internal class Tablet(
         else texts(nodes().first { node -> node.has(SemanticsProperties.TestTag) { it == tag } })
     }
 
+    /** The texts in the topmost element with this tag, and where their letters are even if something cuts them off. */
+    fun lettersIn(tag: String): List<Pair<String, Rect>> = ui {
+        fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+        all(nodes().last { node -> node.has(SemanticsProperties.TestTag) { it == tag } }).filter { SemanticsProperties.Text in it.config }.mapNotNull { node ->
+            val results = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+            val layout = results.firstOrNull() ?: return@mapNotNull null
+            val at = node.positionInRoot
+            layout.layoutInput.text.text to Rect(at.x + layout.getLineLeft(0), at.y, at.x + layout.getLineRight(0), at.y + layout.size.height)
+        }
+    }
+
     /** The weekdays and dates in the days' headers that don't fit into their place. */
     fun cutDates(): List<String> = ui {
         nodes().filter { node -> node.has(SemanticsProperties.Text) { texts -> texts.any { DayHeaderText.matches(it.text) } } }.mapNotNull { node ->
@@ -729,7 +779,7 @@ internal class Tablet(
 
     /** A button on a phone, a field on wider windows. */
     fun openSearch() {
-        if (shows(Res.string.search)) tapText(Res.string.search.text(defaultAppLocale())) else tap(Res.string.search)
+        if (shows(Res.string.search)) tapText(Res.string.search.text(locale)) else tap(Res.string.search)
         settle()
     }
 
