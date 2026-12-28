@@ -1,8 +1,10 @@
+<!-- Android draws this 288 dp wide picture 192 dp wide. The insets give the logo the size it has on the loading screen
+     that follows, see StartupOverlay.kt, so it doesn't jump. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:drawable="@drawable/kgs_logo_vector"
-        android:bottom="44dp"
-        android:left="44dp"
-        android:right="44dp"
-        android:top="44dp" />
+        android:bottom="@dimen/splash_icon_inset"
+        android:left="@dimen/splash_icon_inset"
+        android:right="@dimen/splash_icon_inset"
+        android:top="@dimen/splash_icon_inset" />
 </layer-list>

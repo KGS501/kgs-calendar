@@ -12,4 +12,6 @@
     <dimen name="widget_row_overlap">-12dp</dimen>
     <dimen name="widget_row_above">11dp</dimen>
     <dimen name="widget_row_below">7dp</dimen>
+    <!-- Leaves a splash logo of 72 dp: (288 - 1.5 x size) / 2. -->
+    <dimen name="splash_icon_inset">90dp</dimen>
 </resources>
