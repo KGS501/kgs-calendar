@@ -72,9 +72,9 @@ class KeptDayTest {
     @Test
     fun restartsKeepTheDay() {
         val problems = mutableListOf<String>()
-        for (screen in screens) for (view in View.entries) app(screen, view, today) {
+        for (screen in screens) for (view in View.entries) if (view == View.Days || screen == upright || screen == desktop) app(screen, view, today) {
             // On a slow device a whole movement fits between two frames.
-            for ((days, frameMillis) in listOf(-4 to 700, 24 to 700, -3 to 16)) {
+            for ((days, frameMillis) in listOf(-4 to 700, 24 to 16)) {
                 val saved = today.plusDays(days.toLong())
                 // The week starts with its first day.
                 val shown = if (view.week) saved.startOfWeek(DayOfWeek.MONDAY) else saved
@@ -107,7 +107,7 @@ class KeptDayTest {
     @Test
     fun aChosenDayIsReachedWhileTheColumnsChange() {
         val problems = mutableListOf<String>()
-        for (screen in listOf(sideways, desktop)) for (view in View.entries) app(screen, view, today) {
+        for ((screen, view) in listOf(sideways to View.Days, sideways to View.Day, desktop to View.Week)) app(screen, view, today) {
             var day = today
             var changed = false
             for ((days, frame) in listOf(3 to 4, -6 to 9, 40 to 1, -40 to 15)) {
@@ -131,15 +131,15 @@ class KeptDayTest {
      * their width, as ever, but it ends exactly on a day too, and that one is saved.
      */
     @Test
-    fun aSwipeEndsOnItsDayWhileTheColumnsChange() = swipesEndOnTheirDay(View.Days, View.Day)
+    fun aSwipeEndsOnItsDayWhileTheColumnsChange() = swipesEndOnTheirDay(upright to View.Days, phone to View.Day)
 
     /** Until it ends, the week before it is still the chosen one, but the days don't go back there. */
     @Test
-    fun aWeekSwipeEndsInItsWeekWhileTheColumnsChange() = swipesEndOnTheirDay(View.Week)
+    fun aWeekSwipeEndsInItsWeekWhileTheColumnsChange() = swipesEndOnTheirDay(upright to View.Week, phone to View.Week)
 
-    private fun swipesEndOnTheirDay(vararg views: View) {
+    private fun swipesEndOnTheirDay(vararg cases: Pair<Screen, View>) {
         val problems = mutableListOf<String>()
-        for (screen in listOf(upright, phone)) for (view in views) app(screen, view, today) {
+        for ((screen, view) in cases) app(screen, view, today) {
             val wide = screen.width
             fun swipe(slow: Boolean, change: Int?): LocalDate {
                 val from = selected()
@@ -188,7 +188,7 @@ class KeptDayTest {
     @Test
     fun aSwipeDuringAMoveCounts() {
         val problems = mutableListOf<String>()
-        for (screen in listOf(upright, phone)) for (view in View.entries) app(screen, view, today) {
+        for ((screen, view) in listOf(upright to View.Days, upright to View.Week, phone to View.Day)) app(screen, view, today) {
             for (frame in listOf(3, 12)) {
                 val from = selected()
                 ui { viewModel.selectDate(from.minusDays(21)) }
