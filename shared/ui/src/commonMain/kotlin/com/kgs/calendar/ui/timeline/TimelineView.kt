@@ -164,7 +164,10 @@ import com.kgs.calendar.ui.timeline.TimelineTimedDragStart
 import com.kgs.calendar.ui.timeline.TimelineViewportState
 import com.kgs.calendar.ui.timeline.updateVerticalPinch
 import com.kgs.calendar.ui.time.LocalCalendarTimeSnapshot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -666,10 +669,15 @@ fun TimelineView(
         if (programmaticTargetPage != null || pagerState.currentPage != pagerPage && pagerState.settledPage != pagerPage) {
             programmaticTargetPage = pagerPage
             val distance = pagerPage - pagerState.currentPage
-            if (abs(distance) > 8) {
-                pagerState.scrollToPage(pagerPage - distance.coerceIn(-3, 3))
+            try {
+                if (abs(distance) > 8) {
+                    pagerState.scrollToPage(pagerPage - distance.coerceIn(-3, 3))
+                }
+                pagerState.animateToDay(pagerPage, tween(durationMillis = 320, easing = MotionEmphasized))
+            } catch (stopped: CancellationException) {
+                // Either this effect begins anew, or a finger took hold of the days: then it decides where they stay.
+                currentCoroutineContext().ensureActive()
             }
-            pagerState.animateToDay(pagerPage, tween(durationMillis = 320, easing = MotionEmphasized))
             programmaticTargetPage = null
         }
     }

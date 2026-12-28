@@ -180,6 +180,31 @@ class KeptDayTest {
         assertEquals(emptyList(), problems)
     }
 
+    /** A finger that catches the days on their way decides where they stay. */
+    @Test
+    fun aSwipeDuringAMoveCounts() {
+        val problems = mutableListOf<String>()
+        for (screen in listOf(upright, phone)) for (view in View.entries) app(screen, view, today) {
+            for (frame in listOf(3, 12)) {
+                val from = selected()
+                ui { viewModel.selectDate(from.minusDays(21)) }
+                frames(frame)
+                val y = screen.height * 0.6f
+                press(Offset(screen.width * 0.45f, y))
+                frames(1)
+                for (step in 1..8) {
+                    moveTo(Offset(screen.width * (0.45f - 0.04f * step), y))
+                    frames(1)
+                }
+                release(Offset(screen.width * 0.13f, y))
+                settle(QuickMillis)
+                if (offsetOfSelectedDay() != 0) problems += "${screen.name}, $view, frame $frame: ${selected()} is at ${offsetOfSelectedDay()}"
+                if (savedDate() != selected()) problems += "${screen.name}, $view, frame $frame: ${selected()} isn't saved"
+            }
+        }
+        assertEquals(emptyList(), problems)
+    }
+
     /** At a steady width the days move as they always did, in every frame. */
     @Test
     fun aMoveLooksLikeComposesOwn() {
