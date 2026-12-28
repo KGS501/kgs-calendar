@@ -1,10 +1,14 @@
 package com.kgs.calendar.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +17,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.domain.model.CalendarRange
@@ -39,6 +44,9 @@ internal class TimelineScene(
     private val width: Int = 1200,
     private val height: Int = 800,
     landscape: Boolean = true,
+    /** Within the container of the month transition, as in the app. Compose then measures everything in two passes. */
+    inMonthTransition: Boolean = false,
+    density: Float = 1f,
 ) : AutoCloseable {
     var state by mutableStateOf(
         CalendarUiState(
@@ -55,12 +63,12 @@ internal class TimelineScene(
     val scroll = ScrollState(0)
     private var time = 0L
     private val dispatcher = QueueDispatcher()
-    private val scene = ImageComposeScene(width, height, coroutineContext = dispatcher) {
+    private val scene = ImageComposeScene(width, height, Density(density), coroutineContext = dispatcher) {
         KgsCalendarTheme(darkTheme = false) {
             CompositionLocalProvider(LocalCalendarChrome provides chrome, LocalItemContextMenu provides menu) {
                 // The page the timeline lies on in the app.
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-                TimelineView(
+                MonthTransition(inMonthTransition) { TimelineView(
                     state = state,
                     selectedView = state.selectedView,
                     onDateSelected = { state = state.copy(selectedDate = it) },
@@ -86,7 +94,7 @@ internal class TimelineScene(
                     onInitialTimeScrollApplied = {},
                     monthMorphDay = selectedDate,
                     isLandscape = landscape,
-                )
+                ) }
             }
         }
     }
@@ -119,18 +127,40 @@ internal class TimelineScene(
     }
 
     fun press(at: Offset) {
-        scene.sendPointerEvent(PointerEventType.Move, at)
-        scene.sendPointerEvent(PointerEventType.Press, at)
+        pointer(PointerEventType.Move, at)
+        pointer(PointerEventType.Press, at)
     }
 
-    fun move(to: Offset) = scene.sendPointerEvent(PointerEventType.Move, to)
+    fun move(to: Offset) = pointer(PointerEventType.Move, to)
 
-    fun release(at: Offset) = scene.sendPointerEvent(PointerEventType.Release, at)
+    fun release(at: Offset) = pointer(PointerEventType.Release, at)
 
-    override fun close() = scene.close()
+    /** At the time of the scene, so that a swipe is as fast in every run. */
+    private fun pointer(type: PointerEventType, at: Offset) = scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000)
+
+    override fun close() {
+        scene.close()
+        // Compose ends in the queue. Until then it keeps the scene, and a few hundred of them fill the memory.
+        dispatcher.runQueued()
+    }
 
     companion object {
         const val HourHeight = 52f
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun MonthTransition(present: Boolean, content: @Composable () -> Unit) {
+    if (!present) return content()
+    SharedTransitionLayout {
+        AnimatedVisibility(visible = true) {
+            CompositionLocalProvider(
+                LocalSharedTransitionScope provides this@SharedTransitionLayout,
+                LocalMorphAnimatedVisibilityScope provides this,
+                content = content,
+            )
+        }
     }
 }
 
