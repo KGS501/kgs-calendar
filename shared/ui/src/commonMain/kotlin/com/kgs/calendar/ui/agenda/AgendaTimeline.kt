@@ -66,11 +66,10 @@ import com.kgs.calendar.ui.rememberTaskHierarchyPresentation
 import com.kgs.calendar.ui.resolvedAgendaDateStackHeight
 import com.kgs.calendar.ui.resolvedAgendaDatePushDistance
 import com.kgs.calendar.ui.stableKey
-import com.kgs.calendar.ui.layout.ListContentMaxWidth
+import com.kgs.calendar.ui.layout.agendaMaxWidth
 import com.kgs.calendar.ui.layout.centeredContentPadding
 import com.kgs.calendar.ui.layout.centeredMaxWidth
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
-import com.kgs.calendar.ui.layout.largeScreenMaxWidth
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -282,7 +281,7 @@ fun AgendaTimeline(
     }
     val taskHierarchy = rememberTaskHierarchyPresentation(emptyList(), expandedByDefault = false)
 
-    val listMaxWidth = largeScreenMaxWidth(ListContentMaxWidth)
+    val listMaxWidth = agendaMaxWidth()
     // The list spans its pane so it scrolls from anywhere; its content stays centred on wide screens.
     // The pane can be narrower than the window (the desktop's sidebars), so it measures itself.
     // One stretch layer for the scrolling rows and their floating date header.
