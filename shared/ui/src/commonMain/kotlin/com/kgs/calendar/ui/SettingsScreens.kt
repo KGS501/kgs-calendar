@@ -531,7 +531,6 @@ fun SettingsPage(
                 SettingsGroup(title = stringResource(Res.string.settings_project)) {
                     SettingsNavRow(
                         title = stringResource(Res.string.whats_new),
-                        subtitle = stringResource(Res.string.version_value, com.kgs.calendar.data.settings.SettingsStore.WHATS_NEW_RELEASE),
                         icon = Icons.Default.AutoAwesome,
                         iconColor = SettingsColors.GoodToKnow,
                         selected = false,

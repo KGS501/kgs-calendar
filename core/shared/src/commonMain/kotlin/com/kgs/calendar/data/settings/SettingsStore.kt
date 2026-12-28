@@ -1060,6 +1060,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         /**
          * The release "What's new" describes. While it stays the same, every shipped build adds its news to
          * the page and raises [WHATS_NEW_EDITION], so the page shows up again; a new release starts a new page.
+         * Only what matters to people belongs there: new abilities and clear improvements, not fixes.
          */
         const val WHATS_NEW_RELEASE = "V.2.1.1"
         private const val WHATS_NEW_EDITION = 2

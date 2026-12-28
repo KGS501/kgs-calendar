@@ -121,16 +121,8 @@
     <string name="news_day_body">In the day view, overlapping cards slide apart and stand next to each other as long as there is room.</string>
     <string name="news_battery">Easier on the battery</string>
     <string name="news_battery_body">The pulse of important tasks now needs much less power.</string>
-    <string name="news_series">Bring back single days</string>
-    <string name="news_series_body">Delete a few days of a repeating event, and restore each of them from Recently deleted.</string>
-    <string name="news_overlap">Clearer overlaps</string>
-    <string name="news_overlap_body">Where two cards overlap, a thin gap now keeps them apart.</string>
-    <string name="news_selection">Your selection stays</string>
-    <string name="news_selection_body">Selected cards stay on screen when focus mode would hide them, until you are done with them.</string>
     <string name="news_windows">Windows that glide</string>
     <string name="news_windows_body">Floating windows follow your pointer smoothly and step around the event you are editing.</string>
-    <string name="news_shortcuts">Shortcuts without clashes</string>
-    <string name="news_shortcuts_body">Settings shows when two actions share a shortcut, so you can change or reset one of them.</string>
     <string name="news_done">Got it</string>
     <string name="desktop_resize">Resize pane</string>
     <string name="desktop_pin_short">Pin tasks</string>

@@ -110,6 +110,55 @@ class SegmentedControlColorTest {
         }
     }
 
+    /** The left edge and the width of a settings selector's pill, or null while there is none. */
+    private fun ImageComposeScene.selectorPill(frame: Int): Pair<Int, Int>? {
+        val image = render(frame * 16_000_000L)
+        val bitmap = Bitmap().apply { allocPixels(image.imageInfo); image.readPixels(this) }
+        val pill = calendarColorScheme(AppThemeMode.KgsBlue, true).primary.toArgb()
+        // Above the text, whose letters would hide the pill's edge.
+        val covered = (0 until 400).filter { bitmap.getColor(it, 9) == pill }
+        return covered.firstOrNull()?.let { it to covered.size }
+    }
+
+    private fun selector(selected: () -> String) = ImageComposeScene(400, 60) {
+        SharedCalendarTheme(AppThemeMode.KgsBlue, true) {
+            DialogSegmentedControl(listOf("Mon", "Sun", "Sat"), selected(), { it }, {})
+        }
+    }
+
+    @Test
+    fun theSettingsPillSlidesToTheChoice() {
+        var day by mutableStateOf("Mon")
+        val scene = selector { day }
+        try {
+            val start = scene.selectorPill(0)!!
+            day = "Sat"
+            val pills = (1..60).map { scene.selectorPill(it)!! }
+            val lefts = pills.map { it.first }
+            assertEquals(lefts.sorted(), lefts)
+            assertTrue(lefts.distinct().size > 5, "No animation: $lefts")
+            // Two segments and the gaps between them further, and just as wide as before.
+            assertTrue(lefts.last() - start.first in 262..267, "$start $lefts")
+            assertEquals(start.second, pills.last().second)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun theFirstChoiceAppearsWhereItIs() {
+        var answer by mutableStateOf("")
+        val scene = selector { answer }
+        try {
+            assertEquals(null, scene.selectorPill(0))
+            answer = "Sat"
+            val lefts = (1..60).mapNotNull { scene.selectorPill(it)?.first }
+            assertTrue(lefts.isNotEmpty() && lefts.all { it > 260 }, "$lefts")
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test
     fun selectedTextIsReadableOnEveryAccent() {
         for (dark in listOf(false, true)) for (theme in ownThemes) {
