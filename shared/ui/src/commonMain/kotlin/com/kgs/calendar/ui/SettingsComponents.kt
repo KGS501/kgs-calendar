@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.kgs.calendar.ui.res.KgsDrawables
@@ -283,10 +284,11 @@ fun SettingsNavRow(
     } else {
         accentContainerColor()
     }
-    val container by animateColorAsState(
-        targetValue = if (selected) selectedContainer else settingsControlColor(),
+    // Not the color itself: between light and dark the row has to change at once, like all around it.
+    val selection by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
         animationSpec = tween(MotionShort, easing = MotionStandard),
-        label = "settingsNavRowContainer",
+        label = "settingsNavRowSelection",
     )
     SettingsRow(
         title = title,
@@ -295,7 +297,7 @@ fun SettingsNavRow(
         iconColor = iconColor,
         leading = leading,
         modifier = modifier,
-        containerColor = container,
+        containerColor = lerp(settingsControlColor(), selectedContainer, selection),
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
