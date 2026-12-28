@@ -18,6 +18,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -537,7 +539,9 @@ fun TimelineView(
     val visibleStartDate = pagerVisibleDays.minOrNull() ?: state.selectedDate
     val visibleEndDate = pagerVisibleDays.maxOrNull() ?: visibleStartDate.plusDays((clampedDayCount - 1).toLong())
     val daysInSight = remember { DaysInSight() }
-    daysInSight.days = visibleStartDate..visibleEndDate
+    // A morph to several days shows them from its start, though its first frame still has the 1-day view's layout.
+    daysInSight.days = morphContext?.takeIf { it.targetMode != CalendarViewMode.Day }?.let { it.days.first()..it.days.last() }
+        ?: (visibleStartDate..visibleEndDate)
     val overdueTasks = remember(state.scheduledOpenTasks, state.missedTaskOccurrences, calendarTime.today, calendarTime.revision) {
         orderedOverdueTasks(
             tasks = state.scheduledOpenTasks + state.missedTaskOccurrences,
@@ -1291,7 +1295,17 @@ fun TimelineView(
                 } else {
                     null
                 }
+            // What has the focus is kept in sight by moving the days to it, for the Tab key. A morph leads away from
+            // a date that was clicked, and would be taken back to it.
+            val keepFocusInSight = LocalBringIntoViewSpec.current
+            val keepFocusUnlessMorphing = remember(keepFocusInSight) {
+                object : BringIntoViewSpec {
+                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                        if (latestMorphContext != null) 0f else keepFocusInSight.calculateScrollDistance(offset, size, containerSize)
+                }
+            }
             val pagerFlingBehavior = if (fullWeekPagingEnabled) fullWeekFlingBehavior else fallbackPagerFlingBehavior
+            CompositionLocalProvider(LocalBringIntoViewSpec provides keepFocusUnlessMorphing) {
             HorizontalPager(
                 state = pagerState,
                 // Calculate from this measure pass, not the previous onSizeChanged callback.
@@ -1387,6 +1401,7 @@ fun TimelineView(
                     dayHeaderCompactness = headerCompactness,
                 )
                 }
+            }
             }
             }
             FrameScope {

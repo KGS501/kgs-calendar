@@ -86,6 +86,27 @@ class DaySwitchTest {
         }
     }
 
+    /** On the way back to several days, the cards of a day that comes into sight still move together, not before. */
+    @Test
+    fun theCardsOfAComingDayMoveInSight() = onEachDevice { device ->
+        // Only a week leads back to days before the one that is open.
+        if (device.days != 7) return@onEachDevice
+        val cards = arrayOf(timedEvent("long", wednesday, 1, 8, pink, title = ""), timedEvent("short", wednesday, 3, 5, teal, title = ""))
+        device.scene(CalendarViewMode.Day, *cards).use { scene ->
+            scene.state = scene.state.copy(selectedDate = wednesday.plusDays(1))
+            scene.settle().close()
+            scene.state = scene.state.copy(selectedView = CalendarViewMode.ThreeDay)
+            // How far the second card reaches out beside the first one.
+            val beside = List(60) { scene.frame().use { frame ->
+                val long = frame.boundsOf(pink)
+                val short = frame.boundsOf(teal)
+                if (long == null || short == null) null else short.right - long.right
+            } }.filterNotNull()
+            assertTrue(beside.first() > beside.last() + 20, "${device.name}: the cards are in place before they are in sight: $beside")
+            assertTrue(beside.zipWithNext().all { (a, b) -> b <= a + 2 }, "${device.name}: the cards don't move together: $beside")
+        }
+    }
+
     /** With the same pictures as in a view that has been open all along, and with what a sync brought meanwhile. */
     @Test
     fun aSwipeRightAfterASwitchFindsTheDaysReady() = onEachDevice { device ->
@@ -140,6 +161,25 @@ class DaySwitchTest {
                     } }
                 }
             }
+        }
+    }
+
+    /** A date that was clicked keeps the focus, and Compose brings what has it back into sight. Not here. */
+    @Test
+    fun theFocusDoesNotTakeTheDaysBack() = onEachDevice { device ->
+        val first = if (device.days == 7) LocalDate(2026, 11, 2) else wednesday
+        for (away in 1 until device.days) device.scene(CalendarViewMode.ThreeDay).use { scene ->
+            // The first day opens, and the way back leads to the same days.
+            scene.click(Offset(60f, 20f))
+            scene.settle().close()
+            assertEquals(CalendarViewMode.Day to first, scene.state.selectedView to scene.state.selectedDate, "${device.name}: no date to click")
+            scene.state = scene.state.copy(selectedView = CalendarViewMode.ThreeDay)
+            scene.settle().close()
+            // Another day opens, but not by a click on its date: that would take the focus along.
+            val chosen = first.plusDays(away)
+            scene.state = scene.state.copy(selectedView = CalendarViewMode.Day, selectedDate = chosen)
+            scene.settle(120).close()
+            assertEquals(CalendarViewMode.Day to chosen, scene.state.selectedView to scene.state.selectedDate, device.name)
         }
     }
 
