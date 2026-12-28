@@ -135,6 +135,7 @@ internal class DayWidgetRenderer(
                 widthDp = contentWidthDp + WIDGET_DAY_LIST_SIDE_BLEED_DP * 2f,
                 appWidgetId = appWidgetId,
             )
+            if (prepared.startsAtTop) views.setScrollPosition(R.id.widget_list, 0)
         } else {
             views.setOnClickPendingIntent(R.id.widget_day_timeline_art, openApp)
             views.setViewVisibility(R.id.widget_day_all_day_section, View.GONE)

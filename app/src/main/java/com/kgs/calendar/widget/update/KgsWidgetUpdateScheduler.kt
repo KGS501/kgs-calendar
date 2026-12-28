@@ -234,7 +234,7 @@ internal class KgsWidgetUpdateScheduler(private val widgets: WidgetDependencies)
         }.awaitAll().all { it }
     }
 
-    private fun installedIds(kind: KgsWidgetKind): IntArray =
+    fun installedIds(kind: KgsWidgetKind): IntArray =
         AppWidgetManager.getInstance(widgets.appContext)
             .getAppWidgetIds(ComponentName(widgets.appContext, kind.providerClass))
 

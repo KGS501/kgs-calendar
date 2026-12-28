@@ -74,6 +74,7 @@ internal class WidgetSnapshotLoader(
                 widgetDayGridRows(timeline, settings, nextTimeline, zoneId, today)
             } else emptyList(),
             allDayExpanded = state.day.isAllDayExpanded(appWidgetId),
+            startsAtTop = state.day.startsAtTop(appWidgetId),
         )
     }
 

@@ -160,7 +160,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # Bounded to what JVM tests can't show: real SQLite upgrades, and the Android parts of
-      # incoming intents, reminder launches and editor recreation. The UI-heavy suites stay local.
+      # incoming intents, reminder launches, editor recreation and the day widget's list. The UI-heavy suites stay local.
       - name: Run migration and smoke tests on an emulator
         timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@v2
@@ -172,7 +172,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             ./gradlew --no-daemon --max-workers=2 --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kgs.calendar.data.local.KgsDatabaseMigrationTest
-            ./gradlew --no-daemon --max-workers=2 --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kgs.calendar.MainActivityIntentFilterInstrumentedTest,com.kgs.calendar.reminder.ReminderLaunchInstrumentedTest,com.kgs.calendar.ui.EditorRecreationInstrumentedTest
+            ./gradlew --no-daemon --max-workers=2 --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kgs.calendar.MainActivityIntentFilterInstrumentedTest,com.kgs.calendar.reminder.ReminderLaunchInstrumentedTest,com.kgs.calendar.ui.EditorRecreationInstrumentedTest,com.kgs.calendar.widget.DayWidgetScrollInstrumentedTest
 
       - name: Upload integration test reports
         if: failure()

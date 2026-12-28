@@ -11,6 +11,7 @@ import com.kgs.calendar.widget.model.MonthNavStorage
 import com.kgs.calendar.widget.model.MonthNavSynchronizationDomain
 import com.kgs.calendar.widget.model.WidgetMonthNavigation
 import java.time.Clock
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -58,6 +59,9 @@ internal class WidgetMonthState(private val context: Context) {
     fun revision(appWidgetId: Int): Long =
         PreferencesMonthNavStorage(preferences()).read(appWidgetId)?.revision ?: 0L
 
+    /** The widgets that were paged away from today. */
+    fun away(): Set<Int> = preferences().idsWith(MONTH_PREFIX)
+
     fun clear(appWidgetId: Int) {
         synchronization.withWidgetLock(appWidgetId) {
             preferences().edit()
@@ -66,6 +70,8 @@ internal class WidgetMonthState(private val context: Context) {
                 .remove("$PAGE_PREFIX$appWidgetId")
                 .remove("$DIRECTION_PREFIX$appWidgetId")
                 .remove("$REVISION_PREFIX$appWidgetId")
+                .remove("$OLD_MONTH_PREFIX$appWidgetId")
+                .remove("$OLD_WEEK_ANCHOR_PREFIX$appWidgetId")
                 .commit()
         }
     }
@@ -75,8 +81,12 @@ internal class WidgetMonthState(private val context: Context) {
 
     private companion object {
         const val PREFS_NAME = "kgs_widget_state"
-        const val MONTH_PREFIX = "month_"
-        const val WEEK_ANCHOR_PREFIX = "month_week_anchor_"
+        const val MONTH_PREFIX = "month_away_"
+        const val WEEK_ANCHOR_PREFIX = "month_away_week_"
+
+        // Up to version 63 these also held the current month and week, and nobody can tell which ones do. Not read.
+        const val OLD_MONTH_PREFIX = "month_"
+        const val OLD_WEEK_ANCHOR_PREFIX = "month_week_anchor_"
         const val PAGE_PREFIX = "month_page_"
         const val DIRECTION_PREFIX = "month_direction_"
         const val REVISION_PREFIX = "month_revision_"
@@ -92,7 +102,7 @@ internal class WidgetMonthState(private val context: Context) {
             val updated = transform(readLocked(widgetId))
             check(
                 preferences.edit()
-                    .putString("$MONTH_PREFIX$widgetId", updated.month.toString())
+                    .putString("$MONTH_PREFIX$widgetId", updated.month?.toString())
                     .putString("$WEEK_ANCHOR_PREFIX$widgetId", updated.weekAnchor?.toString())
                     .putInt("$PAGE_PREFIX$widgetId", updated.page.coerceIn(0, 1))
                     .putInt("$DIRECTION_PREFIX$widgetId", updated.direction.coerceIn(-1, 1))
@@ -132,12 +142,11 @@ internal class WidgetMonthState(private val context: Context) {
         }
 
         private fun readLocked(widgetId: Int): MonthNavSnapshot? {
-            val month = preferences.getString("$MONTH_PREFIX$widgetId", null)
-                ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-                ?: return null
+            if (!preferences.contains("$REVISION_PREFIX$widgetId")) return null
             return MonthNavSnapshot(
                 widgetId = widgetId,
-                month = month,
+                month = preferences.getString("$MONTH_PREFIX$widgetId", null)
+                    ?.let { runCatching { YearMonth.parse(it) }.getOrNull() },
                 weekAnchor = preferences.getString("$WEEK_ANCHOR_PREFIX$widgetId", null)
                     ?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                 page = preferences.getInt("$PAGE_PREFIX$widgetId", 0).coerceIn(0, 1),
@@ -148,22 +157,40 @@ internal class WidgetMonthState(private val context: Context) {
     }
 }
 
+/** The ids of the widgets that have a value under [prefix]. */
+private fun SharedPreferences.idsWith(prefix: String): Set<Int> =
+    all.keys.mapNotNullTo(mutableSetOf()) { key -> key.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.toIntOrNull() }
+
 internal class WidgetDayState(private val context: Context) {
+    private val toStart = ConcurrentHashMap.newKeySet<Int>()
+
+    /** The day the widget was paged to, or the [fallback], today, which is never kept as a date. */
     fun day(appWidgetId: Int, fallback: LocalDate): LocalDate {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("$DAY_PREFIX$appWidgetId", null)
         return raw?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: fallback
     }
 
-    fun offset(appWidgetId: Int, days: Int) {
-        val current = day(appWidgetId, LocalDate.now())
+    fun offset(appWidgetId: Int, days: Int, today: LocalDate = LocalDate.now()) {
+        val target = day(appWidgetId, today).plusDays(days.toLong())
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString("$DAY_PREFIX$appWidgetId", current.plusDays(days.toLong()).toString())
+            .putString("$DAY_PREFIX$appWidgetId", target.takeUnless { it == today }?.toString())
             .apply()
     }
 
+    /** The widgets that were paged away from today. */
+    fun away(): Set<Int> = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).idsWith(DAY_PREFIX)
+
+    /** Whether the hours have to start at the top again. A launcher keeps the place a list was scrolled to. */
+    fun startsAtTop(appWidgetId: Int): Boolean = appWidgetId in toStart
+
+    fun markAtTop(appWidgetId: Int) {
+        toStart -= appWidgetId
+    }
+
     fun resetToToday(appWidgetId: Int) {
+        toStart += appWidgetId
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove("$DAY_PREFIX$appWidgetId")
@@ -215,9 +242,11 @@ internal class WidgetDayState(private val context: Context) {
     }
 
     fun clear(appWidgetId: Int) {
+        toStart -= appWidgetId
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove("$DAY_PREFIX$appWidgetId")
+            .remove("$OLD_DAY_PREFIX$appWidgetId")
             .remove("$INITIAL_SCROLL_PREFIX$appWidgetId")
             .remove("$INITIALIZED_PREFIX$appWidgetId")
             .remove("$ALL_DAY_EXPANDED_PREFIX$appWidgetId")
@@ -226,7 +255,10 @@ internal class WidgetDayState(private val context: Context) {
 
     private companion object {
         const val PREFS_NAME = "kgs_widget_state"
-        const val DAY_PREFIX = "day_"
+        const val DAY_PREFIX = "day_away_"
+
+        // Up to version 63 this also held today's date. Not read, as for the months.
+        const val OLD_DAY_PREFIX = "day_"
         const val INITIAL_SCROLL_PREFIX = "day_initial_scroll_v10_ordered_"
         const val INITIALIZED_PREFIX = "day_initialized_v14_ordered_"
         const val ALL_DAY_EXPANDED_PREFIX = "day_all_day_expanded_"
