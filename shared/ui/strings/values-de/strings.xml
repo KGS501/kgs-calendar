@@ -120,16 +120,8 @@
     <string name="news_day_body">In der Tagesansicht rücken überlappende Karten auseinander und stehen nebeneinander, solange der Platz reicht.</string>
     <string name="news_battery">Schont den Akku</string>
     <string name="news_battery_body">Das Pulsieren wichtiger Aufgaben braucht jetzt viel weniger Strom.</string>
-    <string name="news_series">Einzelne Tage zurückholen</string>
-    <string name="news_series_body">Lösche ein paar Tage eines wiederkehrenden Termins und stelle jeden davon unter „Zuletzt gelöscht“ wieder her.</string>
-    <string name="news_overlap">Überschneidungen klar erkennen</string>
-    <string name="news_overlap_body">Wo sich zwei Karten überschneiden, trennt sie jetzt ein schmaler Spalt.</string>
-    <string name="news_selection">Deine Auswahl bleibt</string>
-    <string name="news_selection_body">Ausgewählte Karten bleiben auch im Fokusmodus sichtbar, bis du mit ihnen fertig bist.</string>
     <string name="news_windows">Fenster, die gleiten</string>
     <string name="news_windows_body">Schwebende Fenster folgen deinem Mauszeiger weich und weichen dem Termin aus, den du bearbeitest.</string>
-    <string name="news_shortcuts">Tastenkürzel ohne Konflikte</string>
-    <string name="news_shortcuts_body">Die Einstellungen zeigen, wenn zwei Aktionen dasselbe Kürzel haben. Du kannst eines davon ändern oder zurücksetzen.</string>
     <string name="news_done">Verstanden</string>
     <string name="desktop_resize">Bereichsbreite ändern</string>
     <string name="desktop_pin_short">Aufgaben anheften</string>

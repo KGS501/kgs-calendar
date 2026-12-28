@@ -1,11 +1,13 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -37,6 +41,7 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,12 +51,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -60,6 +68,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.kgs.calendar.ui.platform.dialogAboveKeyboard
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /*
  * Popups share one look with the settings and the editor: a plain surface with large rounding,
@@ -293,7 +304,8 @@ fun DialogChoiceRow(
 
 /**
  * A segmented control without outlines: the options sit on a tinted track and the chosen one is
- * a pill with the color of a switch that is on. Used for short exclusive choices.
+ * a pill with the color of a switch that is on. The pill slides to a new choice, and the labels'
+ * colors follow it. Used for short exclusive choices.
  */
 @Composable
 fun <T> DialogSegmentedControl(
@@ -303,39 +315,79 @@ fun <T> DialogSegmentedControl(
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val selectedColor = selectedSegmentColor()
+    val index = options.indexOf(selected)
+    val position = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
+    // Nothing may be chosen yet; the pill then fades in at the first choice.
+    val presence = remember { Animatable(if (index < 0) 0f else 1f) }
+    LaunchedEffect(index) {
+        if (index < 0) {
+            presence.animateTo(0f, tween(MotionShort, easing = MotionStandard))
+        } else {
+            if (presence.value == 0f) position.snapTo(index.toFloat())
+            launch { presence.animateTo(1f, tween(MotionShort, easing = MotionStandard)) }
+            position.animateTo(index.toFloat(), tween(MotionLong, easing = MotionEmphasized))
+        }
+    }
     val selectedText = selectedSegmentContentColor()
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(editorSectionColor())
             .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (isSelected) selectedColor else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelected(option) }
-                    .padding(horizontal = 8.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label(option),
-                    color = if (isSelected) selectedText else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
+        SlidingSegmentPill(options.size, position = { position.value }, alpha = { presence.value }, gap = 4.dp)
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEachIndexed { i, option ->
+                // How much of the pill lies under this label.
+                val share = (1f - abs(position.value - i)).coerceIn(0f, 1f) * presence.value
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .selectable(selected = i == index, role = Role.Tab) { onSelected(option) }
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label(option),
+                        color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, selectedText, share),
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = if (share >= 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * The pill behind the chosen one of [count] equally wide segments. [position] is the segment it lies
+ * under, with fractions while it slides. It takes the size of the segments beside it in the box.
+ */
+@Composable
+fun BoxScope.SlidingSegmentPill(count: Int, position: () -> Float, alpha: () -> Float = { 1f }, gap: Dp = 0.dp) {
+    // Sized in the same pass as the segments, so the pill shows from the first frame.
+    Box(
+        Modifier
+            .matchParentSize()
+            .layout { measurable, constraints ->
+                // Asked for its intrinsic width, the box has unbounded constraints; the pill adds nothing.
+                if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) return@layout layout(0, 0) {}
+                val space = gap.roundToPx()
+                val segment = (constraints.maxWidth - space * (count - 1)) / count
+                val pill = measurable.measure(Constraints.fixed(segment, constraints.maxHeight))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    pill.placeRelative((position() * (segment + space)).roundToInt(), 0)
+                }
+            }
+            .graphicsLayer { this.alpha = alpha() }
+            .clip(RoundedCornerShape(18.dp))
+            .background(selectedSegmentColor()),
+    )
 }
 
 /** A filled text field without an outline, for numbers and short input inside popups. */
