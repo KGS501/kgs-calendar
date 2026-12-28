@@ -1,11 +1,35 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Android draws the start window from this theme before the app runs, so it follows the system's dark mode. -->
     <style name="Theme.KgsCalendar" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">@color/launcher_fg</item>
-        <item name="android:navigationBarColor">@android:color/white</item>
-        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowBackground">@color/startup_bg</item>
+        <item name="android:navigationBarColor">@color/startup_bg</item>
+        <item name="android:statusBarColor">@color/startup_bg</item>
+        <item name="android:windowLightStatusBar">@bool/startup_light</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/startup_light</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/startup_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/kgs_splash_icon</item>
+    </style>
+
+    <!-- Start windows for the app's own light or dark setting, see StartWindowTheme.kt. -->
+    <style name="Theme.KgsCalendar.StartLight">
+        <item name="android:windowBackground">@color/startup_bg_light</item>
+        <item name="android:navigationBarColor">@color/startup_bg_light</item>
+        <item name="android:statusBarColor">@color/startup_bg_light</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/startup_bg_light</item>
+    </style>
+
+    <style name="Theme.KgsCalendar.StartDark">
+        <item name="android:windowBackground">@color/startup_bg_dark</item>
+        <item name="android:navigationBarColor">@color/startup_bg_dark</item>
+        <item name="android:statusBarColor">@color/startup_bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/startup_bg_dark</item>
     </style>
 
     <style name="WidgetMonthDynamicChipContainer">
