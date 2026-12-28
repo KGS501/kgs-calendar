@@ -340,6 +340,8 @@ fun TimelineView(
     // the multi-day window it morphs within. Non-null only while that morph is playing; it zooms
     // the pager around the day's column. Cleared when the column-count animation settles.
     var morphContext by remember { mutableStateOf<DayMorphContext?>(null) }
+    // The day that was selected when the morph began. Another one was chosen since, and stays.
+    var selectedBeforeMorph by remember { mutableStateOf(state.selectedDate) }
     // The morph has reached its end: the pager takes on its new layout, one frame before the rest of
     // the timeline goes by the pager again.
     var morphLanded by remember { mutableStateOf(false) }
@@ -699,10 +701,12 @@ fun TimelineView(
         if (ctx != null && morphArrived) {
             programmaticTargetPage = ctx.targetAnchorDate.toDayPage()
             morphLanded = true
-            if (state.selectedDate != ctx.targetSelectedDate) {
+            if (state.selectedDate != ctx.targetSelectedDate && state.selectedDate == selectedBeforeMorph) {
                 // Commit the selected date only after the visual morph has reached its target.
                 // Updating it at tap-time makes middle/right columns relocate to the pager's
                 // left edge before their expansion animation begins.
+                // Nobody chose this day: a morph that is turned around now still leads back.
+                selectedBeforeMorph = ctx.targetSelectedDate
                 onDateSelected(ctx.targetSelectedDate)
                 return@LaunchedEffect
             }
@@ -927,6 +931,7 @@ fun TimelineView(
     // animation in the next one: days that come into view are composed before anything moves.
     suspend fun startMorph(context: DayMorphContext, onStart: () -> Unit = {}) {
         val alreadyMorphing = morphContext != null
+        if (!alreadyMorphing) selectedBeforeMorph = state.selectedDate
         morphContext = context
         morphLanded = false
         programmaticTargetPage = context.days.first().toDayPage()
