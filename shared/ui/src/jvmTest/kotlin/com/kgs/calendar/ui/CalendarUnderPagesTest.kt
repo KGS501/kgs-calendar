@@ -4,6 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -19,6 +25,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.ui.shell.CalendarShellUiState
 import com.kgs.calendar.ui.shell.CalendarUnderPages
+import com.kgs.calendar.ui.shell.HiddenCalendarCalmMillis
+import com.kgs.calendar.ui.shell.calmWhileHidden
 import com.kgs.calendar.ui.shell.initialEditorSchedule
 import kotlinx.datetime.LocalDate
 import javax.swing.SwingUtilities
@@ -66,17 +74,48 @@ class CalendarUnderPagesTest {
         }
     }
 
+    /** Changing what nobody sees held up the control that was tapped, and leaving must not show the old state. */
+    @Test
+    fun theHiddenCalendarChangesOnlyOnceItIsCalmAndIsUpToDateWhenThePageLeaves() {
+        var latest by mutableStateOf("Monday")
+        var hidden by mutableStateOf(false)
+        val drawn = mutableListOf<String>()
+        inScene({ Text(calmWhileHidden(latest, hidden).also { if (drawn.lastOrNull() != it) drawn += it }) }) {
+            fun change(block: () -> Unit) {
+                block()
+                Snapshot.sendApplyNotifications()
+                frame()
+            }
+            change { latest = "Sunday" }
+            assertEquals(listOf("Monday", "Sunday"), drawn, "seen, it changes at once")
+            change { hidden = true }
+            change { latest = "Saturday" }
+            assertEquals(listOf("Monday", "Sunday"), drawn, "hidden, it waits")
+            Thread.sleep(HiddenCalendarCalmMillis + 300)
+            change {}
+            assertEquals(listOf("Monday", "Sunday", "Saturday"), drawn, "calm, it catches up")
+            change { latest = "Monday" }
+            change { hidden = false }
+            assertEquals(listOf("Monday", "Sunday", "Saturday", "Monday"), drawn, "when the page starts to leave")
+        }
+    }
+
     private var time = 0L
 
-    private fun scene(test: ImageComposeScene.() -> Unit) = SwingUtilities.invokeAndWait {
-        val scene = ImageComposeScene(200, 200, Density(1f)) {
+    private fun scene(test: ImageComposeScene.() -> Unit) = inScene(
+        {
             Column {
                 CalendarUnderPages(shell) {
                     Box(Modifier.size(90.dp).testTag("calendar").clickable {}) { Box(Modifier.size(40.dp).testTag("day").clickable {}) }
                 }
             }
             Box(Modifier.size(20.dp).testTag("page").clickable {})
-        }
+        },
+        test,
+    )
+
+    private fun inScene(content: @Composable () -> Unit, test: ImageComposeScene.() -> Unit) = SwingUtilities.invokeAndWait {
+        val scene = ImageComposeScene(200, 200, Density(1f)) { content() }
         try {
             scene.frame()
             scene.test()

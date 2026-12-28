@@ -33,6 +33,7 @@ import com.kgs.calendar.ui.model.occurrenceStartForEdit
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.shell.CalendarUnderPages
+import com.kgs.calendar.ui.shell.calmWhileHidden
 import com.kgs.calendar.ui.shell.eventDraftColor
 import com.kgs.calendar.ui.shell.newEventSchedule
 import com.kgs.calendar.ui.shell.newTaskSchedule
@@ -90,6 +91,12 @@ fun CalendarAppContent(
         if (tooltips != null) DesktopTooltipHost(tooltips)
     }
 }
+
+/** What the calendar under the pages shows. */
+private data class CalendarContent(
+    val state: CalendarUiState,
+    val renderState: CalendarUiState,
+)
 
 @Composable
 private fun CalendarAppBody(
@@ -408,6 +415,15 @@ private fun CalendarAppBody(
         if (shell.creationSheet == null) replacementOfEditor = null
     }
 
+    // The calendar's own callbacks stay the same objects, so that it is left alone while its state is.
+    val currentSelectView by rememberUpdatedState<(CalendarViewMode) -> Unit> { selectCalendarView(it) }
+    val currentCreateEvent by rememberUpdatedState<(LocalDate) -> Unit> { openEventCreation(it) }
+    val currentCreateTask by rememberUpdatedState<(LocalDate, Boolean, SheetOrigin) -> Unit> { date, useTaskDefaults, origin ->
+        openTaskCreation(date, scheduledForDay = false, useTaskDefaults = useTaskDefaults, origin = origin)
+    }
+    val currentCloseSearch by rememberUpdatedState<() -> Unit> { closeSearch() }
+    val calendar = calmWhileHidden(CalendarContent(state, renderState), shell.calendarHidden)
+
     CompositionLocalProvider(
         LocalPendingMutations provides state.pendingMutationItems,
         LocalExitingResourceHrefs provides exitingResourceHrefs,
@@ -415,19 +431,16 @@ private fun CalendarAppBody(
         CalendarUnderPages(shell) {
             CalendarAppScaffold(
                 viewModel = viewModel,
-                state = state,
-                renderState = renderState,
+                state = calendar.state,
+                renderState = calendar.renderState,
                 shell = shell,
-                problemItems = problemItems,
                 today = today,
                 defaultWireframeColor = defaultWireframeColor,
                 foregroundRecenterRequest = foregroundRecenterRequest,
-                onViewSelected = { selectCalendarView(it) },
-                onCreateEvent = { openEventCreation(it) },
-                onCreateTask = { date, useTaskDefaults, origin ->
-                    openTaskCreation(date, scheduledForDay = false, useTaskDefaults = useTaskDefaults, origin = origin)
-                },
-                onCloseSearch = ::closeSearch,
+                onViewSelected = { currentSelectView(it) },
+                onCreateEvent = { currentCreateEvent(it) },
+                onCreateTask = { date, useTaskDefaults, origin -> currentCreateTask(date, useTaskDefaults, origin) },
+                onCloseSearch = { currentCloseSearch() },
             )
         }
     }
