@@ -705,6 +705,8 @@ fun TimelineView(
                 // Commit the selected date only after the visual morph has reached its target.
                 // Updating it at tap-time makes middle/right columns relocate to the pager's
                 // left edge before their expansion animation begins.
+                // Nobody chose this day: a morph that is turned around now still leads back.
+                selectedBeforeMorph = ctx.targetSelectedDate
                 onDateSelected(ctx.targetSelectedDate)
                 return@LaunchedEffect
             }

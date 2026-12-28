@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui
 
+import androidx.compose.ui.geometry.Offset
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.minusDays
 import com.kgs.calendar.time.plusDays
@@ -80,6 +81,30 @@ class DayMoveTest {
                 val case = "week $week, to $to, $days days in frame $frame"
                 if (scene.state.selectedDate != chosen) problems += "$case: ${scene.state.selectedDate} and not $chosen"
                 if (scene.offsetOfSelectedDay() != 0) problems += "$case: it is at ${scene.offsetOfSelectedDay()}"
+            }
+        }
+        assertEquals(emptyList(), problems)
+    }
+
+    /** The day a zoom has just opened wasn't chosen by anyone: turned around, it leads back to the days from before. */
+    @Test
+    fun aZoomTurnedAroundAtItsEndLeadsBack() {
+        val problems = mutableListOf<String>()
+        for (later in 0..3) TimelineScene(emptyList(), today).use { scene ->
+            scene.state = scene.state.copy(weekViewEnabled = false, fullWeekSwipeEnabled = false)
+            scene.settle(40).close()
+            val header = Offset(620f, 24f)
+            scene.click(header)
+            var frames = 0
+            while (scene.state.selectedDate == today && frames++ < 60) scene.render()
+            assertEquals(today.plusDays(1), scene.state.selectedDate)
+            repeat(later) { scene.render() }
+            scene.click(header)
+            val places = List(80) { scene.render(); scene.offsetOfSelectedDay() }.distinct()
+            // A zoom that was over already begins anew and stays on the opened day.
+            val stayed = later > 0 && places == listOf(0)
+            if (!stayed && (scene.state.selectedDate != today || places.last() != 0)) {
+                problems += "$later frames later: ${scene.state.selectedDate}, moved over $places"
             }
         }
         assertEquals(emptyList(), problems)
