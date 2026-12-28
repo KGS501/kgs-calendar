@@ -41,4 +41,24 @@ class DayMoveTest {
         }
         assertEquals(emptyList(), problems)
     }
+
+    /** The saved view may be there before the saved day: the zoom to it must not choose the day it began on. */
+    @Test
+    fun theOneDayViewStartsOnTheSavedDay() {
+        val problems = mutableListOf<String>()
+        for (dayLater in 0..3) TimelineScene(emptyList(), today).use { scene ->
+            scene.startScreenShown = true
+            scene.settle(3).close()
+            val saved = today.minusDays(4)
+            scene.state = scene.state.copy(selectedView = CalendarViewMode.Day)
+            repeat(dayLater) { scene.frame().close() }
+            scene.state = scene.state.copy(selectedDate = saved)
+            scene.settle(5).close()
+            scene.startScreenShown = false
+            scene.settle().close()
+            val shown = scene.state.selectedDate
+            if (shown != saved) problems += "$dayLater frames after the view: $shown and not $saved"
+        }
+        assertEquals(emptyList(), problems)
+    }
 }

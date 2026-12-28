@@ -1011,7 +1011,7 @@ fun TimelineView(
         val betweenTimelines = previousView == CalendarViewMode.Day || previousView == CalendarViewMode.ThreeDay
         val playing = morphContext
         val context = when {
-            !betweenTimelines || rawDayViewportWidthPx <= 0 -> null
+            !betweenTimelines || rawDayViewportWidthPx <= 0 || startsUp() -> null
             playing != null -> reversedMorph(playing)
             // A week has its first day selected, unless the user chose another one, say in the small calendar.
             selectedView == CalendarViewMode.Day -> expandDraftMorph() ?: expandMorph(
