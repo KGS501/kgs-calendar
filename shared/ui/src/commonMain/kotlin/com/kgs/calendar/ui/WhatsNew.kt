@@ -54,8 +54,7 @@ internal fun WhatsNewDialog(onDismiss: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("KGS Calendar  " + SettingsStore.WHATS_NEW_RELEASE, color = colors.onPrimaryContainer,
-                                fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            ReleaseName(colors.onPrimaryContainer)
                             Text(stringResource(Res.string.whats_new), Modifier.semantics { heading() },
                                 color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold,
                                 fontSize = 26.sp, lineHeight = 31.sp)
@@ -107,6 +106,16 @@ internal fun WhatsNewDialog(onDismiss: () -> Unit) {
                     Text(stringResource(Res.string.news_done))
                 }
             }
+        }
+    }
+}
+
+/** The app and its release. With large text the release goes on a line of its own; as one text it broke after "V.". */
+@Composable
+internal fun ReleaseName(color: Color) {
+    FlowRow(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (part in listOf("KGS Calendar", SettingsStore.WHATS_NEW_RELEASE)) {
+            Text(part, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

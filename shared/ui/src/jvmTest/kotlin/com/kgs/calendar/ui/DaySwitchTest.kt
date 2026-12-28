@@ -37,6 +37,11 @@ class DaySwitchTest {
     private val pink = 0xFFD81B60.toInt()
     private val teal = 0xFF00897B.toInt()
 
+    private companion object {
+        /** How long a switch takes at the most, with its first and last frames, which don't move. */
+        const val SwitchFrames = 34
+    }
+
     private class Device(val name: String, val chrome: CalendarChrome, val width: Int, val height: Int, val days: Int, val landscape: Boolean = true)
 
     private val devices = listOf(
@@ -141,6 +146,45 @@ class DaySwitchTest {
                 }
             }
         }
+    }
+
+    /**
+     * The month opens out of the day, or the day out of the month, and a switch is still running or has just ended.
+     * Once the switch is over, everything is where it would be without one.
+     */
+    @Test
+    fun theMonthTransitionWorksDuringAndRightAfterASwitch() = onEachDevice { device ->
+        // Drawing the month takes long, so one moment on each of two devices has to do.
+        val between = when (device.name) {
+            "tablet" -> 10
+            "phone" -> SwitchFrames - 2
+            else -> return@onEachDevice
+        }
+        val events = (-7..14).flatMap { overlapping(wednesday.plusDays(it)).toList() }.toTypedArray()
+        device.scene(CalendarViewMode.ThreeDay, *events).use { switched -> device.scene(CalendarViewMode.Day, *events).use { steady ->
+            fun both(view: CalendarViewMode, frames: Int, compareFrom: Int) {
+                for (scene in listOf(switched, steady)) scene.state = scene.state.copy(selectedView = view)
+                for (frame in 0 until frames) {
+                    if (frame < compareFrom || frame % 4 != 0) { switched.render(); steady.render(); continue }
+                    switched.frame().use { a -> steady.frame().use { b ->
+                        assertTrue(a.distanceTo(b) <= 2, "${device.name}: frame $frame to $view differs, $between frames after the start of a switch")
+                    } }
+                }
+            }
+            both(CalendarViewMode.Day, between, compareFrom = between)
+            both(CalendarViewMode.Month, 40, compareFrom = SwitchFrames - between)
+            both(CalendarViewMode.Day, 40, compareFrom = 0)
+        } }
+        // The other way round: the days start to move while the day still opens out of the month.
+        device.scene(CalendarViewMode.Month, *events).use { switched -> device.scene(CalendarViewMode.ThreeDay, *events).use { steady ->
+            switched.state = switched.state.copy(selectedView = CalendarViewMode.Day)
+            repeat(between) { switched.render() }
+            switched.state = switched.state.copy(selectedView = CalendarViewMode.ThreeDay)
+            repeat(SwitchFrames * 2) { switched.render() }
+            switched.frame().use { a -> steady.frame().use { b ->
+                assertTrue(a.distanceTo(b) <= 2, "${device.name}: the days differ after a switch, $between frames after the day opened out of the month")
+            } }
+        } }
     }
 
     @Test
