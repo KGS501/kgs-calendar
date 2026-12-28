@@ -116,7 +116,11 @@
     <string name="sidebar_order_help">Drag the handles to reorder. The sidebar and calendar pickers use this order. Calendars stay in their group; change groups in the group settings.</string>
     <string name="whats_new">What’s new</string>
     <string name="news_tablet">Made for tablets</string>
-    <string name="news_tablet_body">Tablets and unfolded phones keep your calendars and tasks beside the calendar. Pin the columns you need and drag their edges. Upright and sideways each remember their own layout.</string>
+    <string name="news_tablet_body">Tablets and unfolded phones keep your calendars and tasks beside the calendar. Pin the columns you need, drag their edges, and switch views right in the header. Upright and sideways each remember their own layout.</string>
+    <string name="news_day">Full days, clearly laid out</string>
+    <string name="news_day_body">In the day view, overlapping cards slide apart and stand next to each other as long as there is room.</string>
+    <string name="news_battery">Easier on the battery</string>
+    <string name="news_battery_body">The pulse of important tasks now needs much less power.</string>
     <string name="news_series">Bring back single days</string>
     <string name="news_series_body">Delete a few days of a repeating event, and restore each of them from Recently deleted.</string>
     <string name="news_overlap">Clearer overlaps</string>

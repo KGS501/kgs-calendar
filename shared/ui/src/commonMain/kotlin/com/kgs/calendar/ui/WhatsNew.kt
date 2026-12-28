@@ -7,11 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.TabletMac
+import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -86,12 +88,19 @@ internal fun WhatsNewDialog(onDismiss: () -> Unit) {
                         Highlight(Icons.Default.TabletMac, colors.primaryContainer, colors.onPrimaryContainer,
                             stringResource(Res.string.news_tablet), stringResource(Res.string.news_tablet_body))
                     }
+                    Highlight(Icons.Default.ViewDay, colors.tertiaryContainer, colors.onTertiaryContainer,
+                        stringResource(Res.string.news_day), stringResource(Res.string.news_day_body))
                     Highlight(Icons.Default.RestoreFromTrash, colors.secondaryContainer, colors.onSecondaryContainer,
                         stringResource(Res.string.news_series), stringResource(Res.string.news_series_body))
                     Highlight(Icons.Outlined.CenterFocusStrong, colors.primaryContainer, colors.onPrimaryContainer,
                         stringResource(Res.string.news_selection), stringResource(Res.string.news_selection_body))
                     Highlight(Icons.Default.Layers, colors.tertiaryContainer, colors.onTertiaryContainer,
                         stringResource(Res.string.news_overlap), stringResource(Res.string.news_overlap_body))
+                    // Windows already drew the pulse less often.
+                    if (!PlatformFeatures.isWindows) {
+                        Highlight(Icons.Default.BatteryChargingFull, colors.secondaryContainer, colors.onSecondaryContainer,
+                            stringResource(Res.string.news_battery), stringResource(Res.string.news_battery_body))
+                    }
                 }
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
