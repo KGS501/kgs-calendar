@@ -484,6 +484,9 @@ class TabletLayoutTest {
     fun theSettingsListBreaksNoWords() {
         for (width in listOf(600, 730)) for (fontScale in listOf(1f, 1.3f, 1.5f)) {
             tablet(width, 757, fontScale, AppLanguageMode.German) {
+                // The nodes include the hidden calendar. In narrow day columns its titles may break, which depends on the weekday.
+                select(CalendarViewMode.Agenda)
+                awaitTaggedLike("agenda-row-")
                 tap(Res.string.menu)
                 settle()
                 where(Res.string.app_settings.text(locale)).center.let { tap(it.x, it.y) }
