@@ -59,7 +59,7 @@ class TimelineOverlapInstrumentedTest {
             KgsCalendarTheme(darkTheme = false) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     DayTimedColumn(
-                        day = day, hourHeightDp = 76f, dayWidthPx = constraints.maxWidth.toFloat(),
+                        day = day, hourHeightDp = 76f, dayWidthPx = { constraints.maxWidth.toFloat() },
                         taskColorMode = TaskColorMode.Collection, events = events, tasks = tasks,
                         draftEvent = null, onDraftEventChanged = {}, onDraftInteraction = {}, onDraftTap = {},
                         timeScroll = rememberScrollState(), gridViewportHeightPx = constraints.maxHeight,

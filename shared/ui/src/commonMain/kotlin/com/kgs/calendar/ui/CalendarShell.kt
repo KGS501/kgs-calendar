@@ -581,14 +581,14 @@ fun CalendarShell(
                 fillHeight = tabletopOverviewPresentation,
                 onVerticalDismissDrag = if (dismissibleSideBySide) ::applyMonthOverviewDismissDrag else null,
                 onVerticalDismissEnd = if (dismissibleSideBySide) ::settleMonthOverviewDismissDrag else null,
-                onDaySelected = { day ->
+                onDaySelected = rememberHandler { day: LocalDate ->
                     overviewMonthText = YearMonth.from(day).toString()
                     if (state.selectedView == CalendarViewMode.Agenda) {
                         requestAgendaNavigation(day)
                     }
                     onDateSelected(day)
                 },
-                onMonthSelected = { month ->
+                onMonthSelected = rememberHandler { month: YearMonth ->
                     val selection = monthOverviewSelectionPlan(month, state.selectedView)
                     overviewMonthText = month.toString()
                     selection.agendaScrollTargetDate?.let { targetDate ->

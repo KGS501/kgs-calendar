@@ -442,7 +442,7 @@ private fun MonthGrid(
                         val markers = markersByDay[day]
                         MonthDayCell(
                             day = day,
-                            colors = markers?.colors.orEmpty().map(::Color),
+                            colors = remember(markers) { markers?.colors.orEmpty().map(::Color) },
                             hasMore = markers?.hasMore == true,
                             isToday = day == LocalCalendarTimeSnapshot.current.today,
                             isSelectedStart = day == selectedStart,
