@@ -13,6 +13,7 @@ NON_BUILD_FILES = {
     ".github/FUNDING.yml", ".gitignore",
     "tools/generate_play_store_feature_graphic.py",
     "tools/play_publisher.py", "tools/test_play_publisher.py", "tools/test_nextcloud.py",
+    "tools/microsoft_store.py", "tools/test_microsoft_store.py",
 }
 
 
