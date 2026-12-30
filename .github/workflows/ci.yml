@@ -38,6 +38,9 @@ jobs:
       - name: Test Play publishing tools
         run: python3 -m unittest discover -s tools -p 'test_play_publisher.py' -v
 
+      - name: Test Microsoft Store publishing tools
+        run: python3 -m unittest discover -s tools -p 'test_microsoft_store.py' -v
+
       - name: Select affected builds
         id: select
         env:

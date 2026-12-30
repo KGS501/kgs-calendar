@@ -20,6 +20,10 @@ on:
         description: Publish the store-package of this earlier run (its run ID) instead of building one
         required: false
         default: ''
+      whats_new:
+        description: English "What's new" for the Store, only with production (empty keeps the last one's)
+        required: false
+        default: ''
   pull_request:
     paths:
       - 'desktopApp/**'
@@ -146,7 +150,21 @@ jobs:
       # The "Internal testing 2" package flight, for the group "KGS internal testers". It replaced
       # "Internal testing" (8dd058f0-…), whose stuck 2.1.3.0 submission Partner Center would not delete.
       STORE_FLIGHT_ID: 226c232d-8232-47e9-8fe1-61796970f476
+      # Only ever read from the environment: put into a script, the text could run as a command.
+      WHATS_NEW: ${{ inputs.whats_new }}
     steps:
+      - name: Refuse a text outside production
+        if: inputs.whats_new != '' && inputs.publish != 'production'
+        shell: pwsh
+        run: throw 'whats_new only works with publish=production'
+
+      - name: Get the publishing script
+        if: inputs.whats_new != ''
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+          persist-credentials: false
+
       - name: Get the Store package
         uses: actions/download-artifact@v4
         with:
@@ -167,14 +185,27 @@ jobs:
           --clientId "${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}"
           --clientSecret "${{ secrets.AZURE_AD_APPLICATION_SECRET }}"
 
+      # Before the upload, as the CLI would delete a pending submission to make its own.
+      - name: Check the text and that no submission is pending
+        if: inputs.whats_new != ''
+        shell: pwsh
+        env: &store-secrets
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+        run: python tools/microsoft_store.py check
+
+      # With a text the package only goes into a draft here, and the two steps below do the rest.
       - name: Upload and submit to certification
         shell: pwsh
         run: |
           $package = Get-ChildItem store-package -Filter *.msix | Select-Object -First 1
           "Publishing $($package.Name) to ${{ inputs.publish }}"
           # Given the package itself, the CLI doesn't look for a source project; the ~130 MB upload
-          # gets 30 minutes.
-          $common = @($package.FullName, '--appId', $env:STORE_APP_ID, '--uploadTimeout', '1800', '--verbose')
+          # gets 30 minutes. No --verbose: it prints the upload address, with which anyone reading this
+          # public log could replace the package for a day.
+          $common = @($package.FullName, '--appId', $env:STORE_APP_ID, '--uploadTimeout', '1800')
+          if ($env:WHATS_NEW) { $common += '--noCommit' }
           Push-Location $package.DirectoryName
           if ('${{ inputs.publish }}' -eq 'flight') {
             msstore publish @common --flightId $env:STORE_FLIGHT_ID
@@ -183,3 +214,16 @@ jobs:
           }
           Pop-Location
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Set What's new and read it back
+        if: inputs.whats_new != ''
+        id: draft
+        shell: pwsh
+        env: *store-secrets
+        run: python tools/microsoft_store.py whats-new --package store-package
+
+      - name: Submit the draft to certification
+        if: inputs.whats_new != ''
+        shell: pwsh
+        env: *store-secrets
+        run: python tools/microsoft_store.py submit --package store-package --submission "${{ steps.draft.outputs.submission }}"

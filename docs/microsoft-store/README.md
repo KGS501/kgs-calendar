@@ -140,12 +140,24 @@ listed there.
 
 The owner decides when a beta is ready; nobody promotes it without them.
 
-1. Run the workflow with **publish** set to `production` and **source_ref** set to the tested tag.
+1. Run the workflow with **publish** set to `production`, **package_run** set to the run that built the
+   beta for the flight, and **whats_new** set to the English text for the Store (at most 1500
+   characters, a line end counts as two). That ships the very file the testers have; a new build of the
+   same tag would be another file under the same version. Without **whats_new** the Store keeps showing
+   the last update's text.
+
+   ```sh
+   gh workflow run windows-store.yml --ref main -f publish=production -f package_run=<run ID> \
+     -f whats_new="$(cat whats-new.txt)"
+   ```
+
    The publish step waits in the `store-production` environment until the owner approves it on the
-   run's page in GitHub; then it uploads the package as a production update and submits it. Change
-   "What's new" in Partner Center first if it should say something new. Or, in Partner Center, open
-   **Internal testing 2** and make its package available to everyone (Partner Center calls this
-   creating a submission from the flight).
+   run's page in GitHub. With a text it then stops if a production submission is already pending,
+   uploads the package into a draft, sets the text, reads it back and only then submits. If it stops
+   before that, production stays as it is, but the draft remains: delete it in Partner Center before
+   the next try. Don't start a second run on `main` meanwhile, it cancels this one.
+   Or, in Partner Center, open **Internal testing 2** and make its package available to everyone
+   (Partner Center calls this creating a submission from the flight).
 2. Or ship a final build of its own in a normal update submission (see above). Mind the numbers: a
    final V.2.0.2 maps to 2.0.200, *below* its betas (V.2.0.2-1 is 2.0.201), so it can't replace a
    published beta package. Either promote the tested beta's package as in step 1, or give the final
