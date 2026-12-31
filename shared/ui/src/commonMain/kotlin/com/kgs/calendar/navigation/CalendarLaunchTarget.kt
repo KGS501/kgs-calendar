@@ -2,6 +2,7 @@ package com.kgs.calendar.navigation
 
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
+import com.kgs.calendar.data.settings.inSafeRange
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
 import com.kgs.calendar.domain.model.CalendarViewMode
 import kotlinx.datetime.LocalDate
@@ -53,7 +54,9 @@ data class CalendarLaunchTarget(
             val json = JSONObject(value)
             if (json.optInt(KEY_VERSION, -1) != CODEC_VERSION) return null
             val action = CalendarLaunchAction.fromWireName(json.getString(KEY_ACTION)) ?: return null
-            val date = json.stringOrNull(KEY_DATE)?.let(LocalDate::parse)
+            val date = json.stringOrNull(KEY_DATE)?.let { encoded ->
+                LocalDate.parse(encoded).inSafeRange() ?: return null
+            }
             val viewMode = json.stringOrNull(KEY_VIEW_MODE)?.let { encoded ->
                 CalendarViewMode.entries.firstOrNull { it.name == encoded } ?: return null
             }

@@ -91,6 +91,12 @@ internal object CommonIcal {
         }
     }.getOrNull()
 
+    private const val MAX_VTIMEZONE_OBSERVANCES = 32
+    private const val MAX_VTIMEZONE_ONSETS_PER_OBSERVANCE = 1_000
+    private const val MAX_VTIMEZONE_TOTAL_ONSETS = 4_000
+    // Outlook VTIMEZONE rules start in year 1601 (~430 years * 366 days ~= 160k work units).
+    private const val VTIMEZONE_RRULE_WORK_BUDGET = 500_000L
+
     /**
      * Offsets of a `VTIMEZONE` from its STANDARD/DAYLIGHT observances: at any instant the latest
      * onset before it decides (onsets are DTSTART, RDATEs and RRULE dates in TZOFFSETFROM time).
@@ -99,11 +105,15 @@ internal object CommonIcal {
         val lines = unfold(block)
         data class Observance(val onsets: List<Long>, val offsetTo: Int)
         val observances = mutableListOf<Observance>()
+        var totalOnsets = 0
         var current: MutableMap<String, MutableList<String>>? = null
         for (line in lines) {
             val upper = line.uppercase()
             when {
-                upper == "BEGIN:STANDARD" || upper == "BEGIN:DAYLIGHT" -> current = mutableMapOf()
+                upper == "BEGIN:STANDARD" || upper == "BEGIN:DAYLIGHT" -> {
+                    require(observances.size < MAX_VTIMEZONE_OBSERVANCES) { "Too many VTIMEZONE observances" }
+                    current = mutableMapOf()
+                }
                 upper == "END:STANDARD" || upper == "END:DAYLIGHT" -> {
                     val props = current ?: continue
                     current = null
@@ -115,13 +125,22 @@ internal object CommonIcal {
                     val last = (samplesMillis.maxOrNull() ?: 0L) + 400L * 86_400_000L
                     props["RRULE"]?.firstOrNull()?.let { rule ->
                         val endLocal = Instant.fromEpochMilliseconds(last).toLocalDateTime(TimeZone.UTC)
-                        RRule.parse(rule).occurrences(start, endLocal, TimeZone.UTC)
-                            .forEach { onsets += it.toInstant(fromOffset).toEpochMilliseconds() }
+                        RRule.parse(rule).occurrences(
+                            start = start,
+                            endExclusive = endLocal,
+                            zone = TimeZone.UTC,
+                            maxResults = MAX_VTIMEZONE_ONSETS_PER_OBSERVANCE,
+                            workBudget = VTIMEZONE_RRULE_WORK_BUDGET,
+                        ).forEach { onsets += it.toInstant(fromOffset).toEpochMilliseconds() }
                     }
                     props["RDATE"]?.flatMap { it.split(',') }?.mapNotNull(::parseLocal)?.forEach {
+                        require(onsets.size < MAX_VTIMEZONE_ONSETS_PER_OBSERVANCE) { "Too many VTIMEZONE RDATEs" }
                         onsets += it.toInstant(fromOffset).toEpochMilliseconds()
                     }
-                    observances += Observance(onsets.distinct().sorted(), to)
+                    val sortedOnsets = onsets.distinct().sorted()
+                    totalOnsets += sortedOnsets.size
+                    require(totalOnsets <= MAX_VTIMEZONE_TOTAL_ONSETS) { "Too many VTIMEZONE onsets" }
+                    observances += Observance(sortedOnsets, to)
                 }
                 current != null -> {
                     val name = line.substringBefore(':').substringBefore(';').uppercase()
@@ -130,12 +149,39 @@ internal object CommonIcal {
             }
         }
         require(observances.isNotEmpty())
+        val earliestOffset = observances.minBy { it.onsets.first() }.offsetTo
         samplesMillis.map { sample ->
-            observances.flatMap { o -> o.onsets.filter { it <= sample }.map { it to o.offsetTo } }
-                .maxByOrNull { it.first }?.second
-                ?: observances.minBy { it.onsets.first() }.offsetTo
+            var bestOnset = Long.MIN_VALUE
+            var bestOffset: Int? = null
+            for (o in observances) {
+                val idx = lastIndexAtOrBefore(o.onsets, sample)
+                if (idx >= 0) {
+                    val onset = o.onsets[idx]
+                    if (bestOffset == null || onset > bestOnset) {
+                        bestOnset = onset
+                        bestOffset = o.offsetTo
+                    }
+                }
+            }
+            bestOffset ?: earliestOffset
         }
     }.getOrNull()
+
+    private fun lastIndexAtOrBefore(sorted: List<Long>, target: Long): Int {
+        var lo = 0
+        var hi = sorted.size - 1
+        var ans = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (sorted[mid] <= target) {
+                ans = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return ans
+    }
 
     private fun parseOffset(value: String?): Int? {
         val v = value?.trim() ?: return null
@@ -160,13 +206,26 @@ internal object CommonIcal {
 
     fun unfold(text: String): List<String> {
         val result = mutableListOf<String>()
-        text.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n').split('\n').forEach { line ->
-            if ((line.startsWith(' ') || line.startsWith('\t')) && result.isNotEmpty()) {
-                result[result.lastIndex] += line.drop(1)
+        var current: StringBuilder? = null
+        val cleaned = text.removePrefix("\uFEFF")
+        var start = 0
+        while (start < cleaned.length) {
+            var end = start
+            while (end < cleaned.length && cleaned[end] != '\n' && cleaned[end] != '\r') end++
+            val line = cleaned.substring(start, end)
+            start = if (end < cleaned.length && cleaned[end] == '\r' && end + 1 < cleaned.length && cleaned[end + 1] == '\n') {
+                end + 2
+            } else {
+                end + 1
+            }
+            if ((line.startsWith(' ') || line.startsWith('\t')) && current != null) {
+                current.append(line, 1, line.length)
             } else if (line.isNotBlank()) {
-                result += line
+                current?.let { result += it.toString() }
+                current = StringBuilder(line)
             }
         }
+        current?.let { result += it.toString() }
         return result
     }
 

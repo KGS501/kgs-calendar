@@ -75,7 +75,7 @@ class CalendarExport internal constructor(
             add("VERSION:2.0")
             add("PRODID:-//KGS Calendar//$kgsPlatformName//EN")
             add("CALSCALE:GREGORIAN")
-            name?.takeIf { it.isNotBlank() }?.let { add("X-WR-CALNAME:${it.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")}") }
+            name?.takeIf { it.isNotBlank() }?.let { add("X-WR-CALNAME:${escapeCalendarName(it)}") }
             timezones.values.forEach(::addAll)
             components.forEach(::addAll)
             add("END:VCALENDAR")
@@ -159,8 +159,16 @@ class CalendarExport internal constructor(
         }
     }
 
-    private companion object {
+    internal companion object {
         /** Twice a year from 1990 to 2050, so that both sides of a daylight saving rule are compared. */
         val TIMEZONE_SAMPLES_MILLIS: List<Long> = (0L until 120L).map { 631_152_000_000L + it * 15_778_800_000L }
+
+        internal fun escapeCalendarName(name: String): String =
+            name.replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .replace("\\", "\\\\")
+                .replace("\n", "\\n")
+                .replace(",", "\\,")
+                .replace(";", "\\;")
     }
 }

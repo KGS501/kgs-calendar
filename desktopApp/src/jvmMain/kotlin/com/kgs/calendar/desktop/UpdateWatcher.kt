@@ -11,6 +11,7 @@ import com.sun.jna.platform.win32.WinNT
 import com.sun.jna.ptr.IntByReference
 import java.io.File
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -44,8 +45,9 @@ object UpdateWatcher {
 
     /** A Windows Installer process (msiexec) working on KGS Calendar, if there is one. */
     private fun findInstaller(): ProcessHandle? {
+        val systemRoot = System.getenv("SystemRoot")?.takeIf { it.isNotBlank() } ?: return null
         val installers = ProcessHandle.allProcesses()
-            .filter { it.info().command().orElse("").endsWith("msiexec.exe", ignoreCase = true) }
+            .filter { isSystemMsiExec(it.info().command().orElse(""), systemRoot) }
             .toList()
         if (installers.isEmpty()) return null
         val products = installedProducts()
@@ -56,10 +58,91 @@ object UpdateWatcher {
         }
     }
 
+    /** True only when [command] resolves to `%SystemRoot%\System32\msiexec.exe` or `%SystemRoot%\SysWOW64\msiexec.exe`. */
+    internal fun isSystemMsiExec(command: String, systemRoot: String): Boolean {
+        val normalizedCommand = normalizeWindowsPath(command) ?: return false
+        val normalizedRoot = normalizeWindowsPath(systemRoot.trim())?.trimEnd('\\') ?: return false
+        return normalizedCommand == "$normalizedRoot\\system32\\msiexec.exe" ||
+            normalizedCommand == "$normalizedRoot\\syswow64\\msiexec.exe"
+    }
+
+    /**
+     * Rejects UNC (`\\...`, `//...`), NT/device namespace (`\??\`, `\\?\`), URL (`http://`, `https://`,
+     * `file://`, `smb://`), and alternate data stream paths so inspecting another process's command line
+     * cannot trigger outbound SMB/HTTP connections via `MsiOpenDatabaseW`.
+     */
+    internal fun isSafeLocalMsiPath(path: String): Boolean {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isISOControl() }) return false
+        if (!trimmed.endsWith(".msi", ignoreCase = true)) return false
+        if (trimmed.startsWith("\\") || trimmed.startsWith("/")) return false
+        if ("://" in trimmed) return false
+        val hasDrivePrefix = trimmed.length >= 3 &&
+            trimmed[0].isLetter() &&
+            trimmed[1] == ':' &&
+            (trimmed[2] == '\\' || trimmed[2] == '/')
+        if (hasDrivePrefix) {
+            return trimmed.indexOf(':', startIndex = 2) == -1
+        }
+        return ':' !in trimmed
+    }
+
+    /**
+     * Builds the PowerShell waiter script that restarts [appPath] after [installerPid] exits.
+     * [appPath] is passed via UTF-8 Base64 so ASCII quotes, Unicode smart quotes, `$`, backticks,
+     * and spaces cannot break out of PowerShell string delimiters.
+     */
+    internal fun buildRestartWaiterScript(installerPid: Long, appPath: String): String {
+        val appBase64 = Base64.getEncoder().encodeToString(appPath.toByteArray(Charsets.UTF_8))
+        return "\$app = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$appBase64')); " +
+            "Wait-Process -Id $installerPid -ErrorAction SilentlyContinue; " +
+            "Start-Sleep -Seconds 2; " +
+            "if (Test-Path -LiteralPath \$app) { Start-Process -FilePath \$app }"
+    }
+
+    internal fun buildWmiLaunchScript(powerShellPath: String, encodedWaiterCommand: String): String {
+        val powerShellBase64 = Base64.getEncoder().encodeToString(powerShellPath.toByteArray(Charsets.UTF_8))
+        return "\$ps = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$powerShellBase64')); " +
+            "\$cmd = '\"{0}\" -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {1}' -f \$ps, '$encodedWaiterCommand'; " +
+            "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = \$cmd } | Out-Null"
+    }
+
+    internal fun resolvePowerShellExecutable(systemRoot: String? = System.getenv("SystemRoot")): File? {
+        val root = systemRoot?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return File(root, "System32/WindowsPowerShell/v1.0/powershell.exe").takeIf { it.isFile }
+    }
+
+    private fun normalizeWindowsPath(raw: String): String? {
+        if (raw.isEmpty() || raw.any { it.isISOControl() }) return null
+        val unified = raw.replace('/', '\\')
+        if (unified.startsWith("\\\\")) return null
+        if (unified.length < 3 || !unified[0].isLetter() || unified[1] != ':' || unified[2] != '\\') return null
+        val drive = unified.substring(0, 2).lowercase(Locale.ROOT)
+        val segments = ArrayDeque<String>()
+        for (segment in unified.substring(3).split('\\')) {
+            when (segment) {
+                "", "." -> continue
+                ".." -> {
+                    if (segments.isEmpty()) return null
+                    segments.removeLast()
+                }
+                else -> segments.addLast(segment.lowercase(Locale.ROOT))
+            }
+        }
+        return buildString {
+            append(drive)
+            append('\\')
+            append(segments.joinToString("\\"))
+        }
+    }
+
     /** Going by the name only where the package can't be read, such as a path relative to the installer. */
-    private fun isOurPackage(path: String): Boolean =
-        runCatching { upgradeCodeOf(path) }.getOrNull()?.equals(UPGRADE_CODE, ignoreCase = true)
-            ?: path.contains("kgs calendar", ignoreCase = true)
+    private fun isOurPackage(path: String): Boolean {
+        val trimmed = path.trim()
+        if (!isSafeLocalMsiPath(trimmed)) return false
+        return runCatching { upgradeCodeOf(trimmed) }.getOrNull()?.equals(UPGRADE_CODE, ignoreCase = true)
+            ?: trimmed.contains("kgs calendar", ignoreCase = true)
+    }
 
     /** The upgrade code in the package at [path], or null if it can't be read. */
     private fun upgradeCodeOf(path: String): String? {
@@ -98,14 +181,13 @@ object UpdateWatcher {
      */
     private fun restartAfter(installer: ProcessHandle) {
         val app = System.getProperty("jpackage.app-path")?.takeIf { File(it).isFile } ?: return
-        val quotedApp = "'" + app.replace("'", "''") + "'"
-        val waiter = "Wait-Process -Id ${installer.pid()} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; " +
-            "if (Test-Path -LiteralPath $quotedApp) { Start-Process -FilePath $quotedApp }"
-        val encoded = Base64.getEncoder().encodeToString(waiter.toByteArray(Charsets.UTF_16LE))
-        val launch = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = " +
-            "'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded' } | Out-Null"
+        val powerShell = resolvePowerShellExecutable()?.absolutePath ?: return
+        val waiter = buildRestartWaiterScript(installer.pid(), app)
+        val encodedWaiter = Base64.getEncoder().encodeToString(waiter.toByteArray(Charsets.UTF_16LE))
+        val launch = buildWmiLaunchScript(powerShell, encodedWaiter)
+        val encodedLaunch = Base64.getEncoder().encodeToString(launch.toByteArray(Charsets.UTF_16LE))
         runCatching {
-            ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", launch)
+            ProcessBuilder(powerShell, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encodedLaunch)
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .start()

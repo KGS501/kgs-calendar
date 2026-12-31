@@ -93,17 +93,17 @@ internal class KgsWidgetDataSource(
         val allDayItems = buildList {
             events
                 .filter { it.isAllDayTopItemOn(day, zoneId) }
-                .sortedWith(compareBy<EventEntity> { it.startsAtMillis }.thenBy { it.title.lowercase(settings.locale) })
+                .sortedWith(compareBy<EventEntity> { it.startsAtMillis }.thenBy { it.title.take(MAX_WIDGET_TEXT_CHARS).lowercase(settings.locale) })
                 .forEach { event ->
                     add(
                         WidgetDayItem(
-                            title = event.title.ifBlank { labels.getString(R.string.no_title) },
+                            title = event.title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
                             meta = labels.getString(R.string.all_day),
                             color = event.displayColor(),
                             completed = false,
                             isTask = false,
                             stableKey = "event:${event.resourceHref}:${event.startsAtMillis}",
-                            location = event.location,
+                            location = event.location?.truncateForWidget(),
                             eventStatus = event.status,
                             eventResourceHref = event.resourceHref,
                             eventOccurrenceMillis = event.startsAtMillis.takeIf { event.hasRecurrence() },
@@ -112,17 +112,17 @@ internal class KgsWidgetDataSource(
                 }
             tasks
                 .filter { it.isWidgetFullDayTaskOn(day, zoneId) }
-                .sortedWith(compareBy<TaskEntity> { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }.thenBy { it.title.lowercase(settings.locale) })
+                .sortedWith(compareBy<TaskEntity> { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }.thenBy { it.title.take(MAX_WIDGET_TEXT_CHARS).lowercase(settings.locale) })
                 .forEach { task ->
                     add(
                         WidgetDayItem(
-                            title = task.title.ifBlank { labels.getString(R.string.no_title) },
+                            title = task.title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
                             meta = labels.getString(R.string.task),
                             color = task.displayColor(settings.taskColorMode),
                             completed = task.isCompleted,
                             isTask = true,
                             stableKey = "task:${task.resourceHref}:${task.occurrenceIdOrNull()?.recurrenceIdMillis}",
-                            location = task.location,
+                            location = task.location?.truncateForWidget(),
                             taskResourceHref = task.resourceHref,
                             statusGlyph = task.widgetStatusGlyph(),
                             priority = task.priority,
@@ -135,13 +135,13 @@ internal class KgsWidgetDataSource(
             events.forEach { event ->
                 event.widgetTimedPlacementOn(day, zoneId)?.let { placement ->
                     val item = WidgetDayItem(
-                        title = event.title.ifBlank { labels.getString(R.string.no_title) },
+                        title = event.title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
                         meta = placement.timeRangeText(),
                         color = event.displayColor(),
                         completed = false,
                         isTask = false,
                         stableKey = "event:${event.resourceHref}:${event.startsAtMillis}",
-                        location = event.location,
+                        location = event.location?.truncateForWidget(),
                         eventStatus = event.status,
                         eventResourceHref = event.resourceHref,
                         eventOccurrenceMillis = event.startsAtMillis.takeIf { event.hasRecurrence() },
@@ -152,13 +152,13 @@ internal class KgsWidgetDataSource(
             tasks.forEach { task ->
                 task.widgetTimedPlacementOn(day, zoneId)?.let { placement ->
                     val item = WidgetDayItem(
-                        title = task.title.ifBlank { labels.getString(R.string.no_title) },
+                        title = task.title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
                         meta = placement.timeRangeText(),
                         color = task.displayColor(settings.taskColorMode),
                         completed = task.isCompleted,
                         isTask = true,
                         stableKey = "task:${task.resourceHref}:${task.occurrenceIdOrNull()?.recurrenceIdMillis}",
-                        location = task.location,
+                        location = task.location?.truncateForWidget(),
                         taskResourceHref = task.resourceHref,
                         statusGlyph = task.widgetStatusGlyph(),
                         priority = task.priority,
@@ -459,7 +459,7 @@ internal class KgsWidgetDataSource(
     private fun EventEntity.toListRow(locale: Locale, launchKind: KgsWidgetKind, labels: Context): WidgetListRow {
         val start = Instant.ofEpochMilli(startsAtMillis).atZone(zoneId)
         val end = Instant.ofEpochMilli(endsAtMillis).atZone(zoneId)
-        val titleText = title.ifBlank { labels.getString(R.string.no_title) }
+        val titleText = title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget()
         val metaText = if (allDay) {
             if (launchKind == KgsWidgetKind.Agenda) {
                 labels.getString(R.string.all_day)
@@ -486,7 +486,7 @@ internal class KgsWidgetDataSource(
             stableKey = "event:$resourceHref",
             eventResourceHref = resourceHref,
             eventOccurrenceMillis = startsAtMillis.takeIf { hasRecurrence() },
-            location = location?.takeIf { it.isNotBlank() },
+            location = location?.takeIf { it.isNotBlank() }?.truncateForWidget(),
             eventStatus = status,
             endMillis = endsAtMillis,
         )
@@ -586,7 +586,7 @@ internal class KgsWidgetDataSource(
     ): WidgetListRow {
         val start = Instant.ofEpochMilli(startsAtMillis).atZone(zoneId)
         val end = Instant.ofEpochMilli(endsAtMillis).atZone(zoneId)
-        val titleText = title.ifBlank { labels.getString(R.string.no_title) }
+        val titleText = title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget()
         val spansDays = endDate.isAfter(startDate)
         val metaText = when {
             spansDays && allDay -> "${startDate.widgetSpanDateText(labels)} - ${endDate.widgetSpanDateText(labels)}, ${labels.getString(R.string.all_day)}"
@@ -611,7 +611,7 @@ internal class KgsWidgetDataSource(
             stableKey = "event:$resourceHref:$startsAtMillis:${startDate.toEpochDay()}:${endDate.toEpochDay()}",
             eventResourceHref = resourceHref,
             eventOccurrenceMillis = startsAtMillis.takeIf { hasRecurrence() },
-            location = location?.takeIf { it.isNotBlank() },
+            location = location?.takeIf { it.isNotBlank() }?.truncateForWidget(),
             eventStatus = status,
             endMillis = endsAtMillis,
             spanEndDate = endDate.takeIf { spansDays },
@@ -626,7 +626,7 @@ internal class KgsWidgetDataSource(
         val dateText = date?.relativeDateLabel(locale) ?: labels.getString(R.string.no_date)
         val timeText = if (time != null && hasTime) " - ${time.timeText()}" else ""
         return WidgetListRow.item(
-            title = title.ifBlank { labels.getString(R.string.no_title) },
+            title = title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
             meta = "${labels.getString(R.string.task)} - $dateText$timeText",
             color = displayColor(taskColorMode),
             sortMillis = millis ?: Long.MAX_VALUE,
@@ -644,7 +644,7 @@ internal class KgsWidgetDataSource(
         val millis = startAtMillis ?: dueAtMillis
         val date = widgetTaskDate(zoneId) ?: snapshotDate
         return WidgetListRow.task(
-            title = title.ifBlank { labels.getString(R.string.no_title) },
+            title = title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
             meta = localizedWidgetTaskTimeLabel(settings.locale, labels),
             color = displayColor(settings.taskColorMode),
             sortMillis = millis ?: Long.MAX_VALUE,
@@ -714,7 +714,7 @@ internal class KgsWidgetDataSource(
             statusText.takeUnless { it == labels.getString(R.string.status_open) },
         ).joinToString(" - ")
         return WidgetListRow.task(
-            title = title.ifBlank { labels.getString(R.string.no_title) },
+            title = title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
             meta = metaText,
             color = displayColor(settings.taskColorMode),
             sortMillis = millis ?: Long.MAX_VALUE,
@@ -762,4 +762,13 @@ internal class KgsWidgetDataSource(
 
     private fun LocalTime.timeText(): String =
         format(DateTimeFormatter.ofPattern("HH:mm"))
+}
+
+internal const val MAX_WIDGET_TEXT_CHARS = 200
+
+internal fun String.truncateForWidget(maxChars: Int = MAX_WIDGET_TEXT_CHARS): String {
+    if (length <= maxChars) return this
+    var end = (maxChars - 1).coerceAtLeast(0)
+    if (end > 0 && this[end - 1].isHighSurrogate()) end--
+    return substring(0, end).trimEnd() + "…"
 }

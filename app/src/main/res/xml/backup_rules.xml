@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="kgs_secure_credentials.xml" />
+    <exclude domain="sharedpref" path="kgs_widget_image_cache.xml" />
+    <exclude domain="file" path="widget_images" />
 </full-backup-content>

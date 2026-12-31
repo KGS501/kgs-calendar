@@ -3,6 +3,8 @@ import KgsSharedUi
 
 @main
 struct KgsCalendarApp: App {
+    private static let maxIcsBytes = 2 * 1024 * 1024
+
     init() {
         MainViewControllerKt.onAppLaunch()
     }
@@ -26,14 +28,59 @@ struct KgsCalendarApp: App {
                     guard url.isFileURL else { return }
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    // Read from a private copy: the original may only be readable during this call.
-                    let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
-                    guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return }
+                    let removeInboxIfNeeded = {
+                        if url.deletingLastPathComponent().lastPathComponent == "Inbox" {
+                            try? FileManager.default.removeItem(at: url)
+                        }
+                    }
+                    let resourceValues = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+                    if resourceValues?.isDirectory == true || resourceValues?.isRegularFile == false {
+                        removeInboxIfNeeded()
+                        return
+                    }
+                    // Read into a private copy in bounded chunks: avoids copying directories/symlinks,
+                    // eliminates TOCTOU size checks, and works when File Providers omit .fileSizeKey.
+                    let safeName = url.lastPathComponent.isEmpty ? "calendar.ics" : url.lastPathComponent
+                    let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + safeName)
+                    guard Self.copyBoundedFile(from: url, to: copy, maxBytes: Self.maxIcsBytes) else {
+                        try? FileManager.default.removeItem(at: copy)
+                        removeInboxIfNeeded()
+                        return
+                    }
                     // Files handed over by other apps land in Documents/Inbox; the private copy replaces them.
-                    if url.deletingLastPathComponent().lastPathComponent == "Inbox" { try? FileManager.default.removeItem(at: url) }
+                    removeInboxIfNeeded()
                     MainViewControllerKt.openFile(path: copy.path)
                 }
         }
+    }
+
+    private static func copyBoundedFile(from source: URL, to destination: URL, maxBytes: Int) -> Bool {
+        guard let reader = try? FileHandle(forReadingFrom: source) else { return false }
+        defer { try? reader.close() }
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil, attributes: nil),
+              let writer = try? FileHandle(forWritingTo: destination) else {
+            return false
+        }
+        defer { try? writer.close() }
+        var total = 0
+        let chunkSize = 64 * 1024
+        while true {
+            let remaining = maxBytes - total
+            let toRead = min(chunkSize, remaining + 1)
+            guard let chunk = try? reader.read(upToCount: toRead), !chunk.isEmpty else {
+                break
+            }
+            total += chunk.count
+            if total > maxBytes {
+                return false
+            }
+            do {
+                try writer.write(contentsOf: chunk)
+            } catch {
+                return false
+            }
+        }
+        return total > 0
     }
 }
 

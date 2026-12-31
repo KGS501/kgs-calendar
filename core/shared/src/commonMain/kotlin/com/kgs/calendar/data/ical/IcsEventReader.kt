@@ -53,26 +53,83 @@ class IcsEventReader(private val codec: IcalCodec) {
         } catch (error: Exception) {
             throw IllegalArgumentException("Invalid calendar data", error)
         }
+        // Bound total VTIMEZONE input size and parse definitions once instead of per VEVENT.
+        val timezoneBlocks = timezones.map { tzBlock ->
+            val tzid = eventProperty(tzBlock, "TZID")
+                ?.substringAfter(':')
+                ?.trim()
+                ?.removeSurrounding("\"")
+                ?.lowercase()
+            tzid to tzBlock
+        }
+        val allTimezoneChars = timezones.sumOf { tz -> tz.sumOf { it.length.toLong() + 2L } }
+        require(allTimezoneChars <= MAX_TIMEZONE_CHARS) { "Time zone definitions are too large" }
+        val allTimezoneText = buildString(allTimezoneChars.toInt()) {
+            timezones.forEach { tz -> tz.forEach { append(it).append("\r\n") } }
+        }
         // An unknown TZID would otherwise fall back to the device zone and shift the event.
-        val zones = TimeZoneResolver.forCalendar(timezones.flatten().joinToString("\r\n"))
-        var totalResourceChars = 0
+        val zones = TimeZoneResolver.forCalendar(allTimezoneText)
+        var totalResourceChars = 0L
         return events.map { (uid, blocks) ->
             require(blocks.count { eventProperty(it, "RECURRENCE-ID") == null } == 1)
-            val raw = (listOf("BEGIN:VCALENDAR") + properties + timezones.flatten() + blocks.flatten() + "END:VCALENDAR")
-                .joinToString("\r\n", postfix = "\r\n")
-            totalResourceChars += raw.length
-            require(totalResourceChars <= 8 * 1024 * 1024)
+            val referencedTzids = hashSetOf<String>()
+            var singleBlockEvent: EventEntity? = null
             // Validate every occurrence, rather than allowing the codec to skip a malformed exception.
             blocks.forEach { eventBlock ->
-                val parsed = codec.parse((listOf("BEGIN:VCALENDAR") + properties + timezones.flatten() + eventBlock + "END:VCALENDAR").joinToString("\r\n"), collectionHref, uid, color)?.event
-                // Equal is fine: a timed event without DTEND or DURATION takes up no time.
-                require(parsed != null && parsed.endsAtMillis >= parsed.startsAtMillis)
                 eventBlock.mapNotNull(::tzidParameter).forEach { tzid ->
                     require(zones.resolve(tzid) != null) { "Unsupported time zone" }
+                    referencedTzids += tzid.trim().removeSurrounding("\"").lowercase()
                 }
+                val blockIcs = buildCalendarIcs(emptyList(), emptyList(), listOf(eventBlock))
+                val parsed = codec.parse(blockIcs, collectionHref, uid, color, zones)?.event
+                // Equal is fine: a timed event without DTEND or DURATION takes up no time.
+                require(parsed != null && parsed.endsAtMillis >= parsed.startsAtMillis)
+                if (blocks.size == 1) singleBlockEvent = parsed
             }
-            val event = requireNotNull(codec.parse(raw, collectionHref, uid, color)?.event)
+            val relevantTimezones = timezoneBlocks
+                .filter { (tzid, _) -> tzid != null && tzid in referencedTzids }
+                .map { it.second }
+            val rawLength = estimateCalendarLength(properties, relevantTimezones, blocks)
+            totalResourceChars += rawLength
+            require(totalResourceChars <= MAX_TOTAL_RESOURCE_CHARS)
+            val raw = buildCalendarIcs(properties, relevantTimezones, blocks)
+            val event = singleBlockEvent ?: requireNotNull(
+                codec.parse(
+                    buildCalendarIcs(emptyList(), emptyList(), blocks),
+                    collectionHref,
+                    uid,
+                    color,
+                    zones,
+                )?.event,
+            )
             IcsEvent(event, raw)
+        }
+    }
+
+    private fun estimateCalendarLength(
+        properties: List<String>,
+        timezoneBlocks: List<List<String>>,
+        eventBlocks: List<List<String>>,
+    ): Long {
+        var total = 17L + 15L // BEGIN:VCALENDAR\r\n + END:VCALENDAR\r\n
+        properties.forEach { total += it.length.toLong() + 2L }
+        timezoneBlocks.forEach { tz -> tz.forEach { total += it.length.toLong() + 2L } }
+        eventBlocks.forEach { ev -> ev.forEach { total += it.length.toLong() + 2L } }
+        return total
+    }
+
+    private fun buildCalendarIcs(
+        properties: List<String>,
+        timezoneBlocks: List<List<String>>,
+        eventBlocks: List<List<String>>,
+    ): String {
+        val capacity = estimateCalendarLength(properties, timezoneBlocks, eventBlocks).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return buildString(capacity) {
+            append("BEGIN:VCALENDAR\r\n")
+            properties.forEach { append(it).append("\r\n") }
+            timezoneBlocks.forEach { tz -> tz.forEach { append(it).append("\r\n") } }
+            eventBlocks.forEach { ev -> ev.forEach { append(it).append("\r\n") } }
+            append("END:VCALENDAR\r\n")
         }
     }
 
@@ -109,6 +166,8 @@ class IcsEventReader(private val codec: IcalCodec) {
 
     companion object {
         const val MAX_EVENTS = 500
+        private const val MAX_TIMEZONE_CHARS = 512L * 1024L
+        private const val MAX_TOTAL_RESOURCE_CHARS = 8L * 1024L * 1024L
 
         /** Non-blank logical lines; one builder per line keeps heavily folded input linear. */
         internal fun unfoldedLines(rawIcs: String): List<String> {

@@ -21,6 +21,7 @@ import com.kgs.calendar.data.remote.CalDavOriginNotApprovedException
 import com.kgs.calendar.data.remote.DavOrigins
 import com.kgs.calendar.data.remote.canonicalOrigin
 import com.kgs.calendar.data.remote.NextcloudLoginFlowClient
+import com.kgs.calendar.data.remote.requireApprovedDavOrigin
 import com.kgs.calendar.data.resolvedAutomaticColor
 import com.kgs.calendar.data.secure.CredentialsStore
 import com.kgs.calendar.data.secure.StoredCredentials
@@ -52,8 +53,28 @@ class CalendarSourceManager internal constructor(
 ) {
     suspend fun startLoginFlow(serverUrl: String) = loginFlowClient.start(serverUrl)
 
-    suspend fun completeLoginFlow(pollEndpoint: String, token: String): AccountEntity {
+    suspend fun completeLoginFlow(
+        pollEndpoint: String,
+        token: String,
+        expectedServerUrl: String? = null,
+    ): AccountEntity {
         val result = loginFlowClient.pollUntilComplete(pollEndpoint, token)
+        val expectedBase = expectedServerUrl?.takeIf { it.isNotBlank() }?.let(::normalizeServer) ?: pollEndpoint
+        try {
+            requireApprovedDavOrigin(result.serverUrl, expectedBase, DavOrigins.None)
+            if (canonicalOrigin(pollEndpoint)?.startsWith("https:") == true) {
+                requireApprovedDavOrigin(result.serverUrl, pollEndpoint, DavOrigins.None)
+            }
+        } catch (refused: CalDavOriginNotApprovedException) {
+            if (refused.isDowngrade || !refused.approvable) throw refused
+            throw CalDavOriginApprovalRequired(
+                origin = refused.origin,
+                serverUrl = result.serverUrl,
+                username = result.loginName,
+                appPassword = result.appPassword,
+                approved = emptySet(),
+            )
+        }
         return saveAccount(result.serverUrl, result.loginName, result.appPassword)
     }
 
@@ -394,7 +415,7 @@ class CalendarSourceManager internal constructor(
         }.getOrElse { error ->
             if (error is CancellationException) throw error
             error.findCause<CalDavOriginNotApprovedException>()?.let { refused ->
-                if (refused.isDowngrade) throw refused
+                if (refused.isDowngrade || !refused.approvable) throw refused
                 throw CalDavOriginApprovalRequired(refused.origin, normalizedServer, normalizedUsername, appPassword, approvedOrigins)
             }
             throw IllegalStateException(

@@ -137,6 +137,15 @@ class AndroidProviderSyncEngine internal constructor(
                         database.resourceDao().forCollection(collection.href)
                             .filterNot { it.href in refreshed }
                             .forEach { stale ->
+                                val existing = database.eventDao().byResource(stale.href)
+                                if (existing != null && androidWriteShield.shouldKeepLocalWrite(
+                                        stale.href,
+                                        existing,
+                                        existing.copy(collectionHref = "${existing.collectionHref}#absent"),
+                                    )
+                                ) {
+                                    return@forEach
+                                }
                                 database.eventDao().deleteByResource(stale.href)
                                 database.taskDao().deleteByResource(stale.href)
                                 database.resourceDao().delete(stale.href)

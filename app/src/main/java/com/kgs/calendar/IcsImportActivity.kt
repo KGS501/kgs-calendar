@@ -34,7 +34,7 @@ class IcsImportActivity : ComponentActivity() {
                 queries = graph.calendarQueries,
                 sources = graph.calendarSources,
                 settings = graph.settingsStore,
-                readAttachment = { uri -> graph.appContext.contentResolver.readIcsAttachment(Uri.parse(uri.value)) },
+                readAttachment = { uri -> graph.appContext.readIcsAttachment(Uri.parse(uri.value)) },
                 onImported = { ReminderScheduler.reschedule(graph.appContext) },
             ) as T
         }
@@ -47,7 +47,7 @@ class IcsImportActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        viewModel.load(intent.icsAttachmentUri()?.let { PlatformUri(it.toString()) })
+        viewModel.load(intent.icsAttachmentUri(this)?.let { PlatformUri(it.toString()) })
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val theme by graph.settingsStore.themeMode.collectAsStateWithLifecycle(AppThemeMode.KgsBlue)

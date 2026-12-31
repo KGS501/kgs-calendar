@@ -1,6 +1,5 @@
 package com.kgs.calendar.widget.render
 
-import com.kgs.calendar.widget.providerClass
 import com.kgs.calendar.widget.dpToPx
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
@@ -280,11 +279,12 @@ private fun WidgetDayGridRow.openDayBroadcastPendingIntent(context: Context, app
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-private fun allDayTogglePendingIntent(context: Context, appWidgetId: Int): PendingIntent =
+internal fun allDayTogglePendingIntent(context: Context, appWidgetId: Int): PendingIntent =
     PendingIntent.getBroadcast(
         context,
         widgetRequestCode("day-all-day-toggle:$appWidgetId"),
-        Intent(context, KgsWidgetKind.Day.providerClass).apply {
+        Intent(context, KgsWidgetActionReceiver::class.java).apply {
+            putExtra(EXTRA_WIDGET_KIND, KgsWidgetKind.Day.name)
             action = KgsWidgetProvider.ACTION_DAY_TOGGLE_ALL_DAY
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             data = Uri.parse("kgs-calendar://widget-day/all-day-toggle/$appWidgetId")

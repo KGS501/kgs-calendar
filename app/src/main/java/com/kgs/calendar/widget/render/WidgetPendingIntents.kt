@@ -1,6 +1,5 @@
 package com.kgs.calendar.widget.render
 
-import com.kgs.calendar.widget.providerClass
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.app.PendingIntent
@@ -15,7 +14,6 @@ import com.kgs.calendar.widget.EXTRA_WIDGET_ACTION
 import com.kgs.calendar.widget.EXTRA_WIDGET_DATE
 import com.kgs.calendar.widget.EXTRA_WIDGET_KIND
 import com.kgs.calendar.widget.EXTRA_WIDGET_TASK_CREATE_MODE
-import com.kgs.calendar.widget.KgsTasksWidgetProvider
 import com.kgs.calendar.widget.KgsWidgetActionReceiver
 import com.kgs.calendar.widget.KgsWidgetKind
 import com.kgs.calendar.widget.KgsWidgetProvider
@@ -92,7 +90,8 @@ internal class WidgetPendingIntents(private val context: Context) {
         weeks: Int?,
         targetKind: KgsWidgetKind = KgsWidgetKind.Month,
     ): PendingIntent {
-        val intent = Intent(context, targetKind.providerClass).apply {
+        val intent = Intent(context, KgsWidgetActionReceiver::class.java).apply {
+            putExtra(EXTRA_WIDGET_KIND, targetKind.name)
             putExtra(KgsWidgetProvider.EXTRA_WEEK_COUNT, weeks ?: 0)
             action = if (previous) KgsWidgetProvider.ACTION_MONTH_PREVIOUS else KgsWidgetProvider.ACTION_MONTH_NEXT
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -110,7 +109,8 @@ internal class WidgetPendingIntents(private val context: Context) {
         appWidgetId: Int,
         targetKind: KgsWidgetKind = KgsWidgetKind.Month,
     ): PendingIntent {
-        val intent = Intent(context, targetKind.providerClass).apply {
+        val intent = Intent(context, KgsWidgetActionReceiver::class.java).apply {
+            putExtra(EXTRA_WIDGET_KIND, targetKind.name)
             action = KgsWidgetProvider.ACTION_MONTH_TODAY
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             data = Uri.parse("kgs-calendar://widget-month/${targetKind.name}/today/$appWidgetId")
@@ -124,7 +124,8 @@ internal class WidgetPendingIntents(private val context: Context) {
     }
 
     fun dayNavigationPendingIntent(appWidgetId: Int, previous: Boolean): PendingIntent {
-        val intent = Intent(context, KgsWidgetKind.Day.providerClass).apply {
+        val intent = Intent(context, KgsWidgetActionReceiver::class.java).apply {
+            putExtra(EXTRA_WIDGET_KIND, KgsWidgetKind.Day.name)
             action = if (previous) KgsWidgetProvider.ACTION_DAY_PREVIOUS else KgsWidgetProvider.ACTION_DAY_NEXT
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             data = Uri.parse("kgs-calendar://widget-day/${if (previous) "previous" else "next"}/$appWidgetId")
@@ -138,7 +139,8 @@ internal class WidgetPendingIntents(private val context: Context) {
     }
 
     fun dayTodayPendingIntent(appWidgetId: Int): PendingIntent {
-        val intent = Intent(context, KgsWidgetKind.Day.providerClass).apply {
+        val intent = Intent(context, KgsWidgetActionReceiver::class.java).apply {
+            putExtra(EXTRA_WIDGET_KIND, KgsWidgetKind.Day.name)
             action = KgsWidgetProvider.ACTION_DAY_TODAY
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             data = Uri.parse("kgs-calendar://widget-day/today/$appWidgetId")
@@ -152,7 +154,8 @@ internal class WidgetPendingIntents(private val context: Context) {
     }
 
     fun refreshPendingIntent(kind: KgsWidgetKind, appWidgetId: Int): PendingIntent {
-        val intent = Intent(context, kind.providerClass).apply {
+        val intent = Intent(context, KgsWidgetActionReceiver::class.java).apply {
+            putExtra(EXTRA_WIDGET_KIND, kind.name)
             action = KgsWidgetProvider.ACTION_REFRESH
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             data = Uri.parse("kgs-calendar://widget-refresh/${kind.name}/$appWidgetId")
@@ -169,7 +172,8 @@ internal class WidgetPendingIntents(private val context: Context) {
         PendingIntent.getBroadcast(
             context,
             60_000 + appWidgetId,
-            Intent(context, KgsTasksWidgetProvider::class.java).apply {
+            Intent(context, KgsWidgetActionReceiver::class.java).apply {
+                putExtra(EXTRA_WIDGET_KIND, KgsWidgetKind.Tasks.name)
                 action = KgsWidgetProvider.ACTION_TASKS_SORT_NEXT
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 data = Uri.parse("kgs-calendar://widget-tasks/sort/$appWidgetId")

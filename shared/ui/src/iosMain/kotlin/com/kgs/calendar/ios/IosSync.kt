@@ -1,5 +1,6 @@
 package com.kgs.calendar.ios
 
+import com.kgs.calendar.data.remote.HttpStatusException
 import com.kgs.calendar.data.remote.originApprovalNotices
 import com.kgs.calendar.domain.source.isLocalAccount
 import com.kgs.calendar.sync.reparseCachedIcalIfNeeded
@@ -61,7 +62,7 @@ class IosSync internal constructor(private val graph: IosAppGraph) {
                 .collect { ids ->
                     if (ids.isEmpty()) return@collect
                     val error = attempt { background { syncLock.withLock { graph.repository.pushAllPendingChanges() } } }
-                    log("upload of ${ids.size} changes ${error ?: "ok"}")
+                    log("upload of ${ids.size} changes ${error.summary()}")
                 }
         }
         graph.scope.launch {
@@ -115,7 +116,7 @@ class IosSync internal constructor(private val graph: IosAppGraph) {
     /** A full sync, then reminders are planned again whatever the outcome. Returns the sync error. */
     suspend fun syncAll(): Throwable? {
         val error = attempt { background { syncLock.withLock { graph.repository.syncNow() } } }
-        log("sync ${error ?: "ok"}")
+        log("sync ${error.summary()}")
         if (error == null) lastSyncActivityAt = nowMillis()
         attempt { graph.reminders.reschedule() }
         attempt { announceOriginApprovals() }
@@ -183,6 +184,12 @@ class IosSync internal constructor(private val graph: IosAppGraph) {
 
 /** To the system log (Console, `log show`); variadic NSLog arguments don't take Kotlin strings. */
 private const val ANNOUNCED_APPROVALS_KEY = "kgs_origin_approvals_announced"
+
+private fun Throwable?.summary(): String = when (this) {
+    null -> "ok"
+    is HttpStatusException -> "failed (${this::class.simpleName ?: "HttpStatusException"} HTTP $statusCode)"
+    else -> "failed (${this::class.simpleName ?: "error"})"
+}
 
 private fun log(message: String) = NSLog("KgsSync: " + message.replace("%", "%%"))
 
