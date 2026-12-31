@@ -6,7 +6,6 @@ import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.DateTime
 import net.fortuna.ical4j.model.Recur
 import net.fortuna.ical4j.model.TimeZoneRegistryFactory
-import net.fortuna.ical4j.model.component.VTimeZone
 import net.fortuna.ical4j.model.parameter.Value
 import java.io.StringReader
 import java.time.Instant
@@ -22,16 +21,12 @@ internal actual object IcalPlatform {
         CalendarBuilder().build(StringReader(text))
     }
 
-    actual fun vtimezoneOffsetsSeconds(block: String, samplesMillis: List<Long>): List<Int>? {
-        val definition = runCatching {
-            val calendar = CalendarBuilder().build(
-                StringReader("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//KGS//TZ//EN\r\n$block\r\nEND:VCALENDAR\r\n"),
-            )
-            val component = calendar.getComponent<VTimeZone>("VTIMEZONE") ?: return null
-            net.fortuna.ical4j.model.TimeZone(component)
-        }.getOrNull() ?: return null
-        return samplesMillis.map { definition.getOffset(it) / 1000 }
-    }
+    /**
+     * Uses [CommonIcal]'s budgeted [RRule] engine instead of ical4j's unbudgeted Recur walk, so
+     * hostile VTIMEZONE rules (e.g. FREQ=SECONDLY) cannot hang the thread.
+     */
+    actual fun vtimezoneOffsetsSeconds(block: String, samplesMillis: List<Long>): List<Int>? =
+        CommonIcal.vtimezoneOffsetsSeconds(block, samplesMillis)
 
     actual fun vtimezoneText(zoneId: String): String? = runCatching {
         TimeZoneRegistryFactory.getInstance()

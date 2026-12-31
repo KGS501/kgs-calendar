@@ -43,6 +43,8 @@ internal class RRule private constructor(
     val byMonth: List<Int>,
     val bySetPos: List<Int>,
     val weekStart: DayOfWeek,
+    /** True when a BY* part was given but had no values in its RFC 5545 domain, so nothing can match. */
+    private val impossible: Boolean = false,
 ) {
     enum class Freq { SECONDLY, MINUTELY, HOURLY, DAILY, WEEKLY, MONTHLY, YEARLY }
 
@@ -50,13 +52,26 @@ internal class RRule private constructor(
         /** Far beyond any calendar window a person looks at; hostile rules run into these. */
         const val DEFAULT_MAX_RESULTS = 20_000
         const val DEFAULT_WORK_BUDGET = 3_000_000L
+        private const val MAX_PERIOD_CANDIDATES = 100_000L
+        private val MAX_EPOCH_DAYS: Long = LocalDate(9_999, 12, 31).toEpochDays()
+        private val MAX_EPOCH_SECONDS: Long = LocalDateTime(9_999, 12, 31, 23, 59, 59).toInstant(TimeZone.UTC).epochSeconds
 
         fun parse(rule: String): RRule {
             val parts = rule.removePrefix("RRULE:").split(';')
                 .filter { it.contains('=') }
                 .associate { it.substringBefore('=').trim().uppercase() to it.substringAfter('=').trim() }
             val freq = Freq.valueOf(requireNotNull(parts["FREQ"]) { "FREQ is required" }.uppercase())
-            fun ints(key: String) = parts[key]?.split(',')?.mapNotNull { it.trim().removePrefix("+").toIntOrNull() }.orEmpty()
+            fun parseInts(key: String, min: Int, max: Int, allowZero: Boolean = true): Pair<List<Int>, Boolean> {
+                val raw = parts[key]?.takeIf { it.isNotBlank() } ?: return emptyList<Int>() to false
+                val result = LinkedHashSet<Int>()
+                for (token in raw.splitToSequence(',')) {
+                    val value = token.trim().removePrefix("+").toIntOrNull() ?: continue
+                    if (value in min..max && (allowZero || value != 0)) {
+                        result.add(value)
+                    }
+                }
+                return result.toList() to result.isEmpty()
+            }
             val until = parts["UNTIL"]
             var untilDate: LocalDate? = null
             var untilDateTime: LocalDateTime? = null
@@ -73,30 +88,61 @@ internal class RRule private constructor(
                     untilDate = LocalDate(digits.substring(0, 4).toInt(), digits.substring(4, 6).toInt(), digits.substring(6, 8).toInt())
                 }
             }
-            val byDay = parts["BYDAY"]?.split(',')?.mapNotNull { token ->
-                val t = token.trim().uppercase()
-                if (t.length < 2) return@mapNotNull null
-                val day = dayOf(t.takeLast(2)) ?: return@mapNotNull null
-                val n = t.dropLast(2).removePrefix("+").takeIf { it.isNotEmpty() }?.toIntOrNull()
-                n to day
-            }.orEmpty()
+            val (byDay, impossibleByDay) = run {
+                val raw = parts["BYDAY"]?.takeIf { it.isNotBlank() }
+                    ?: return@run emptyList<Pair<Int?, DayOfWeek>>() to false
+                val result = LinkedHashSet<Pair<Int?, DayOfWeek>>()
+                for (token in raw.splitToSequence(',')) {
+                    val t = token.trim().uppercase()
+                    if (t.length < 2) continue
+                    val day = dayOf(t.takeLast(2)) ?: continue
+                    val prefix = t.dropLast(2)
+                    val n = if (prefix.isEmpty()) {
+                        null
+                    } else {
+                        val parsed = prefix.removePrefix("+").toIntOrNull() ?: continue
+                        if (parsed !in -53..53 || parsed == 0) continue
+                        parsed
+                    }
+                    result.add(n to day)
+                }
+                result.toList() to result.isEmpty()
+            }
+            val (bySecond, impossibleBySecond) = parseInts("BYSECOND", 0, 59)
+            val (byMinute, impossibleByMinute) = parseInts("BYMINUTE", 0, 59)
+            val (byHour, impossibleByHour) = parseInts("BYHOUR", 0, 23)
+            val (byMonthDay, impossibleByMonthDay) = parseInts("BYMONTHDAY", -31, 31, allowZero = false)
+            val (byYearDay, impossibleByYearDay) = parseInts("BYYEARDAY", -366, 366, allowZero = false)
+            val (byWeekNo, impossibleByWeekNo) = parseInts("BYWEEKNO", -53, 53, allowZero = false)
+            val (byMonth, impossibleByMonth) = parseInts("BYMONTH", 1, 12)
+            val (bySetPos, impossibleBySetPos) = parseInts("BYSETPOS", -366, 366, allowZero = false)
+            val interval = parts["INTERVAL"]?.let { raw ->
+                val parsed = raw.removePrefix("+").toLongOrNull() ?: throw IllegalArgumentException("Invalid INTERVAL: $raw")
+                parsed.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+            } ?: 1
+            val count = parts["COUNT"]?.let { raw ->
+                raw.removePrefix("+").toLongOrNull()?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt()
+            }
+            val impossible = impossibleByDay || impossibleBySecond || impossibleByMinute || impossibleByHour ||
+                impossibleByMonthDay || impossibleByYearDay || impossibleByWeekNo || impossibleByMonth || impossibleBySetPos
             return RRule(
                 freq = freq,
-                interval = parts["INTERVAL"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                count = parts["COUNT"]?.toIntOrNull(),
+                interval = interval,
+                count = count,
                 untilDate = untilDate,
                 untilDateTime = untilDateTime,
                 untilIsUtc = untilUtc,
-                bySecond = ints("BYSECOND"),
-                byMinute = ints("BYMINUTE"),
-                byHour = ints("BYHOUR"),
+                bySecond = bySecond,
+                byMinute = byMinute,
+                byHour = byHour,
                 byDay = byDay,
-                byMonthDay = ints("BYMONTHDAY"),
-                byYearDay = ints("BYYEARDAY"),
-                byWeekNo = ints("BYWEEKNO"),
-                byMonth = ints("BYMONTH"),
-                bySetPos = ints("BYSETPOS"),
+                byMonthDay = byMonthDay,
+                byYearDay = byYearDay,
+                byWeekNo = byWeekNo,
+                byMonth = byMonth,
+                bySetPos = bySetPos,
                 weekStart = parts["WKST"]?.let { dayOf(it.uppercase()) } ?: DayOfWeek.MONDAY,
+                impossible = impossible,
             )
         }
 
@@ -127,6 +173,7 @@ internal class RRule private constructor(
         searchFrom: LocalDateTime? = null,
         workBudget: Long = DEFAULT_WORK_BUDGET,
     ): Sequence<LocalDateTime> = sequence {
+        if (impossible) return@sequence
         val untilLocal: LocalDateTime? = when {
             untilDateTime != null && untilIsUtc && zone != null ->
                 untilDateTime.toInstant(TimeZone.UTC).toLocalDateTime(zone)
@@ -165,7 +212,7 @@ internal class RRule private constructor(
             emptyPeriods = if (any) 0 else emptyPeriods + 1
             if (emptyPeriods > 2_000 && periodStart.date > endExclusive.date) return@sequence
             if (periodStart.date.year > 9_000) return@sequence
-            periodStart = advance(periodStart)
+            periodStart = advance(periodStart) ?: return@sequence
             if (periodStart >= endExclusive) return@sequence
             if (untilLocal != null && periodBeginsAfter(periodStart, untilLocal)) return@sequence
         }
@@ -184,26 +231,49 @@ internal class RRule private constructor(
         val gapSeconds = target.toInstant(TimeZone.UTC).epochSeconds - period.toInstant(TimeZone.UTC).epochSeconds
         val stepSeconds = when (freq) {
             Freq.SECONDLY -> interval.toLong()
-            Freq.MINUTELY -> interval * 60L
-            Freq.HOURLY -> interval * 3_600L
-            Freq.DAILY -> interval * 86_400L
-            Freq.WEEKLY -> interval * 604_800L
+            Freq.MINUTELY -> interval.toLong() * 60L
+            Freq.HOURLY -> interval.toLong() * 3_600L
+            Freq.DAILY -> interval.toLong() * 86_400L
+            Freq.WEEKLY -> interval.toLong() * 604_800L
             Freq.MONTHLY, Freq.YEARLY -> return period
         }
         val steps = gapSeconds / stepSeconds - 1
-        return if (steps <= 0) period else plusSeconds(period, steps * stepSeconds)
+        return if (steps <= 0) period else plusSecondsOrNull(period, steps * stepSeconds) ?: period
     }
 
     private inner class Defaults(start: LocalDateTime) {
         val hasDayRule = byWeekNo.isNotEmpty() || byYearDay.isNotEmpty() || byMonthDay.isNotEmpty() || byDay.isNotEmpty()
         val months: List<Int> = if (byMonth.isNotEmpty()) byMonth else if (freq == Freq.YEARLY && !hasDayRule) listOf(start.month.number) else emptyList()
+        val monthSet: Set<Int> = months.toHashSet()
         val monthDays: List<Int> = if (byMonthDay.isNotEmpty()) byMonthDay
         else if (!hasDayRule && (freq == Freq.YEARLY || freq == Freq.MONTHLY)) listOf(start.day) else emptyList()
+        val monthDaySet: Set<Int> = monthDays.toHashSet()
+        val byYearDaySet: Set<Int> = byYearDay.toHashSet()
+        val byWeekNoSet: Set<Int> = byWeekNo.toHashSet()
         val weekDays: List<Pair<Int?, DayOfWeek>> = if (byDay.isNotEmpty()) byDay
         else if (!hasDayRule && freq == Freq.WEEKLY) listOf(null to start.dayOfWeek) else emptyList()
-        val hours = if (byHour.isNotEmpty()) byHour.sorted() else listOf(start.hour)
-        val minutes = if (byMinute.isNotEmpty()) byMinute.sorted() else listOf(start.minute)
-        val seconds = if (bySecond.isNotEmpty()) bySecond.sorted() else listOf(start.second)
+        val anyOrdinalDays: Set<DayOfWeek>
+        val ordinalsByDay: Map<DayOfWeek, Set<Int>>
+        init {
+            val ignoreOrdinals = freq == Freq.WEEKLY || freq == Freq.DAILY || freq.ordinal < Freq.DAILY.ordinal
+            val anySet = HashSet<DayOfWeek>()
+            val ordMap = HashMap<DayOfWeek, MutableSet<Int>>()
+            for ((n, day) in weekDays) {
+                if (n == null || ignoreOrdinals) {
+                    anySet.add(day)
+                } else {
+                    ordMap.getOrPut(day) { HashSet() }.add(n)
+                }
+            }
+            anyOrdinalDays = anySet
+            ordinalsByDay = ordMap
+        }
+        val byHourSet: Set<Int> = byHour.toHashSet()
+        val byMinuteSet: Set<Int> = byMinute.toHashSet()
+        val bySecondSet: Set<Int> = bySecond.toHashSet()
+        val hours = if (byHour.isNotEmpty()) byHour.distinct().sorted() else listOf(start.hour)
+        val minutes = if (byMinute.isNotEmpty()) byMinute.distinct().sorted() else listOf(start.minute)
+        val seconds = if (bySecond.isNotEmpty()) bySecond.distinct().sorted() else listOf(start.second)
     }
 
     private fun periodAnchor(start: LocalDateTime): LocalDateTime = when (freq) {
@@ -216,18 +286,33 @@ internal class RRule private constructor(
         Freq.SECONDLY -> LocalDateTime(start.date, LocalTime(start.hour, start.minute, start.second))
     }
 
-    private fun advance(period: LocalDateTime): LocalDateTime = when (freq) {
-        Freq.YEARLY -> LocalDateTime(period.date.plus(interval, DateTimeUnit.YEAR), period.time)
-        Freq.MONTHLY -> LocalDateTime(period.date.plus(interval, DateTimeUnit.MONTH), period.time)
-        Freq.WEEKLY -> LocalDateTime(period.date.plus(interval * 7, DateTimeUnit.DAY), period.time)
-        Freq.DAILY -> LocalDateTime(period.date.plus(interval, DateTimeUnit.DAY), period.time)
-        Freq.HOURLY -> plusSeconds(period, interval * 3600L)
-        Freq.MINUTELY -> plusSeconds(period, interval * 60L)
-        Freq.SECONDLY -> plusSeconds(period, interval.toLong())
+    private fun advance(period: LocalDateTime): LocalDateTime? = when (freq) {
+        Freq.YEARLY -> {
+            val nextYear = period.date.year.toLong() + interval.toLong()
+            if (nextYear > 9_999L) null else LocalDateTime(period.date.plus(interval, DateTimeUnit.YEAR), period.time)
+        }
+        Freq.MONTHLY -> {
+            val totalMonths = period.date.year.toLong() * 12L + (period.date.month.number - 1) + interval.toLong()
+            if (totalMonths > 9_999L * 12L + 11L) null else LocalDateTime(period.date.plus(interval, DateTimeUnit.MONTH), period.time)
+        }
+        Freq.WEEKLY -> {
+            val nextEpochDays = period.date.toEpochDays() + interval.toLong() * 7L
+            if (nextEpochDays > MAX_EPOCH_DAYS) null else LocalDateTime(LocalDate.fromEpochDays(nextEpochDays), period.time)
+        }
+        Freq.DAILY -> {
+            val nextEpochDays = period.date.toEpochDays() + interval.toLong()
+            if (nextEpochDays > MAX_EPOCH_DAYS) null else LocalDateTime(LocalDate.fromEpochDays(nextEpochDays), period.time)
+        }
+        Freq.HOURLY -> plusSecondsOrNull(period, interval.toLong() * 3_600L)
+        Freq.MINUTELY -> plusSecondsOrNull(period, interval.toLong() * 60L)
+        Freq.SECONDLY -> plusSecondsOrNull(period, interval.toLong())
     }
 
-    private fun plusSeconds(value: LocalDateTime, seconds: Long): LocalDateTime =
-        Instant.fromEpochSeconds(value.toInstant(TimeZone.UTC).epochSeconds + seconds).toLocalDateTime(TimeZone.UTC)
+    private fun plusSecondsOrNull(value: LocalDateTime, seconds: Long): LocalDateTime? {
+        val base = value.toInstant(TimeZone.UTC).epochSeconds
+        if (seconds > MAX_EPOCH_SECONDS - base) return null
+        return Instant.fromEpochSeconds(base + seconds).toLocalDateTime(TimeZone.UTC)
+    }
 
     private fun periodBeginsAfter(period: LocalDateTime, limit: LocalDateTime): Boolean = period > limit
 
@@ -247,36 +332,78 @@ internal class RRule private constructor(
         }.filter { dayMatches(it, d) }
         if (days.isEmpty()) return emptyList()
         val times: List<LocalTime> = when (freq) {
-            Freq.HOURLY -> if (byHour.isNotEmpty() && period.hour !in byHour) emptyList()
-            else combos(listOf(period.hour), d.minutes, d.seconds)
-            Freq.MINUTELY -> if ((byHour.isNotEmpty() && period.hour !in byHour) || (byMinute.isNotEmpty() && period.minute !in byMinute)) emptyList()
-            else combos(listOf(period.hour), listOf(period.minute), d.seconds)
-            Freq.SECONDLY -> if ((byHour.isNotEmpty() && period.hour !in byHour) || (byMinute.isNotEmpty() && period.minute !in byMinute) ||
-                (bySecond.isNotEmpty() && period.second !in bySecond)
-            ) emptyList() else listOf(period.time)
+            Freq.HOURLY -> if (d.byHourSet.isNotEmpty() && period.hour !in d.byHourSet) {
+                emptyList()
+            } else {
+                budget.spend(d.minutes.size.toLong() * d.seconds.size.toLong())
+                combos(listOf(period.hour), d.minutes, d.seconds)
+            }
+            Freq.MINUTELY -> if ((d.byHourSet.isNotEmpty() && period.hour !in d.byHourSet) ||
+                (d.byMinuteSet.isNotEmpty() && period.minute !in d.byMinuteSet)
+            ) {
+                emptyList()
+            } else {
+                budget.spend(d.seconds.size.toLong())
+                combos(listOf(period.hour), listOf(period.minute), d.seconds)
+            }
+            Freq.SECONDLY -> if ((d.byHourSet.isNotEmpty() && period.hour !in d.byHourSet) ||
+                (d.byMinuteSet.isNotEmpty() && period.minute !in d.byMinuteSet) ||
+                (d.bySecondSet.isNotEmpty() && period.second !in d.bySecondSet)
+            ) {
+                emptyList()
+            } else {
+                listOf(period.time)
+            }
             else -> {
-                budget.spend(d.hours.size.toLong() * d.minutes.size * d.seconds.size)
+                budget.spend(d.hours.size.toLong() * d.minutes.size.toLong() * d.seconds.size.toLong())
                 combos(d.hours, d.minutes, d.seconds)
             }
         }
-        budget.spend(days.size.toLong() * times.size)
-        var all = days.flatMap { day -> times.map { LocalDateTime(day, it) } }.sorted()
-        if (bySetPos.isNotEmpty() && all.isNotEmpty()) {
-            all = bySetPos.mapNotNull { pos ->
-                when {
-                    pos > 0 -> all.getOrNull(pos - 1)
-                    pos < 0 -> all.getOrNull(all.size + pos)
-                    else -> null
+        if (times.isEmpty()) return emptyList()
+        val totalCandidates = days.size.toLong() * times.size.toLong()
+        if (bySetPos.isNotEmpty()) {
+            // `days` and `times` are strictly ascending and distinct, so index directly into the
+            // virtual Cartesian product without materializing millions of LocalDateTime objects.
+            budget.spend(bySetPos.size.toLong())
+            val timeCount = times.size.toLong()
+            return bySetPos.mapNotNull { pos ->
+                val idx = when {
+                    pos > 0 -> pos.toLong() - 1L
+                    pos < 0 -> totalCandidates + pos.toLong()
+                    else -> -1L
+                }
+                if (idx !in 0L until totalCandidates) {
+                    null
+                } else {
+                    LocalDateTime(days[(idx / timeCount).toInt()], times[(idx % timeCount).toInt()])
                 }
             }.distinct().sorted()
+        }
+        if (totalCandidates > MAX_PERIOD_CANDIDATES) throw RecurrenceBudgetExceededException()
+        budget.spend(totalCandidates)
+        val all = ArrayList<LocalDateTime>(totalCandidates.toInt())
+        for (day in days) {
+            for (time in times) {
+                all.add(LocalDateTime(day, time))
+            }
         }
         return all
     }
 
-    private fun combos(hours: List<Int>, minutes: List<Int>, seconds: List<Int>): List<LocalTime> =
-        hours.filter { it in 0..23 }.flatMap { h ->
-            minutes.filter { it in 0..59 }.flatMap { m -> seconds.filter { it in 0..59 }.map { s -> LocalTime(h, m, s) } }
+    private fun combos(hours: List<Int>, minutes: List<Int>, seconds: List<Int>): List<LocalTime> {
+        val result = ArrayList<LocalTime>(hours.size * minutes.size * seconds.size)
+        for (h in hours) {
+            if (h !in 0..23) continue
+            for (m in minutes) {
+                if (m !in 0..59) continue
+                for (s in seconds) {
+                    if (s !in 0..59) continue
+                    result.add(LocalTime(h, m, s))
+                }
+            }
         }
+        return result
+    }
 
     private fun datesBetween(from: LocalDate, until: LocalDate): List<LocalDate> {
         val result = ArrayList<LocalDate>(366)
@@ -289,49 +416,48 @@ internal class RRule private constructor(
     }
 
     private fun dayMatches(date: LocalDate, d: Defaults): Boolean {
-        if (d.months.isNotEmpty() && date.month.number !in d.months) return false
-        if (byWeekNo.isNotEmpty() && !weekNoMatches(date)) return false
-        if (byYearDay.isNotEmpty()) {
+        if (d.monthSet.isNotEmpty() && date.month.number !in d.monthSet) return false
+        if (d.byWeekNoSet.isNotEmpty() && !weekNoMatches(date, d.byWeekNoSet)) return false
+        if (d.byYearDaySet.isNotEmpty()) {
             val daysInYear = if (LocalDate(date.year, 12, 31).dayOfYear == 366) 366 else 365
-            val ok = byYearDay.any { n -> if (n > 0) date.dayOfYear == n else date.dayOfYear == daysInYear + n + 1 }
-            if (!ok) return false
+            val dayOfYear = date.dayOfYear
+            if (dayOfYear !in d.byYearDaySet && (dayOfYear - daysInYear - 1) !in d.byYearDaySet) return false
         }
-        if (d.monthDays.isNotEmpty()) {
+        if (d.monthDaySet.isNotEmpty()) {
             val length = date.yearMonth.numberOfDays
-            val ok = d.monthDays.any { n -> if (n > 0) date.day == n else date.day == length + n + 1 }
-            if (!ok) return false
+            val day = date.day
+            if (day !in d.monthDaySet && (day - length - 1) !in d.monthDaySet) return false
         }
         if (d.weekDays.isNotEmpty()) {
-            val ok = d.weekDays.any { (n, day) ->
-                if (date.dayOfWeek != day) false
-                else if (n == null || freq == Freq.WEEKLY || freq == Freq.DAILY || freq.ordinal < Freq.DAILY.ordinal) true
-                else nthMatches(date, n)
+            val dow = date.dayOfWeek
+            if (dow !in d.anyOrdinalDays) {
+                val ordinals = d.ordinalsByDay[dow] ?: return false
+                if (!nthMatchesAny(date, ordinals)) return false
             }
-            if (!ok) return false
         }
         return true
     }
 
     /** BYDAY with an ordinal: within the month (MONTHLY, or YEARLY with BYMONTH) or the year. */
-    private fun nthMatches(date: LocalDate, n: Int): Boolean {
+    private fun nthMatchesAny(date: LocalDate, ordinals: Set<Int>): Boolean {
         val withinMonth = freq == Freq.MONTHLY || (freq == Freq.YEARLY && byMonth.isNotEmpty())
         return if (withinMonth) {
             val first = (date.day - 1) / 7 + 1
             val last = (date.yearMonth.numberOfDays - date.day) / 7 + 1
-            if (n > 0) first == n else last == -n
+            first in ordinals || -last in ordinals
         } else {
             val daysInYear = if (LocalDate(date.year, 12, 31).dayOfYear == 366) 366 else 365
             val first = (date.dayOfYear - 1) / 7 + 1
             val last = (daysInYear - date.dayOfYear) / 7 + 1
-            if (n > 0) first == n else last == -n
+            first in ordinals || -last in ordinals
         }
     }
 
     /** ISO-style week numbers with [weekStart]; week 1 holds at least four days of the year. */
-    private fun weekNoMatches(date: LocalDate): Boolean {
+    private fun weekNoMatches(date: LocalDate, weekNoSet: Set<Int>): Boolean {
         val (weekYear, week) = weekOf(date)
         val weeksInYear = weeksIn(weekYear)
-        return byWeekNo.any { n -> if (n > 0) week == n else week == weeksInYear + n + 1 }
+        return week in weekNoSet || (week - weeksInYear - 1) in weekNoSet
     }
 
     private fun firstWeekStart(year: Int): LocalDate {

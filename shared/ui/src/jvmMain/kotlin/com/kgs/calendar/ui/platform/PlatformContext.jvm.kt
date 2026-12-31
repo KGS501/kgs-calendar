@@ -10,6 +10,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.kgs.calendar.platform.parseUri
+import com.kgs.calendar.platform.toHttpUrlOrNull
 import com.kgs.calendar.time.AppLocale
 import com.kgs.calendar.ui.LocationAnchor
 import com.kgs.calendar.ui.LocationSuggestion
@@ -20,6 +22,7 @@ import java.awt.Frame
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
+import java.net.IDN
 import java.net.URI
 import java.net.URLEncoder
 import java.text.DateFormat
@@ -50,14 +53,58 @@ actual fun PlatformContext.openUrl(url: String) {
 
 actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean = browse(url)
 
-private fun browse(url: String): Boolean =
-    runCatching {
+private val AllowedExternalUrlSchemes = setOf("http", "https")
+
+/**
+ * Validates that [url] is an `http` or `https` URI with a non-blank host and no control characters
+ * or internal whitespace, preventing arbitrary OS scheme handlers (`file:`, `smb:`, `ms-msdt:`,
+ * `search-ms:`, UNC paths, etc.) from being invoked.
+ */
+internal fun validatedExternalHttpUri(url: String): URI? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isISOControl() || it.isWhitespace() }) return null
+    val parts = trimmed.toHttpUrlOrNull() ?: return null
+    if (parts.scheme !in AllowedExternalUrlSchemes) return null
+    val normalizedUrl = if (parts.host.any { it.code > 0x7F }) {
+        val asciiHost = runCatching { IDN.toASCII(parts.host) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val fragment = parseUri(trimmed).rawFragment?.let { "#$it" }.orEmpty()
+        parts.copy(host = asciiHost).toString() + fragment
+    } else {
+        trimmed
+    }
+    val uri = runCatching { URI(normalizedUrl) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
+    if (scheme !in AllowedExternalUrlSchemes || uri.isOpaque) return null
+    if (uri.port != -1 && uri.port !in 1..65535) return null
+    // java.net.URI leaves `host == null` for internal hostnames containing `_` (e.g. Docker/LAN);
+    // allow those when `toHttpUrlOrNull()` already validated the host and port syntax.
+    val validHost = !uri.host.isNullOrBlank() ||
+        (!uri.rawAuthority.isNullOrBlank() && '_' in parts.host && parts.host.all { it.isLetterOrDigit() || it == '.' || it == '-' || it == '_' })
+    return uri.takeIf { validHost }
+}
+
+internal fun resolveWindowsRundll32(
+    osName: String = System.getProperty("os.name").orEmpty(),
+    systemRoot: String? = System.getenv("SystemRoot"),
+): File? {
+    if (!osName.startsWith("Windows", ignoreCase = true)) return null
+    val root = systemRoot?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return File(root, "System32/rundll32.exe").takeIf { it.isFile }
+}
+
+private fun browse(url: String): Boolean {
+    val uri = validatedExternalHttpUri(url) ?: return false
+    return runCatching {
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-            Desktop.getDesktop().browse(URI(url))
+            Desktop.getDesktop().browse(uri)
+            true
         } else {
-            ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start()
+            val rundll32 = resolveWindowsRundll32() ?: return@runCatching false
+            ProcessBuilder(rundll32.absolutePath, "url.dll,FileProtocolHandler", uri.toASCIIString()).start()
+            true
         }
-    }.isSuccess
+    }.getOrDefault(false)
+}
 
 /** Windows has no maps app to hand a place to; OpenStreetMap opens in the browser. */
 actual fun PlatformContext.openMapLocation(suggestion: LocationSuggestion) = openUrl(

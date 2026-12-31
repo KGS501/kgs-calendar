@@ -16,16 +16,27 @@ data class ParsedUri(
 
     val host: String?
         get() = authority?.substringAfterLast('@')?.let { hostPort ->
-            if (hostPort.startsWith("[")) hostPort.substringBefore(']') + "]" else hostPort.substringBefore(':')
+            if (hostPort.startsWith("[")) {
+                val close = hostPort.indexOf(']')
+                if (close < 0) null else hostPort.substring(0, close + 1).takeIf { it.length > 2 }
+            } else {
+                hostPort.substringBefore(':')
+            }
         }?.takeIf { it.isNotEmpty() }
 
     /** The explicit port, or -1. */
     val port: Int
         get() {
             val hostPort = authority?.substringAfterLast('@') ?: return -1
-            val afterHost = if (hostPort.startsWith("[")) hostPort.substringAfter(']', "") else hostPort
+            val afterHost = if (hostPort.startsWith("[")) {
+                val close = hostPort.indexOf(']')
+                if (close < 0) return -1
+                hostPort.substring(close + 1)
+            } else {
+                hostPort
+            }
             val portText = if (afterHost.contains(':')) afterHost.substringAfterLast(':') else ""
-            return portText.toIntOrNull() ?: -1
+            return portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: -1
         }
 
     val userInfo: String? get() = authority?.takeIf { '@' in it }?.substringBeforeLast('@')
@@ -165,6 +176,19 @@ fun formUrlDecode(value: String): String = percentDecode(value, plusAsSpace = tr
 /** One path segment, percent-encoded so it can't change the path's structure (a space as %20). */
 fun encodePathSegment(value: String): String = formUrlEncode(value).replace("+", "%20")
 
+/** Percent-encodes everything outside RFC 3986 unreserved chars so userinfo cannot alter URL structure. */
+internal fun encodeUserInfoComponent(value: String): String = buildString(value.length) {
+    for (byte in value.encodeToByteArray()) {
+        val c = byte.toInt() and 0xFF
+        val ch = c.toChar()
+        if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '-' || ch == '.' || ch == '_' || ch == '~') {
+            append(ch)
+        } else {
+            append('%').append(HEX[c shr 4]).append(HEX[c and 0x0F])
+        }
+    }
+}
+
 private const val HEX = "0123456789ABCDEF"
 
 /**
@@ -191,8 +215,8 @@ data class HttpUrlParts(
     override fun toString(): String = buildString {
         append(scheme).append("://")
         if (username.isNotEmpty() || password.isNotEmpty()) {
-            append(username)
-            if (password.isNotEmpty()) append(':').append(password)
+            append(encodeUserInfoComponent(username))
+            if (password.isNotEmpty()) append(':').append(encodeUserInfoComponent(password))
             append('@')
         }
         append(if (':' in host) "[$host]" else host)
@@ -208,17 +232,40 @@ data class HttpUrlParts(
 
 fun String.toHttpUrlOrNull(): HttpUrlParts? {
     val trimmed = trim()
+    if (trimmed.isEmpty()) return null
+    if (trimmed.any { it.code <= 0x1F || it.code == 0x7F }) return null
     val parsed = parseUri(trimmed)
     val scheme = parsed.scheme?.lowercase() ?: return null
     if (scheme != "http" && scheme != "https") return null
     val authority = parsed.authority ?: return null
+    if ('\\' in authority) return null
     val userInfo = parsed.userInfo
     val hostPort = authority.substringAfterLast('@')
-    val host = if (hostPort.startsWith("[")) hostPort.substringAfter('[').substringBefore(']')
-    else hostPort.substringBefore(':')
-    if (host.isEmpty() || host.any { it.isWhitespace() || it == '/' || it == '\\' }) return null
-    val portText = if (hostPort.startsWith("[")) hostPort.substringAfter("]:", "") else hostPort.substringAfter(':', "")
-    val port = if (portText.isEmpty()) HttpUrlParts.defaultPort(scheme) else portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+    val host: String
+    val portText: String
+    if (hostPort.startsWith("[")) {
+        val close = hostPort.indexOf(']')
+        if (close < 0) return null
+        host = hostPort.substring(1, close)
+        if (host.isEmpty() || ':' !in host || !host.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+            return null
+        }
+        val after = hostPort.substring(close + 1)
+        if (after.isNotEmpty() && !after.startsWith(':')) return null
+        portText = if (after.startsWith(':')) after.substring(1) else ""
+    } else {
+        if ('[' in hostPort || ']' in hostPort) return null
+        val colon = hostPort.indexOf(':')
+        host = if (colon >= 0) hostPort.substring(0, colon) else hostPort
+        portText = if (colon >= 0) hostPort.substring(colon + 1) else ""
+        if (host.isEmpty() || host.any { it.isForbiddenHostChar() }) return null
+    }
+    val port = if (portText.isEmpty()) {
+        HttpUrlParts.defaultPort(scheme)
+    } else {
+        if (!portText.all { it in '0'..'9' }) return null
+        portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+    }
     return HttpUrlParts(
         scheme = scheme,
         host = host.lowercase(),
@@ -229,3 +276,6 @@ fun String.toHttpUrlOrNull(): HttpUrlParts? {
         password = userInfo?.substringAfter(':', "")?.let { percentDecode(it) }.orEmpty(),
     )
 }
+
+private fun Char.isForbiddenHostChar(): Boolean =
+    isWhitespace() || code <= 0x1F || code == 0x7F || this in "#/:<>?@[\\]^|%\"'"

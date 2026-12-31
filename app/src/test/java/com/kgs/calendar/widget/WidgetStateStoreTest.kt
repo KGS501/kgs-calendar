@@ -69,7 +69,8 @@ class WidgetStateStoreTest {
         assertEquals(0, shadowOf(full).savedIntent.getIntExtra(extra, -1))
         assertEquals(4, shadowOf(multi).savedIntent.getIntExtra(extra, -1))
         assertFalse(shadowOf(short).savedIntent.filterEquals(shadowOf(full).savedIntent))
-        assertEquals(KgsMultiWidgetProvider::class.java.name, shadowOf(multi).savedIntent.component?.className)
+        assertEquals(KgsWidgetActionReceiver::class.java.name, shadowOf(multi).savedIntent.component?.className)
+        assertEquals(KgsWidgetKind.Multi.name, shadowOf(multi).savedIntent.getStringExtra(EXTRA_WIDGET_KIND))
     }
 
     @Test

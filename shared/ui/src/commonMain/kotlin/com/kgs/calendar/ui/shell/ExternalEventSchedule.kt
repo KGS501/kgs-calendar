@@ -1,11 +1,11 @@
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.data.settings.epochMillisToSafeZonedDateTime
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.navigation.SharedEventDraft
 import com.kgs.calendar.ui.editor.EditorScheduleState
 import com.kgs.calendar.ui.shell.newEventSchedule
-import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import com.kgs.calendar.time.ZoneId
@@ -22,8 +22,10 @@ fun SharedEventDraft.editorSchedule(
     val fallback = newEventSchedule(fallbackDate, fallbackTime, defaultDurationMinutes)
     val begin = beginTimeMillis ?: return fallback
     val eventZone = if (allDay) ZoneOffset.UTC else zone
-    val start = Instant.ofEpochMilli(begin).atZone(eventZone)
-    val end = endTimeMillis?.takeIf { it > begin }?.let { Instant.ofEpochMilli(it).atZone(eventZone) }
+    val start = epochMillisToSafeZonedDateTime(begin, eventZone) ?: return fallback
+    val end = endTimeMillis
+        ?.takeIf { it > begin }
+        ?.let { epochMillisToSafeZonedDateTime(it, eventZone) }
         ?: if (allDay) start.plusDays(1) else start.plusMinutes(defaultDurationMinutes.toLong())
     val endDate = if (allDay) end.toLocalDate().minusDays(1).coerceAtLeast(start.toLocalDate()) else end.toLocalDate()
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm")

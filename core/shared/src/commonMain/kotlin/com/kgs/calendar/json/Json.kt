@@ -317,6 +317,7 @@ private fun jsonToString(value: Any?): String? = when (value) {
 
 private class JsonParser(private val input: String) {
     private var pos = 0
+    private var depth = 0
 
     fun nextValue(): Any {
         skipWhitespace()
@@ -348,52 +349,62 @@ private class JsonParser(private val input: String) {
     }
 
     private fun readObject(): JSONObject {
-        val result = JSONObject()
-        skipWhitespace()
-        if (peek() == '}') { pos++; return result }
-        while (true) {
+        if (++depth > MAX_DEPTH) throw JSONException("Maximum JSON nesting depth exceeded")
+        try {
+            val result = JSONObject()
             skipWhitespace()
-            val name = nextValue().toString()
-            skipWhitespace()
-            val sep = next()
-            if (sep != ':' && sep != '=') throw JSONException("Expected ':' after $name at $pos")
-            if (sep == '=' && peek() == '>') pos++
-            result.put(name, nextValue())
-            skipWhitespace()
-            when (next()) {
-                '}' -> return result
-                ',', ';' -> continue
-                else -> throw JSONException("Unterminated object at character $pos")
+            if (peek() == '}') { pos++; return result }
+            while (true) {
+                skipWhitespace()
+                val name = nextValue().toString()
+                skipWhitespace()
+                val sep = next()
+                if (sep != ':' && sep != '=') throw JSONException("Expected ':' after $name at $pos")
+                if (sep == '=' && peek() == '>') pos++
+                result.put(name, nextValue())
+                skipWhitespace()
+                when (next()) {
+                    '}' -> return result
+                    ',', ';' -> continue
+                    else -> throw JSONException("Unterminated object at character $pos")
+                }
             }
+        } finally {
+            depth--
         }
     }
 
     private fun readArray(): JSONArray {
-        val result = JSONArray()
-        var hasTrailingSeparator = false
-        while (true) {
-            skipWhitespace()
-            when (peek()) {
-                ']' -> {
-                    pos++
-                    if (hasTrailingSeparator) result.put(JSONObject.NULL)
-                    return result
+        if (++depth > MAX_DEPTH) throw JSONException("Maximum JSON nesting depth exceeded")
+        try {
+            val result = JSONArray()
+            var hasTrailingSeparator = false
+            while (true) {
+                skipWhitespace()
+                when (peek()) {
+                    ']' -> {
+                        pos++
+                        if (hasTrailingSeparator) result.put(JSONObject.NULL)
+                        return result
+                    }
+                    ',', ';' -> {
+                        pos++
+                        result.put(JSONObject.NULL)
+                        hasTrailingSeparator = true
+                        continue
+                    }
+                    null -> throw JSONException("Unterminated array at character $pos")
                 }
-                ',', ';' -> {
-                    pos++
-                    result.put(JSONObject.NULL)
-                    hasTrailingSeparator = true
-                    continue
+                result.put(nextValue())
+                skipWhitespace()
+                when (next()) {
+                    ']' -> return result
+                    ',', ';' -> { hasTrailingSeparator = true; continue }
+                    else -> throw JSONException("Unterminated array at character $pos")
                 }
-                null -> throw JSONException("Unterminated array at character $pos")
             }
-            result.put(nextValue())
-            skipWhitespace()
-            when (next()) {
-                ']' -> return result
-                ',', ';' -> { hasTrailingSeparator = true; continue }
-                else -> throw JSONException("Unterminated array at character $pos")
-            }
+        } finally {
+            depth--
         }
     }
 
@@ -408,7 +419,13 @@ private class JsonParser(private val input: String) {
                     when (val e = input[pos++]) {
                         'u' -> {
                             if (pos + 4 > input.length) throw JSONException("Unterminated escape sequence")
-                            sb.append(input.substring(pos, pos + 4).toInt(16).toChar())
+                            val hex = input.substring(pos, pos + 4)
+                            if (hex.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) {
+                                throw JSONException("Invalid unicode escape sequence: \\u$hex")
+                            }
+                            val code = hex.toIntOrNull(16)
+                                ?: throw JSONException("Invalid unicode escape sequence: \\u$hex")
+                            sb.append(code.toChar())
                             pos += 4
                         }
                         't' -> sb.append('\t')
@@ -455,4 +472,8 @@ private class JsonParser(private val input: String) {
 
     private fun peek(): Char? = input.getOrNull(pos)
     private fun next(): Char? = input.getOrNull(pos++)
+
+    private companion object {
+        const val MAX_DEPTH = 64
+    }
 }

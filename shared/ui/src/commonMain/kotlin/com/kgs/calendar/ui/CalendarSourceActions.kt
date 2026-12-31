@@ -118,7 +118,11 @@ class CalendarSourceActions constructor(
             val login = repository.startLoginFlow(serverUrl)
             transient.externalLoginUrl.value = login.loginUrl
             try {
-                repository.completeLoginFlow(login.pollEndpoint, login.token)
+                repository.completeLoginFlow(
+                    login.pollEndpoint,
+                    login.token,
+                    expectedServerUrl = login.enteredServerUrl.ifBlank { serverUrl },
+                )
             } catch (request: CalDavOriginApprovalRequired) {
                 originApproval.value = request
                 throw request

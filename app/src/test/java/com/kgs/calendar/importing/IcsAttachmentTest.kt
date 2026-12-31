@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayInputStream
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class IcsAttachmentTest {
@@ -34,5 +35,45 @@ class IcsAttachmentTest {
         assertTrue(closed)
         shadowOf(resolver).registerInputStream(uri, ByteArrayInputStream(ByteArray(2 * 1024 * 1024 + 1)))
         try { resolver.readIcsAttachment(uri); fail("Expected size limit") } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun privateAppFilesAreRejectedWhileExternalFileAndContentUrisWork() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val privateFile = File(context.filesDir, "secret.ics").apply {
+            parentFile?.mkdirs()
+            writeText("BEGIN:VCALENDAR")
+        }
+        val cacheFile = File(context.cacheDir, "cached.ics").apply {
+            parentFile?.mkdirs()
+            writeText("BEGIN:VCALENDAR")
+        }
+        val externalFile = File.createTempFile("external-invite", ".ics").apply {
+            writeText("BEGIN:VCALENDAR")
+        }
+        try {
+            val privateUri = Uri.fromFile(privateFile)
+            val cacheUri = Uri.fromFile(cacheFile)
+            val dirUri = Uri.fromFile(externalFile.parentFile!!)
+            val blankFileUri = Uri.parse("file://")
+            val externalUri = Uri.fromFile(externalFile)
+
+            assertNull(Intent(Intent.ACTION_VIEW, privateUri).icsAttachmentUri(context))
+            assertNull(Intent(Intent.ACTION_VIEW, cacheUri).icsAttachmentUri(context))
+            assertNull(Intent(Intent.ACTION_VIEW, dirUri).icsAttachmentUri(context))
+            assertNull(Intent(Intent.ACTION_VIEW, blankFileUri).icsAttachmentUri(context))
+            assertEquals(externalUri, Intent(Intent.ACTION_VIEW, externalUri).icsAttachmentUri(context))
+            assertEquals(uri, Intent(Intent.ACTION_VIEW, uri).icsAttachmentUri(context))
+
+            try {
+                context.readIcsAttachment(privateUri)
+                fail("Expected private file URI to be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+            assertEquals("BEGIN:VCALENDAR", context.readIcsAttachment(externalUri))
+        } finally {
+            privateFile.delete()
+            cacheFile.delete()
+            externalFile.delete()
+        }
     }
 }

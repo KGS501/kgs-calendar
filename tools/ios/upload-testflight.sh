@@ -10,6 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 : "${ASC_APP_ID:?}" "${TESTFLIGHT_GROUP_ID:?}"
 
 signing_dir=$(mktemp -d "$RUNNER_TEMP/kgs-signing.XXXXXX")
+chmod 700 "$signing_dir"
 keychain_path="$signing_dir/signing.keychain-db"
 installed_profiles=()
 cleanup() {
@@ -22,6 +23,7 @@ trap cleanup EXIT
 
 python3 tools/ios/package_app.py prepare "$signing_dir"
 mkdir -p "$RUNNER_TEMP/kgs-testflight"
+chmod 700 "$RUNNER_TEMP/kgs-testflight"
 export ASC_KEY_PATH="$signing_dir/private_keys/AuthKey_${ASC_KEY_ID}.p8"
 # Verify the credentials actually supplied by CI before spending time compiling.
 python3 tools/ios/app_store.py verify-access --app-id "$ASC_APP_ID" \
@@ -43,8 +45,15 @@ security set-keychain-settings -lut 21600 "$keychain_path"
 security unlock-keychain -p "$keychain_password" "$keychain_path"
 security import "$signing_dir/distribution.p12" -k "$keychain_path" -P "$APPLE_P12_PASSWORD" \
   -T /usr/bin/codesign -T /usr/bin/security
-curl --fail --silent --show-error https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer \
+apple_wwdr_g3_sha256="dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f"
+curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+  https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer \
   -o "$signing_dir/AppleWWDRCAG3.cer"
+actual_wwdr_sha256=$(shasum -a 256 "$signing_dir/AppleWWDRCAG3.cer" | awk '{print $1}')
+if [[ "$actual_wwdr_sha256" != "$apple_wwdr_g3_sha256" ]]; then
+  echo "AppleWWDRCAG3.cer SHA-256 mismatch: expected $apple_wwdr_g3_sha256, got $actual_wwdr_sha256" >&2
+  exit 1
+fi
 security import "$signing_dir/AppleWWDRCAG3.cer" -k "$keychain_path"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path" >/dev/null
 security list-keychains -d user -s "$keychain_path"
@@ -65,7 +74,6 @@ unset APPLE_DISTRIBUTION_P12_BASE64 APPLE_PROFILE_BASE64 APPLE_SHARE_PROFILE_BAS
   ASC_PRIVATE_KEY keychain_password
 
 archive_path="$RUNNER_TEMP/kgs-testflight/KgsCalendar.xcarchive"
-mkdir -p "$RUNNER_TEMP/kgs-testflight"
 xcodebuild -project iosApp/KgsCalendar.xcodeproj -scheme KgsCalendar \
   -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
   -archivePath "$archive_path" -derivedDataPath "$RUNNER_TEMP/kgs-derived" -jobs 1 \

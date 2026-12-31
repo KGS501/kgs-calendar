@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,7 +122,11 @@ fun AccountFieldDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    var value by rememberSaveable(edit) { mutableStateOf(edit.initialValue) }
+    var value by if (edit.field == AccountField.Password) {
+        remember(edit) { mutableStateOf(edit.initialValue) }
+    } else {
+        rememberSaveable(edit) { mutableStateOf(edit.initialValue) }
+    }
     val title = stringResource(
         when (edit.field) {
             AccountField.Name -> Res.string.name

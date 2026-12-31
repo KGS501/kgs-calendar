@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.kgs.calendar.ui.platform.LocalDesktopWindowBehaviour
 import com.kgs.calendar.ui.platform.LocalShortcutBindings
 import com.kgs.calendar.ui.platform.LocalWindowChrome
+import com.kgs.calendar.ui.platform.WindowsPackage
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import com.kgs.calendar.ui.theme.LocalAppPlatformTextStyle
 import java.awt.AWTEvent
@@ -72,12 +73,38 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.withFrameNanos
 
-/** `--data-dir <folder>` keeps a separate profile, e.g. for testing; otherwise [DataLocation.default]. */
-private fun dataDirectory(args: Array<String>): File {
-    val explicit = args.indexOf("--data-dir").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
-    if (explicit != null) return File(explicit).absoluteFile
-    return DataLocation.default.also(DataLocation::adoptPreviewData)
+private fun isPackagedBuild(): Boolean =
+    WindowsPackage.isStoreApp || !System.getProperty("jpackage.app-path").isNullOrBlank()
+
+private fun hasProtocolLaunchArg(args: Array<String>): Boolean =
+    args.any { it.trimStart().startsWith("kgs-calendar:", ignoreCase = true) }
+
+private fun allowCliProfileOverrides(args: Array<String>, isPackaged: Boolean): Boolean =
+    !isPackaged && !hasProtocolLaunchArg(args)
+
+/**
+ * `--data-dir <folder>` keeps a separate profile during development runs (`:desktopApp:run`);
+ * packaged builds and `kgs-calendar:` protocol launches always use [DataLocation.default].
+ */
+internal fun resolveDataDirectory(args: Array<String>, isPackaged: Boolean): File {
+    if (allowCliProfileOverrides(args, isPackaged)) {
+        val explicit = args.indexOf("--data-dir").takeIf { it >= 0 }
+            ?.let { args.getOrNull(it + 1) }
+            ?.takeIf { it.isNotBlank() }
+        if (explicit != null) return File(explicit).absoluteFile
+    }
+    return DataLocation.default.also { dir ->
+        DataLocation.ensurePrivateDirectory(dir)
+        DataLocation.adoptPreviewData(dir)
+    }
 }
+
+internal fun shouldSeedDemoData(args: Array<String>, isPackaged: Boolean): Boolean =
+    allowCliProfileOverrides(args, isPackaged) &&
+        "--demo" in args &&
+        args.indexOf("--data-dir").takeIf { it >= 0 }
+            ?.let { args.getOrNull(it + 1) }
+            ?.isNotBlank() == true
 
 /** The calendar's data and logic, set up on their own thread while the window starts. */
 private class LoadedApp(val graph: DesktopAppGraph, val viewModel: CalendarViewModel)
@@ -85,7 +112,9 @@ private class LoadedApp(val graph: DesktopAppGraph, val viewModel: CalendarViewM
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
     DesktopAppVersion = System.getProperty("kgs.version") ?: "V.2.1.0-1"
-    val dataDirectory = dataDirectory(args)
+    val packaged = isPackagedBuild()
+    val dataDirectory = resolveDataDirectory(args, packaged)
+    val seedDemo = shouldSeedDemoData(args, packaged)
     // Started again while it runs (the Start menu, a shortcut): the running app shows its window instead.
     val instance = SingleInstance.claim(dataDirectory) ?: exitProcess(0)
     // The calendar's database, settings and view model take a moment to set up, as do the window and
@@ -94,8 +123,8 @@ fun main(args: Array<String>) {
     thread(name = "kgs-startup") {
         runCatching {
             val graph = DesktopAppGraph(dataDirectory)
-            // Demo items only ever go into a separate, empty profile.
-            if ("--demo" in args && "--data-dir" in args) {
+            // Demo items only ever go into a separate, empty profile during development runs.
+            if (seedDemo) {
                 runBlocking {
                     if (graph.database.accountDao().getAll().isEmpty()) seedDemoData(graph.repository)
                 }

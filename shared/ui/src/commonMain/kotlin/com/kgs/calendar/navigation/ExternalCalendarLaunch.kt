@@ -1,9 +1,9 @@
 package com.kgs.calendar.navigation
 
+import com.kgs.calendar.data.settings.epochMillisToSafeZonedDateTime
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.platform.parseUriStrict
-import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId
 
@@ -21,5 +21,5 @@ fun externalCalendarLaunchDate(
         pathSegments.lastOrNull()?.toLongOrNull().takeIf { pathSegments.firstOrNull() == "time" }
     }.getOrNull()
     val millis = uriMillis ?: beginTimeMillis ?: return null
-    return Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+    return epochMillisToSafeZonedDateTime(millis, zoneId)?.toLocalDate()
 }

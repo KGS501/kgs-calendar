@@ -308,7 +308,7 @@ fun SettingsPage(
     var readOnlyUrl by rememberSaveable { mutableStateOf("") }
     var addServerUrl by rememberSaveable { mutableStateOf("") }
     var addUsername by rememberSaveable { mutableStateOf("") }
-    var addPassword by rememberSaveable { mutableStateOf("") }
+    var addPassword by remember { mutableStateOf("") }
     var addAccountError by rememberSaveable { mutableStateOf<String?>(null) }
     var addAccountSubmitting by remember { mutableStateOf(false) }
     var serverDetailsOpen by rememberSaveable { mutableStateOf(false) }
@@ -323,6 +323,11 @@ fun SettingsPage(
     val currentDestination = remember(navigationStack) {
         runCatching { SettingsDestination.valueOf(navigationStack.last()) }.getOrDefault(SettingsDestination.Main)
     }
+    LaunchedEffect(currentDestination) {
+        if (currentDestination != SettingsDestination.AddAccount && addPassword.isNotEmpty()) {
+            addPassword = ""
+        }
+    }
     val twoPane = currentCalendarWindowLayout().usesTwoPaneSettings
     val shortcutBindings = com.kgs.calendar.ui.platform.LocalShortcutBindings.current
     val paneDestination = currentDestination.takeUnless { it == SettingsDestination.Main } ?: SettingsDestination.Accounts
@@ -334,6 +339,9 @@ fun SettingsPage(
     // to where the user was; a page opened anew starts at the top.
     val scrollStates = remember { mutableMapOf<SettingsDestination, ScrollState>() }
     fun navigateTo(destination: SettingsDestination) {
+        if (currentDestination == SettingsDestination.AddAccount && destination != SettingsDestination.AddAccount) {
+            addPassword = ""
+        }
         navigatingForward = true
         scrollStates.remove(destination)
         // In two columns the section shown beside the main page is part of the way back.
@@ -341,6 +349,7 @@ fun SettingsPage(
         navigationStack = base + destination.name
     }
     fun navigateToRoot(destination: SettingsDestination) {
+        if (destination != SettingsDestination.AddAccount) addPassword = ""
         navigatingForward = true
         scrollStates.keys.retainAll { it == SettingsDestination.Main }
         navigationStack = listOf(SettingsDestination.Main.name, destination.name)
@@ -384,6 +393,7 @@ fun SettingsPage(
         }
     }
     fun navigateBack() {
+        if (currentDestination == SettingsDestination.AddAccount) addPassword = ""
         navigatingForward = false
         // In two columns a section's own page is the last one: the main page beside it stays.
         val firstPage = if (twoPane) 2 else 1

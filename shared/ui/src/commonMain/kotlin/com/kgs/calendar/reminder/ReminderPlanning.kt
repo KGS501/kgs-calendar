@@ -56,7 +56,7 @@ suspend fun planReminders(
                 startAtMillis = event.startsAtMillis,
                 endAtMillis = event.endsAtMillis,
                 defaultAnchorAtMillis = event.startsAtMillis,
-                title = event.title,
+                title = event.title.truncateReminderText(MAX_REMINDER_TITLE_CHARS),
                 body = null,
                 notifyUntilMillis = event.endsAtMillis,
                 repeats = master.repeats(),
@@ -74,7 +74,7 @@ suspend fun planReminders(
                 startAtMillis = task.startAtMillis,
                 endAtMillis = task.dueAtMillis,
                 defaultAnchorAtMillis = task.dueAtMillis ?: task.startAtMillis,
-                title = task.title.takeIf { it.isNotBlank() } ?: untitledTask,
+                title = (task.title.takeIf { it.isNotBlank() } ?: untitledTask).truncateReminderText(MAX_REMINDER_TITLE_CHARS),
                 body = null,
                 repeats = master.repeats(),
             )
@@ -85,6 +85,9 @@ suspend fun planReminders(
 }
 
 const val REMINDER_WINDOW_DAYS = 21L
+const val MAX_REMINDER_TITLE_CHARS = 200
+const val MAX_REMINDER_BODY_CHARS = 1_500
+const val MAX_RAW_REMINDER_NOTE_CHARS = 50_000
 
 /** Whether reminders of this event come per occurrence (see ReminderPlanner.key). */
 fun EventEntity.repeats(): Boolean = isRecurring || !recurrenceRule.isNullOrBlank() || !rDatesCsv.isNullOrBlank()
@@ -124,7 +127,11 @@ private class ReminderBodies(private val locale: AppLocale, private val zone: Zo
     }
 
     private fun body(schedule: String, notes: String?): String? =
-        listOf(schedule, notes.orEmpty()).filter { it.isNotBlank() }.joinToString("\n").takeIf { it.isNotBlank() }
+        listOf(schedule, notes.orEmpty())
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+            .takeIf { it.isNotBlank() }
+            ?.truncateReminderText(MAX_REMINDER_BODY_CHARS)
 
     private fun Long.zoned() = Instant.ofEpochMilli(this).atZone(zone)
 
@@ -134,16 +141,26 @@ private class ReminderBodies(private val locale: AppLocale, private val zone: Zo
 /** Plain text of event/task notes for a notification; HTML (also as a data URL) is flattened. */
 fun String?.reminderPlainText(): String? {
     val raw = this?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val boundedRaw = raw.take(MAX_RAW_REMINDER_NOTE_CHARS)
     val htmlPayload = when {
-        raw.startsWith("data:text/html", ignoreCase = true) && "," in raw -> raw.substringAfter(',')
-        raw.startsWith("text/html,", ignoreCase = true) -> raw.substringAfter(',')
+        boundedRaw.startsWith("data:text/html", ignoreCase = true) && "," in boundedRaw -> boundedRaw.substringAfter(',')
+        boundedRaw.startsWith("text/html,", ignoreCase = true) -> boundedRaw.substringAfter(',')
         else -> null
     }
-    val decoded = htmlPayload?.let { payload -> runCatching { urlDecode(payload) }.getOrDefault(payload) } ?: raw
+    val decoded = (htmlPayload?.let { payload -> runCatching { urlDecode(payload) }.getOrDefault(payload) } ?: boundedRaw)
+        .take(MAX_RAW_REMINDER_NOTE_CHARS)
     val plain = if ('<' in decoded && '>' in decoded) htmlToPlainText(decoded) else decoded
     return plain
         .replace(Regex("[\\t\\x0B\\f\\r]+"), " ")
         .replace(Regex("\\n{3,}"), "\n\n")
         .trim()
         .takeIf { it.isNotBlank() }
+        ?.truncateReminderText(MAX_REMINDER_BODY_CHARS)
+}
+
+private fun String.truncateReminderText(maxChars: Int): String {
+    if (length <= maxChars) return this
+    var end = (maxChars - 1).coerceAtLeast(0)
+    if (end > 0 && this[end - 1].isHighSurrogate()) end--
+    return substring(0, end).trimEnd() + "…"
 }

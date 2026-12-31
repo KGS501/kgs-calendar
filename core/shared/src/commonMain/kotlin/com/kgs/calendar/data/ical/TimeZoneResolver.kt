@@ -5,7 +5,7 @@ import kotlinx.datetime.*
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.time.ZoneOffset
-import com.kgs.calendar.platform.LockedMap
+import com.kgs.calendar.platform.LruCache
 
 /**
  * Maps the TZID values found in calendar data to Java zones. Besides IANA ids this understands
@@ -51,12 +51,17 @@ class TimeZoneResolver private constructor(
             return runCatching { zoneOf(id) }.getOrNull()
         }
 
-        private val definitionMatches = LockedMap<String, ZoneIdHolder>()
+        private val definitionMatches = LruCache<String, ZoneIdHolder>(128)
 
         private class ZoneIdHolder(val zone: ZoneId?)
 
-        private fun matchDefinition(tzid: String, block: String): ZoneId? =
-            definitionMatches.getOrPut("$tzid\n$block") { ZoneIdHolder(findMatchingZone(tzid, block)) }.zone
+        private fun matchDefinition(tzid: String, block: String): ZoneId? {
+            val key = "$tzid\n$block"
+            definitionMatches.get(key)?.let { return it.zone }
+            val resolved = findMatchingZone(tzid, block)
+            definitionMatches.put(key, ZoneIdHolder(resolved))
+            return resolved
+        }
 
         /**
          * Finds a zone with the same UTC offsets as [block] over the last, current and next year.
@@ -126,13 +131,17 @@ class TimeZoneResolver private constructor(
 
         private fun unfoldLines(rawIcs: String): List<String> {
             val result = mutableListOf<String>()
-            rawIcs.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { line ->
-                if ((line.startsWith(' ') || line.startsWith('\t')) && result.isNotEmpty()) {
-                    result[result.lastIndex] += line.drop(1)
+            val current = StringBuilder()
+            rawIcs.replace("\r\n", "\n").replace('\r', '\n').lineSequence().forEach { line ->
+                if ((line.startsWith(' ') || line.startsWith('\t')) && current.isNotEmpty()) {
+                    current.append(line, 1, line.length)
                 } else if (line.isNotEmpty()) {
-                    result += line
+                    if (current.isNotEmpty()) result += current.toString()
+                    current.setLength(0)
+                    current.append(line)
                 }
             }
+            if (current.isNotEmpty()) result += current.toString()
             return result
         }
     }

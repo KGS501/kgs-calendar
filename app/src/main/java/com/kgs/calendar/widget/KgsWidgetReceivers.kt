@@ -1,5 +1,6 @@
 package com.kgs.calendar.widget
 
+import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import android.appwidget.AppWidgetManager
@@ -12,7 +13,9 @@ import com.kgs.calendar.sync.reparseForCurrentZoneIfNeeded
 import com.kgs.calendar.KgsCalendarApplication
 import com.kgs.calendar.MainActivity
 import com.kgs.calendar.reminder.ReminderScheduler
+import com.kgs.calendar.widget.model.MonthCommand
 import com.kgs.calendar.widget.model.resolveSubtasksExpandedByDefault
+import com.kgs.calendar.widget.state.WidgetStateStore
 import com.kgs.calendar.widget.update.WidgetDayRollover
 import com.kgs.calendar.widget.update.WidgetTaskToggle
 import com.kgs.calendar.widget.update.WidgetUpdateCause
@@ -24,7 +27,61 @@ import com.kgs.calendar.widget.update.allWidgetKinds
 
 class KgsWidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != KgsWidgetProvider.ACTION_COLLECTION_CLICK) return
+        val action = intent.action ?: return
+        if (action.startsWith("com.kgs.calendar.widget.")) {
+            WidgetLog.d(context, "Received internal widget action $action")
+        }
+        when (action) {
+            KgsWidgetProvider.ACTION_COLLECTION_CLICK -> handleCollectionClick(context, intent)
+
+            KgsWidgetProvider.ACTION_MONTH_PREVIOUS,
+            KgsWidgetProvider.ACTION_MONTH_NEXT,
+            KgsWidgetProvider.ACTION_MONTH_TODAY,
+            KgsWidgetProvider.ACTION_DAY_PREVIOUS,
+            KgsWidgetProvider.ACTION_DAY_NEXT,
+            KgsWidgetProvider.ACTION_DAY_TODAY,
+            KgsWidgetProvider.ACTION_DAY_TOGGLE_ALL_DAY -> {
+                val nav = resolveWidgetNavigationAction(intent) ?: return
+                val widgets = KgsCalendarApplication.graph(context.applicationContext).widgets
+                navigate(widgets, nav.kind, nav.appWidgetId) { nav.apply(widgets.state) }
+            }
+
+            KgsWidgetProvider.ACTION_TASKS_SORT_NEXT -> {
+                val kind = intent.widgetKind() ?: KgsWidgetKind.Tasks
+                if (kind != KgsWidgetKind.Tasks) return
+                val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val widgets = KgsCalendarApplication.graph(context.applicationContext).widgets
+                val pending = goAsync()
+                widgets.scheduler.navigation.submit { release ->
+                    try {
+                        widgets.cycleTasksSort()
+                        release()
+                        if (id > 0) widgets.scheduler.updateAndAwait(kind, intArrayOf(id), WidgetUpdateCause.Interaction)
+                        // The shared settings observer updates the remaining instances.
+                    } finally {
+                        pending?.finish()
+                    }
+                }
+            }
+
+            KgsWidgetProvider.ACTION_REFRESH -> {
+                val kind = intent.widgetKind() ?: return
+                val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val widgets = KgsCalendarApplication.graph(context.applicationContext).widgets
+                val pending = goAsync()
+                widgets.scheduler.update(
+                    kind = kind,
+                    appWidgetIds = appWidgetId
+                        .takeIf { it != AppWidgetManager.INVALID_APPWIDGET_ID }
+                        ?.let { intArrayOf(it) },
+                    cause = WidgetUpdateCause.Manual,
+                    onCompletion = { pending?.finish() },
+                )
+            }
+        }
+    }
+
+    private fun handleCollectionClick(context: Context, intent: Intent) {
         when (intent.getStringExtra(EXTRA_COLLECTION_ACTION)) {
             COLLECTION_ACTION_OPEN -> context.startActivity(
                 Intent(context, MainActivity::class.java).apply {
@@ -84,7 +141,7 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                         if (target == null) graph.widgets.scheduler.refresh.invalidate()
                         else graph.widgets.scheduler.updateAndAwait(target.kind, intArrayOf(target.id), WidgetUpdateCause.Manual)
                     } finally {
-                        pending.finish()
+                        pending?.finish()
                     }
                 }
             }
@@ -104,13 +161,89 @@ class KgsWidgetActionReceiver : BroadcastReceiver() {
                         release()
                         widgets.scheduler.updateAndAwait(KgsWidgetKind.Tasks, intArrayOf(appWidgetId), WidgetUpdateCause.Interaction)
                     } finally {
-                        pending.finish()
+                        pending?.finish()
                     }
                 }
             }
         }
     }
+
+    private fun navigate(widgets: WidgetDependencies, kind: KgsWidgetKind, id: Int, change: () -> Unit) {
+        val pending = goAsync()
+        widgets.scheduler.navigation.submit {
+            try {
+                change()
+                widgets.scheduler.update(
+                    kind,
+                    intArrayOf(id),
+                    cause = WidgetUpdateCause.Navigation,
+                    onCompletion = { pending?.finish() },
+                )
+            } catch (error: Exception) {
+                android.util.Log.e(TAG, "Widget navigation failed", error)
+                pending?.finish()
+                widgets.scheduler.refresh.retry()
+            }
+        }
+    }
+
+    private fun Intent.widgetKind(): KgsWidgetKind? = extractWidgetKind()
 }
+
+internal class WidgetNavigationAction(
+    val kind: KgsWidgetKind,
+    val appWidgetId: Int,
+    val apply: (WidgetStateStore) -> Unit,
+)
+
+internal fun resolveWidgetNavigationAction(intent: Intent): WidgetNavigationAction? {
+    val action = intent.action ?: return null
+    val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+    if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
+    return when (action) {
+        KgsWidgetProvider.ACTION_MONTH_PREVIOUS,
+        KgsWidgetProvider.ACTION_MONTH_NEXT,
+        KgsWidgetProvider.ACTION_MONTH_TODAY -> {
+            val kind = intent.extractWidgetKind() ?: return null
+            if (kind != KgsWidgetKind.Month && kind != KgsWidgetKind.Multi) return null
+            val command = when (action) {
+                KgsWidgetProvider.ACTION_MONTH_PREVIOUS -> MonthCommand.Previous
+                KgsWidgetProvider.ACTION_MONTH_NEXT -> MonthCommand.Next
+                else -> MonthCommand.Today
+            }
+            val span = WidgetWeekSpan.fromWeeks(intent.getIntExtra(KgsWidgetProvider.EXTRA_WEEK_COUNT, 0))
+            WidgetNavigationAction(kind, appWidgetId) { state ->
+                state.month.apply(appWidgetId, command, span = span)
+            }
+        }
+
+        KgsWidgetProvider.ACTION_DAY_PREVIOUS,
+        KgsWidgetProvider.ACTION_DAY_NEXT,
+        KgsWidgetProvider.ACTION_DAY_TODAY -> {
+            val kind = intent.extractWidgetKind() ?: KgsWidgetKind.Day
+            if (kind != KgsWidgetKind.Day) return null
+            WidgetNavigationAction(KgsWidgetKind.Day, appWidgetId) { state ->
+                if (action == KgsWidgetProvider.ACTION_DAY_TODAY) state.day.resetToToday(appWidgetId)
+                else state.day.offset(appWidgetId, if (action == KgsWidgetProvider.ACTION_DAY_PREVIOUS) -1 else 1)
+            }
+        }
+
+        KgsWidgetProvider.ACTION_DAY_TOGGLE_ALL_DAY -> {
+            val kind = intent.extractWidgetKind() ?: KgsWidgetKind.Day
+            if (kind != KgsWidgetKind.Day) return null
+            WidgetNavigationAction(KgsWidgetKind.Day, appWidgetId) { state ->
+                state.day.setAllDayExpanded(appWidgetId, !state.day.isAllDayExpanded(appWidgetId))
+            }
+        }
+
+        else -> null
+    }
+}
+
+private fun Intent.extractWidgetKind(): KgsWidgetKind? =
+    getStringExtra(EXTRA_WIDGET_KIND)?.let { name ->
+        KgsWidgetKind.entries.firstOrNull { it.name == name }
+    }
 
 /**
  * Refreshes every widget when the date changes: the day-rollover alarm at midnight, a new time zone

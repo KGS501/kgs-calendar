@@ -44,18 +44,42 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ inputs.source_ref || github.ref }}
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ inputs.source_ref != '' && 0 || 1 }}
+          fetch-tags: ${{ inputs.source_ref != '' }}
+          persist-credentials: false
+
+      - name: Validate and check out source_ref
+        if: inputs.source_ref != ''
+        shell: pwsh
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          $sourceRef = $env:SOURCE_REF
+          if ($sourceRef.StartsWith('-') -or $sourceRef.Contains('..') -or $sourceRef -notmatch '^[A-Za-z0-9._/-]+$') {
+            throw 'Invalid source_ref format.'
+          }
+          $targetSha = (git rev-parse --verify "$sourceRef^{commit}" 2>$null)
+          if ($LASTEXITCODE -ne 0 -or -not $targetSha) {
+            throw 'source_ref did not resolve to a commit in this repository.'
+          }
+          git merge-base --is-ancestor $targetSha HEAD
+          if ($LASTEXITCODE -ne 0) {
+            throw "Refusing to build source_ref ($targetSha): it is not an ancestor of $env:GITHUB_REF."
+          }
+          git checkout --detach $targetSha
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Build a package to test
         shell: pwsh
@@ -110,7 +134,7 @@ jobs:
 
       - name: Upload the certification report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: certification-report
           path: certification-report.xml
@@ -126,7 +150,7 @@ jobs:
           :desktopApp:packageMsix
 
       - name: Upload the Store package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: store-package
           path: desktopApp/build/msix/*.msix
@@ -139,7 +163,8 @@ jobs:
     name: Publish to the Microsoft Store (${{ inputs.publish }})
     needs: package
     if: >-
-      always() && github.event_name == 'workflow_dispatch' && inputs.publish != 'none' &&
+      always() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && inputs.publish != 'none' &&
       (needs.package.result == 'success' || (needs.package.result == 'skipped' && inputs.package_run != ''))
     runs-on: windows-latest
     timeout-minutes: 60
@@ -158,15 +183,54 @@ jobs:
         shell: pwsh
         run: throw 'whats_new only works with publish=production'
 
+      - name: Verify the source package run
+        if: inputs.package_run != ''
+        shell: pwsh
+        env:
+          PACKAGE_RUN: ${{ inputs.package_run }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $runId = $env:PACKAGE_RUN
+          if ($runId -notmatch '^\d{1,20}$') {
+            throw "Invalid package_run ID: must be strictly numeric without whitespace."
+          }
+          $headers = @{
+            Authorization = "Bearer $env:GITHUB_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+            'User-Agent' = 'kgs-calendar-windows-store-publish'
+          }
+          $apiBase = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions"
+          $workflow = Invoke-RestMethod -Uri "$apiBase/workflows/windows-store.yml" -Headers $headers
+          $run = Invoke-RestMethod -Uri "$apiBase/runs/$runId" -Headers $headers
+          if ($run.workflow_id -ne $workflow.id -or $run.path -ne '.github/workflows/windows-store.yml') {
+            throw "Refusing package_run ${runId}: run does not belong to windows-store.yml."
+          }
+          if ($run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) {
+            throw "Refusing package_run ${runId}: run originated from another repository."
+          }
+          if ($run.head_branch -ne 'main') {
+            throw "Refusing package_run ${runId}: head_branch is '$($run.head_branch)', expected 'main'."
+          }
+          if ($run.event -eq 'pull_request' -or $run.event -notin @('workflow_dispatch', 'push')) {
+            throw "Refusing package_run ${runId}: unsupported trigger event '$($run.event)'."
+          }
+          if ($run.status -ne 'completed' -or $run.conclusion -ne 'success') {
+            throw "Refusing package_run ${runId}: run status/conclusion is '$($run.status)/$($run.conclusion)', expected 'completed/success'."
+          }
+          "Verified package_run $runId (workflow $($workflow.id), event $($run.event), branch $($run.head_branch), conclusion $($run.conclusion))."
+
       - name: Get the publishing script
         if: inputs.whats_new != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          # Guaranteed to be on refs/heads/main by the publish job condition.
+          ref: ${{ github.sha }}
           sparse-checkout: tools
           persist-credentials: false
 
       - name: Get the Store package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: store-package
           path: store-package
@@ -174,16 +238,21 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Set up the Microsoft Store CLI
-        uses: microsoft/microsoft-store-apppublisher@v1.4
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
 
       - name: Sign in to Partner Center
         shell: pwsh
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
         run: >
           msstore reconfigure
-          --tenantId "${{ secrets.AZURE_AD_TENANT_ID }}"
-          --sellerId "${{ secrets.SELLER_ID }}"
-          --clientId "${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}"
-          --clientSecret "${{ secrets.AZURE_AD_APPLICATION_SECRET }}"
+          --tenantId "$env:AZURE_AD_TENANT_ID"
+          --sellerId "$env:SELLER_ID"
+          --clientId "$env:AZURE_AD_APPLICATION_CLIENT_ID"
+          --clientSecret "$env:AZURE_AD_APPLICATION_SECRET"
 
       # Before the upload, as the CLI would delete a pending submission to make its own.
       - name: Check the text and that no submission is pending
@@ -198,16 +267,18 @@ jobs:
       # With a text the package only goes into a draft here, and the two steps below do the rest.
       - name: Upload and submit to certification
         shell: pwsh
+        env:
+          PUBLISH_TARGET: ${{ inputs.publish }}
         run: |
           $package = Get-ChildItem store-package -Filter *.msix | Select-Object -First 1
-          "Publishing $($package.Name) to ${{ inputs.publish }}"
+          "Publishing $($package.Name) to $env:PUBLISH_TARGET"
           # Given the package itself, the CLI doesn't look for a source project; the ~130 MB upload
           # gets 30 minutes. No --verbose: it prints the upload address, with which anyone reading this
           # public log could replace the package for a day.
           $common = @($package.FullName, '--appId', $env:STORE_APP_ID, '--uploadTimeout', '1800')
           if ($env:WHATS_NEW) { $common += '--noCommit' }
           Push-Location $package.DirectoryName
-          if ('${{ inputs.publish }}' -eq 'flight') {
+          if ($env:PUBLISH_TARGET -eq 'flight') {
             msstore publish @common --flightId $env:STORE_FLIGHT_ID
           } else {
             msstore publish @common
@@ -225,5 +296,9 @@ jobs:
       - name: Submit the draft to certification
         if: inputs.whats_new != ''
         shell: pwsh
-        env: *store-secrets
-        run: python tools/microsoft_store.py submit --package store-package --submission "${{ steps.draft.outputs.submission }}"
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SUBMISSION_ID: ${{ steps.draft.outputs.submission }}
+        run: python tools/microsoft_store.py submit --package store-package --submission "$env:SUBMISSION_ID"

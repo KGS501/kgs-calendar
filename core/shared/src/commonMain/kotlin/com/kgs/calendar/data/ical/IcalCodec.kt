@@ -39,8 +39,21 @@ class IcalCodec(
         collectionHref: String,
         resourceHref: String,
         collectionColor: Int,
+    ): ParsedCalendarComponent? = parse(
+        rawIcs = rawIcs,
+        collectionHref = collectionHref,
+        resourceHref = resourceHref,
+        collectionColor = collectionColor,
+        zones = TimeZoneResolver.forCalendar(rawIcs),
+    )
+
+    internal fun parse(
+        rawIcs: String,
+        collectionHref: String,
+        resourceHref: String,
+        collectionColor: Int,
+        zones: TimeZoneResolver,
     ): ParsedCalendarComponent? {
-        val zones = TimeZoneResolver.forCalendar(rawIcs)
         val components = components(rawIcs)
         val eventBlocks = components[ComponentType.Event].orEmpty()
         if (eventBlocks.isNotEmpty()) return parseEventSeries(eventBlocks, collectionHref, resourceHref, collectionColor, zones)
@@ -176,7 +189,7 @@ class IcalCodec(
                 earliestMillis = (listOf(event.startsAtMillis) + overrides.map { minOf(it.recurrenceIdMillis, it.startsAtMillis) }).min(),
             )
             appendLine("BEGIN:VEVENT")
-            appendLine("UID:${escape(event.uid)}")
+            appendLine("UID:${escape(stripLineBreaks(event.uid))}")
             appendLine("DTSTAMP:$now")
             if (originalRawIcs.isNullOrBlank()) appendLine("CREATED:$now")
             appendLine("LAST-MODIFIED:$now")
@@ -187,14 +200,14 @@ class IcalCodec(
                 appendDateProperty("DTEND", event.endsAtMillis, event.allDay, event.timezoneId)
             }
             appendLine("SUMMARY:${escape(event.title)}")
-            event.status?.takeIf { it.isNotBlank() }?.let { appendLine("STATUS:${it.uppercase()}") }
-            event.classification?.takeIf { it.isNotBlank() }?.let { appendLine("CLASS:${it.uppercase()}") }
-            event.transparency?.takeIf { it.isNotBlank() }?.let { appendLine("TRANSP:${it.uppercase()}") }
+            event.status?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("STATUS:${it.uppercase()}") }
+            event.classification?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("CLASS:${it.uppercase()}") }
+            event.transparency?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("TRANSP:${it.uppercase()}") }
             event.description?.takeIf { it.isNotBlank() }?.let { appendLine("DESCRIPTION:${escape(it)}") }
             event.location?.takeIf { it.isNotBlank() }?.let { appendLine("LOCATION:${escape(it)}") }
             event.categories?.takeIf { it.isNotBlank() }?.let { appendLine("CATEGORIES:${categoryValue(it)}") }
             event.manualColor?.let { appendLine("COLOR:${it.toColorText()}") }
-            event.recurrenceRule?.takeIf { it.isNotBlank() }?.let { appendLine("RRULE:$it") }
+            event.recurrenceRule?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("RRULE:$it") }
             // Excluded occurrences (single-occurrence deletions of a recurring event). Without
             // writing these back out, a deleted occurrence would reappear on the next sync.
             event.exDatesCsv?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.forEach { millis ->
@@ -234,15 +247,15 @@ class IcalCodec(
             val email = attendee.email.trim()
             if (email.isBlank()) return@forEach
             val name = attendee.name?.trim().orEmpty()
-            val partstat = attendee.partstat?.takeIf { it.isNotBlank() }
-                ?.uppercase() ?: "NEEDS-ACTION"
-            val role = attendee.role?.takeIf { it.isNotBlank() }
-                ?.uppercase() ?: "REQ-PARTICIPANT"
-            val rsvp = attendee.rsvp?.trim().orEmpty()
+            val partstat = attendee.partstat?.let(::sanitizeParamToken)?.uppercase()
+                ?.takeIf { it.isNotEmpty() } ?: "NEEDS-ACTION"
+            val role = attendee.role?.let(::sanitizeParamToken)?.uppercase()
+                ?.takeIf { it.isNotEmpty() } ?: "REQ-PARTICIPANT"
+            val rsvp = attendee.rsvp?.let(::sanitizeParamToken).orEmpty()
             val scheduleStatus = attendee.scheduleStatus?.trim().orEmpty()
             val params = buildString {
                 if (name.isNotBlank()) append(";CN=${escapeParam(name)}")
-                attendee.calendarUserType?.takeIf { it.isNotBlank() }?.let { append(";CUTYPE=${it.uppercase()}") }
+                attendee.calendarUserType?.let(::sanitizeParamToken)?.takeIf { it.isNotEmpty() }?.let { append(";CUTYPE=${it.uppercase()}") }
                 attendee.member?.takeIf { it.isNotBlank() }?.let { append(";MEMBER=${escapeParam(it)}") }
                 if (role.isNotBlank()) append(";ROLE=$role")
                 if (partstat.isNotBlank()) append(";PARTSTAT=$partstat")
@@ -252,8 +265,8 @@ class IcalCodec(
                 attendee.sentBy?.takeIf { it.isNotBlank() }?.let { append(";SENT-BY=${escapeParam(it)}") }
                 attendee.directory?.takeIf { it.isNotBlank() }?.let { append(";DIR=${escapeParam(it)}") }
                 attendee.language?.takeIf { it.isNotBlank() }?.let { append(";LANGUAGE=${escapeParam(it)}") }
-                attendee.scheduleAgent?.takeIf { it.isNotBlank() }?.let { append(";SCHEDULE-AGENT=${it.uppercase()}") }
-                attendee.scheduleForceSend?.takeIf { it.isNotBlank() }?.let { append(";SCHEDULE-FORCE-SEND=${it.uppercase()}") }
+                attendee.scheduleAgent?.let(::sanitizeParamToken)?.takeIf { it.isNotEmpty() }?.let { append(";SCHEDULE-AGENT=${it.uppercase()}") }
+                attendee.scheduleForceSend?.let(::sanitizeParamToken)?.takeIf { it.isNotEmpty() }?.let { append(";SCHEDULE-FORCE-SEND=${it.uppercase()}") }
                 if (scheduleStatus.isNotBlank()) append(";SCHEDULE-STATUS=${escapeParam(scheduleStatus)}")
             }
             appendLine("ATTENDEE$params:${calendarUserAddress(email)}")
@@ -274,7 +287,7 @@ class IcalCodec(
                 ).minOrNull() ?: kotlin.time.Clock.System.now().toEpochMilli(),
             )
             appendLine("BEGIN:VTODO")
-            appendLine("UID:${escape(normalizedTask.uid)}")
+            appendLine("UID:${escape(stripLineBreaks(normalizedTask.uid))}")
             appendLine("DTSTAMP:$now")
             if (originalRawIcs.isNullOrBlank()) appendLine("CREATED:$now")
             appendLine("LAST-MODIFIED:$now")
@@ -288,12 +301,12 @@ class IcalCodec(
             normalizedTask.completedAtMillis?.let { appendLine("COMPLETED:${utcStamp(it)}") }
             // Prefer the explicit status field so IN-PROCESS / CANCELLED round-trip;
             // fall back to the legacy isCompleted boolean when status was never set.
-            val effectiveStatus = normalizedTask.status?.takeIf { it.isNotBlank() }
+            val effectiveStatus = normalizedTask.status?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: if (normalizedTask.isCompleted) "COMPLETED" else "NEEDS-ACTION"
             appendLine("STATUS:$effectiveStatus")
             normalizedTask.priority?.let { appendLine("PRIORITY:$it") }
             normalizedTask.percentComplete?.let { appendLine("PERCENT-COMPLETE:${it.coerceIn(0, 100)}") }
-            normalizedTask.parentUid?.takeIf { it.isNotBlank() }?.let {
+            normalizedTask.parentUid?.let(::stripLineBreaks)?.takeIf { it.isNotBlank() }?.let {
                 appendLine("RELATED-TO;RELTYPE=PARENT:${escape(it)}")
             }
             appendLine("SUMMARY:${escape(normalizedTask.title)}")
@@ -301,7 +314,7 @@ class IcalCodec(
             normalizedTask.location?.takeIf { it.isNotBlank() }?.let { appendLine("LOCATION:${escape(it)}") }
             normalizedTask.url?.takeIf { it.isNotBlank() }?.let { appendLine("URL:${escape(it)}") }
             normalizedTask.categories?.takeIf { it.isNotBlank() }?.let { appendLine("CATEGORIES:${categoryValue(it)}") }
-            normalizedTask.recurrenceRule?.takeIf { it.isNotBlank() }?.let { appendLine("RRULE:$it") }
+            normalizedTask.recurrenceRule?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("RRULE:$it") }
             normalizedTask.exDatesCsv?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.forEach { millis ->
                 appendDateProperty("EXDATE", millis, !(normalizedTask.startHasTime || normalizedTask.dueHasTime), normalizedTask.timezoneId)
             }
@@ -857,7 +870,7 @@ class IcalCodec(
         now: String,
     ) {
         appendLine("BEGIN:VEVENT")
-        appendLine("UID:${escape(master.uid)}")
+        appendLine("UID:${escape(stripLineBreaks(master.uid))}")
         appendLine("DTSTAMP:$now")
         appendLine("LAST-MODIFIED:$now")
         appendLine("SEQUENCE:${master.sequence.coerceAtLeast(0)}")
@@ -872,9 +885,9 @@ class IcalCodec(
             appendDateProperty("DTEND", override.endsAtMillis, override.allDay, override.timezoneId)
         }
         appendLine("SUMMARY:${escape(override.title)}")
-        override.status?.takeIf { it.isNotBlank() }?.let { appendLine("STATUS:${it.uppercase()}") }
-        override.classification?.takeIf { it.isNotBlank() }?.let { appendLine("CLASS:${it.uppercase()}") }
-        override.transparency?.takeIf { it.isNotBlank() }?.let { appendLine("TRANSP:${it.uppercase()}") }
+        override.status?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("STATUS:${it.uppercase()}") }
+        override.classification?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("CLASS:${it.uppercase()}") }
+        override.transparency?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine("TRANSP:${it.uppercase()}") }
         override.description?.takeIf { it.isNotBlank() }?.let { appendLine("DESCRIPTION:${escape(it)}") }
         override.location?.takeIf { it.isNotBlank() }?.let { appendLine("LOCATION:${escape(it)}") }
         override.categories?.takeIf { it.isNotBlank() }?.let { appendLine("CATEGORIES:${categoryValue(it)}") }
@@ -890,7 +903,7 @@ class IcalCodec(
         now: String,
     ) {
         appendLine("BEGIN:VTODO")
-        appendLine("UID:${escape(master.uid)}")
+        appendLine("UID:${escape(stripLineBreaks(master.uid))}")
         appendLine("DTSTAMP:$now")
         appendLine("LAST-MODIFIED:$now")
         appendLine("SEQUENCE:${master.sequence.coerceAtLeast(0)}")
@@ -907,7 +920,7 @@ class IcalCodec(
             appendDateProperty("DUE", it, !override.dueHasTime, override.timezoneId)
         }
         override.completedAtMillis?.let { appendLine("COMPLETED:${utcStamp(it)}") }
-        val status = override.status?.takeIf { it.isNotBlank() }
+        val status = override.status?.let(::stripLineBreaks)?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (override.isCompleted) "COMPLETED" else "NEEDS-ACTION"
         appendLine("STATUS:$status")
         override.priority?.let { appendLine("PRIORITY:$it") }
@@ -1229,25 +1242,69 @@ class IcalCodec(
     private fun dateValue(epochMillis: Long): String =
         Instant.ofEpochMilli(epochMillis).atZone(zoneId).toLocalDate().format(DATE)
 
-    private fun escape(value: String): String =
-        value.replace("\\", "\\\\")
-            .replace("\n", "\\n")
-            .replace(";", "\\;")
-            .replace(",", "\\,")
+    private fun stripLineBreaks(value: String): String =
+        buildString(value.length) {
+            for (c in value) {
+                if (c != '\r' && c != '\n' && !isDisallowedControl(c)) append(c)
+            }
+        }
+
+    private fun isDisallowedControl(c: Char): Boolean {
+        val code = c.code
+        return (code in 0x00..0x08) || code == 0x0B || code == 0x0C || (code in 0x0E..0x1F) || code == 0x7F
+    }
+
+    private fun sanitizeParamToken(value: String): String =
+        buildString(value.length) {
+            for (c in value.trim()) {
+                if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '_' || c == '.') {
+                    append(c)
+                }
+            }
+        }
+
+    private fun escape(value: String): String = buildString(value.length) {
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            when {
+                c == '\r' -> {
+                    if (i + 1 < value.length && value[i + 1] == '\n') i++
+                    append("\\n")
+                }
+                c == '\n' -> append("\\n")
+                c == '\\' -> append("\\\\")
+                c == ';' -> append("\\;")
+                c == ',' -> append("\\,")
+                isDisallowedControl(c) -> Unit
+                else -> append(c)
+            }
+            i++
+        }
+    }
 
     private fun escapeParam(value: String): String {
-        val escaped = value
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", " ")
+        val normalized = value.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
+        val escaped = buildString(normalized.length) {
+            for (c in normalized) {
+                when {
+                    isDisallowedControl(c) -> Unit
+                    c == '\\' -> append("\\\\")
+                    c == '"' -> append("\\\"")
+                    else -> append(c)
+                }
+            }
+        }
         return "\"$escaped\""
     }
 
     private fun escapeParamToken(value: String): String =
-        value.replace("\\", "\\\\").replace(";", "\\;").replace(":", "\\:")
+        stripLineBreaks(value).replace("\\", "\\\\").replace(";", "\\;").replace(":", "\\:")
 
     private fun categoryValue(value: String): String =
-        value.split(',')
+        value.replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .split(',')
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .joinToString(",") { category ->
@@ -1270,7 +1327,7 @@ class IcalCodec(
             .takeIf { it.isNotBlank() }
 
     private fun calendarUserAddress(value: String): String {
-        val trimmed = value.trim()
+        val trimmed = stripLineBreaks(value).trim()
         return when {
             trimmed.startsWith("mailto:", true) -> "mailto:${escape(trimmed.substringAfter(':'))}"
             '@' in trimmed && ':' !in trimmed -> "mailto:${escape(trimmed)}"

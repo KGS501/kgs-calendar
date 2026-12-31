@@ -115,8 +115,11 @@ class CalendarRepository(
 
     suspend fun startLoginFlow(serverUrl: String) = sources.startLoginFlow(serverUrl)
 
-    suspend fun completeLoginFlow(pollEndpoint: String, token: String): AccountEntity =
-        sources.completeLoginFlow(pollEndpoint, token)
+    suspend fun completeLoginFlow(
+        pollEndpoint: String,
+        token: String,
+        expectedServerUrl: String? = null,
+    ): AccountEntity = sources.completeLoginFlow(pollEndpoint, token, expectedServerUrl)
 
     suspend fun saveManualAccount(
         serverUrl: String,
