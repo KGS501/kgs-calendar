@@ -79,7 +79,6 @@ object SessionEnd {
     private fun endNow(saveState: () -> Unit) {
         val saving = thread(name = "kgs-session-save", isDaemon = true) { runCatching(saveState) }
         saving.join(SAVE_TIMEOUT_MS)
-        ClassDataArchive.stopBuilding()
         Runtime.getRuntime().halt(0)
     }
 

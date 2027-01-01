@@ -31,7 +31,16 @@ parts:
 - The official way to get it is the Microsoft Store, built with `packageMsix`; see
   [docs/microsoft-store/README.md](microsoft-store/README.md). The `.msi` stays available on
   GitHub. A Store app can't write to the registry's startup list or its own folder, so it uses a
-  startup task, keeps its data in its package, and doesn't build a class archive.
+  startup task and keeps its data in its package.
+- The packaged app brings a Java 25 runtime and a start cache (`kgs-calendar.aot`, `StartCache` in
+  `desktopApp/build.gradle.kts`): its classes, ready to use, and which of its code is busy, so that
+  it starts sooner and its first animations already run smoothly. Java fills it while
+  `createDistributable` goes through the app once by itself (`TrainingRun`, about a minute, in a
+  window of its own with made-up items). New screens that should be quick from the first use belong
+  in there.
+- Frames are drawn in step with the monitor by `FramePacer`, in place of Skiko's own way, which
+  stalls with some graphics drivers. It uses parts of Skiko that aren't public; `FramePacerTest`
+  fails when an update of Compose changes them.
 - Running the installer while the app is open closes it and starts the new version afterwards.
   Windows only installs over a lower version, so every build handed out needs a higher
   `kgsAppVersion` in `gradle.properties` (V.2.1.0-2 is installer version 2.1.3, V.2.1.0 is 2.1.99).
@@ -55,6 +64,9 @@ KGS_DESKTOP_DATA_DIR=<empty folder> KGS_DESKTOP_DEMO=1 ./gradlew :desktopApp:run
 ./gradlew :desktopApp:createDistributable   # portable app in desktopApp/build/compose/binaries
 ./gradlew :desktopApp:packageMsi            # installer; needs the WiX 3 toolset on PATH
 ```
+
+Packaging (the last two, and `packageMsix`) also needs a JDK 25, which Gradle finds among the
+installed ones or at `-Porg.gradle.java.installations.paths=<folder>`.
 
 ## iOS app
 
