@@ -18,11 +18,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
@@ -69,11 +70,7 @@ class SearchStateHolder constructor(
 
     // A request and its two result lists stay together: rows are never shown under another search text.
     val state: Flow<SearchUiState> = searching.flatMapLatest { active ->
-        val answers = if (active) {
-            combine(searchRequest, searched, ::Pair).transformLatest { (request, items) -> answer(request, items) }
-        } else {
-            searchRequest.map { Answer(it) }
-        }
+        val answers = if (active) answers() else searchRequest.map { Answer(it) }
         combine(answers, searchCalendars) { answer, calendars ->
             SearchUiState(
                 query = answer.request.query,
@@ -86,12 +83,23 @@ class SearchStateHolder constructor(
         }
     }
 
-    private suspend fun FlowCollector<Answer>.answer(request: SearchRequest, items: Searched?) = coroutineScope {
-        val rows = items?.let { async(Dispatchers.Default) { it.search(request) { ensureActive() } } }
-        // The rows of the last search make way for new ones at once. Only a search that takes longer empties the page first.
-        val soon = rows?.let { withTimeoutOrNull(QUICK_ANSWER_MILLIS) { it.await() } }
-        emit(soon ?: Answer(request))
-        if (soon == null && rows != null) emit(rows.await())
+    private fun answers(): Flow<Answer> = flow {
+        var answered: SearchRequest? = null
+        emitAll(
+            combine(searchRequest, searched, ::Pair).transformLatest { (request, items) ->
+                coroutineScope {
+                    val rows = items?.let { async(Dispatchers.Default) { it.search(request) { ensureActive() } } }
+                    // The rows of the last search make way for new ones at once. Only a search that takes longer empties
+                    // the page first, unless it is the same one again because a calendar was hidden or an item saved.
+                    val soon = rows?.let { withTimeoutOrNull(QUICK_ANSWER_MILLIS) { it.await() } }
+                    if (soon == null && request != answered) emit(Answer(request))
+                    if (rows != null) {
+                        emit(soon ?: rows.await())
+                        answered = request
+                    }
+                }
+            },
+        )
     }
 
     private fun Searched.search(request: SearchRequest, cancellationCheck: () -> Unit): Answer {
