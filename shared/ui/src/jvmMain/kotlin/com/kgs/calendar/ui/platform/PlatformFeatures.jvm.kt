@@ -16,6 +16,7 @@ actual object PlatformFeatures {
     actual val systemColors: Boolean = true
     actual val systemColorsLabel: StringResource = Res.string.windows_colors
     actual val haptics: Boolean = false
+    actual val combinesShaders: Boolean = true
 
     /** "Animation effects" in Windows' accessibility settings. */
     actual val reducedMotion: Boolean

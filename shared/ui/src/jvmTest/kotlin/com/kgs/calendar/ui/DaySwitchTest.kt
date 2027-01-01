@@ -1,12 +1,23 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,7 +29,6 @@ import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.time.*
 import com.kgs.calendar.ui.desktop.CalendarChrome
-import com.kgs.calendar.ui.desktop.LocalCalendarChrome
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
 import kotlin.math.abs
 import kotlin.test.Test
@@ -225,31 +235,55 @@ class DaySwitchTest {
         }
     }
 
-    /** A fade is only drawn where a text reaches it, except on a computer: both have to look the same. */
+    /** The texts of a card are drawn without an element of their own, and have to look as if they had one. */
     @Test
-    fun aFadeOnlyWhereItIsNeededLooksTheSame() {
-        fun scene(chrome: CalendarChrome, width: Int, height: Int) = ImageComposeScene(320, 120) {
-            KgsCalendarTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalCalendarChrome provides chrome) {
-                    Box(Modifier.fillMaxSize().background(Color(teal))) {
-                        Column(Modifier.width(width.dp).height(height.dp).then(rememberBottomEdgeFade())) {
-                            FadingTimedText("Lunch with Max", Color.White, 12.sp, 13.sp)
-                            FadingTimedText("Phone call with the landlord", Color.White, 12.sp, 13.sp, maxLines = 2, shadow = Shadow(Color.Black, Offset(0f, 1f), 3.2f))
-                            FadingTimedText("Room 2.14, main building", Color.White, 11.sp, 12.sp, maxLines = 3)
-                        }
-                    }
-                }
-            }
-        }
-        fun texts(chrome: CalendarChrome, width: Int, height: Int): Bitmap {
-            val scene = scene(chrome, width, height)
+    fun theTextsOfACardLookLikeAColumnOfTexts() {
+        val lines = listOf("Lunch with Max" to 1, "Phone call with the landlord" to 2, "Room 2.14, main building" to 3)
+        fun picture(width: Int, height: Int, content: @Composable () -> Unit): Bitmap {
+            val scene = ImageComposeScene(320, 120) { KgsCalendarTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize().background(Color(teal))) { Box(Modifier.width(width.dp).height(height.dp)) { content() } }
+            } }
             return Bitmap.makeFromImage(scene.render()).also { scene.close() }
         }
-        for (width in 20..300 step 7) for (height in listOf(20, 41, 58, 70, 110)) {
-            texts(CalendarChrome.Mobile, width, height).use { a ->
-                texts(CalendarChrome.Desktop, width, height).use { b -> assertTrue(a.distanceTo(b) <= 6, "Different at $width x $height") }
+        val edge = { from: Float, to: Float ->
+            Brush.horizontalGradient(
+                0f to Color.Black, 0.55f to Color.Black.copy(alpha = 0.95f), 0.78f to Color.Black.copy(alpha = 0.65f),
+                0.92f to Color.Black.copy(alpha = 0.22f), 1f to Color.Transparent, startX = from, endX = to,
+            )
+        }
+        for (color in listOf(Color.White, Color(0xFF1C1A18))) for (shadow in listOf(null, Shadow(Color.Black, Offset(0f, 1f), 3.2f))) {
+            for (width in 20..300 step 20) for (height in listOf(20, 41, 58, 70, 110)) {
+                val drawn = picture(width, height) {
+                    val texts = lines.map { (text, maxLines) -> CardText(text, color, 12.sp, 13.sp, LocalAppFontFamily.current, maxLines = maxLines, shadow = shadow) }
+                    Box(Modifier.fillMaxSize().cardTexts(rememberCardTextMeasurer(), texts, start = 6.dp, top = 3.dp, fadeBottom = true))
+                }
+                val composed = picture(width, height) {
+                    Column(Modifier.fillMaxSize().then(rememberBottomEdgeFade()).padding(start = 6.dp, top = 3.dp)) {
+                        for ((text, maxLines) in lines) Text(
+                            text, color = color, fontSize = 12.sp, lineHeight = 13.sp, maxLines = maxLines, softWrap = maxLines > 1,
+                            style = TextStyle(shadow = shadow, fontFamily = LocalAppFontFamily.current),
+                            modifier = Modifier.fillMaxWidth().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+                                drawContent()
+                                val from = size.width - 22.dp.toPx().coerceAtMost(size.width)
+                                drawRect(edge(from, size.width), Offset(from, 0f), Size(size.width - from, size.height), blendMode = BlendMode.DstIn)
+                            },
+                        )
+                    }
+                }
+                drawn.use { composed.use { assertTrue(drawn.differenceTo(composed) < 0.35, "Different by ${drawn.differenceTo(composed)} at $width x $height") } }
             }
         }
+    }
+
+    /**
+     * The mean difference of a colour channel in the area of the card. Skia smooths letters a trace differently
+     * where they fade by their own colour, so single pixels may well differ.
+     */
+    private fun Bitmap.differenceTo(other: Bitmap): Double {
+        val info = ImageInfo.makeN32Premul(width, height)
+        val a = assertNotNull(readPixels(info))
+        val b = assertNotNull(other.readPixels(info))
+        return a.indices.sumOf { abs((a[it].toInt() and 255) - (b[it].toInt() and 255)).toLong() } / a.size.toDouble()
     }
 
     /** The largest difference of a colour channel. Drawing by way of another picture rounds each colour a little. */

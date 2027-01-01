@@ -1486,7 +1486,7 @@ fun TimelineView(
                     height = animatedAllDayHeight(),
                     timedGridTopPadding = 0.dp,
                     hourHeightDp = hourHeightDp,
-                    timeScrollPx = timeScroll.value,
+                    timeScrollPx = { timeScroll.value },
                     defaultEventDurationMinutes = state.defaultEventDurationMinutes,
                     draftEvent = draftEvent,
                     onDraftTap = onDraftTap,
@@ -2149,6 +2149,7 @@ private fun DayPagerColumn(
     // out of the tapped cell too); the 3-day <-> 1-day morph zooms the pager. So this column
     // no longer carries a shared element itself.
     val headerInteraction = remember(day) { MutableInteractionSource() }
+    val latestOnSlotSelected by rememberUpdatedState(onSlotSelected)
     val density = LocalDensity.current
     var localGridViewportHeightPx by remember { mutableStateOf(0) }
     val bottomObscuredPx = with(density) { bottomObscuredHeight.roundToPx() }
@@ -2196,7 +2197,7 @@ private fun DayPagerColumn(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .pointerInput(day, hourHeightDp, timeScroll.value) {
+                    .pointerInput(day, hourHeightDp) {
                         val rowHeightPx = with(density) { hourHeightDp.dp.toPx() }
                         detectTapGestures { offset ->
                             val scrolledY = offset.y + timeScroll.value
@@ -2205,7 +2206,7 @@ private fun DayPagerColumn(
                                 .snapDraftMinute()
                             val minuteOfDay = (DayStartHour * 60 + totalVisibleMinutes)
                                 .coerceIn(DayStartHour * 60, (DayEndHour + 1) * 60 - DraftMinDurationMinutes)
-                            onSlotSelected(day, minuteOfDay.toDraftLocalTime())
+                            latestOnSlotSelected(day, minuteOfDay.toDraftLocalTime())
                         }
                     },
             )

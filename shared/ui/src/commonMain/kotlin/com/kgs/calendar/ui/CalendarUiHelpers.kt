@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.IO
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -740,7 +739,7 @@ private fun pendingDeleteAlpha(exiting: Boolean, pending: PendingMutationEntity?
         pending?.action == MutationAction.Delete -> 0.24f
         else -> 1f
     }
-    val alpha by animateFloatAsState(
+    val alpha by steadyFloatAsState(
         targetValue = target,
         animationSpec = tween(MotionMedium, easing = MotionStandard),
         label = "pendingDeleteAlpha",
@@ -782,6 +781,10 @@ private fun PendingMutationBadge(
     pending: PendingMutationEntity?,
     modifier: Modifier,
 ) {
+    // Nearly every item never waits for anything and needs nothing of this.
+    val waited = remember { booleanArrayOf(false) }
+    if (pending != null) waited[0] = true
+    if (!waited[0]) return
     var visible by remember(pending?.id, pending?.createdAtMillis) {
         mutableStateOf(
             pending != null &&
