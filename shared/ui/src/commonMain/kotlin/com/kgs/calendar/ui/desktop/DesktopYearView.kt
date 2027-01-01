@@ -87,9 +87,12 @@ import com.kgs.calendar.ui.morphBounds
 import com.kgs.calendar.ui.settingsControlColor
 import com.kgs.calendar.ui.shell.DateRequest
 import com.kgs.calendar.ui.shell.ScrollStepRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DayOfWeek
 import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
@@ -186,13 +189,19 @@ internal fun DesktopYearView(
             yearAt(first)..yearAt(last)
         }
     }
-    val items by produceState(emptyList<EventEntity>() to emptyList<TaskEntity>(), shownYears) {
-        observeRange(LocalDate.of(shownYears.first, 1, 1), LocalDate.of(shownYears.last + 1, 1, 1)).collect { value = it }
+    val items by produceState(YearItems(emptyMap(), emptyMap()), shownYears) {
+        observeRange(LocalDate.of(shownYears.first, 1, 1), LocalDate.of(shownYears.last + 1, 1, 1))
+            .map { (events, tasks) ->
+                YearItems(
+                    eventsByDay = events.indexEventsByDay(),
+                    tasksByDay = tasks.filter { isMonthSurfaceTaskVisible(it.isCompleted, it.status) }.indexTasksByDay(),
+                )
+            }
+            // A full year takes longer to sort by day than a frame has, and the view opens with an animation.
+            .flowOn(Dispatchers.Default)
+            .collect { value = it }
     }
-    val eventsByDay = remember(items) { items.first.indexEventsByDay() }
-    val tasksByDay = remember(items) {
-        items.second.filter { isMonthSurfaceTaskVisible(it.isCompleted, it.status) }.indexTasksByDay()
-    }
+    val hiddenCounts = rememberHiddenCounts()
     val currentOnYearShown by rememberUpdatedState(onYearShown)
     // The toolbar names the year that fills most of the view.
     LaunchedEffect(listState) {
@@ -318,8 +327,9 @@ internal fun DesktopYearView(
                         YearMonthRow(
                             month = month,
                             showItems = showItems,
-                            eventsByDay = eventsByDay,
-                            tasksByDay = tasksByDay,
+                            eventsByDay = items.eventsByDay,
+                            tasksByDay = items.tasksByDay,
+                            hiddenCounts = hiddenCounts,
                             taskColorMode = taskColorMode,
                             firstDayOfWeek = firstDayOfWeek,
                             today = today,
@@ -336,6 +346,12 @@ internal fun DesktopYearView(
         }
     }
 }
+
+/** What the years on screen show, by day. */
+private class YearItems(
+    val eventsByDay: Map<LocalDate, List<EventEntity>>,
+    val tasksByDay: Map<LocalDate, List<TaskEntity>>,
+)
 
 /** Lower or taller month rows (also Ctrl and the mouse wheel). */
 @Composable
@@ -449,6 +465,7 @@ private fun YearMonthRow(
     showItems: Boolean,
     eventsByDay: Map<LocalDate, List<EventEntity>>,
     tasksByDay: Map<LocalDate, List<TaskEntity>>,
+    hiddenCounts: HiddenCounts,
     taskColorMode: TaskColorMode,
     firstDayOfWeek: DayOfWeek,
     today: LocalDate,
@@ -494,6 +511,7 @@ private fun YearMonthRow(
                     date = date,
                     today = date == today,
                     hidden = layout.hiddenByDay[date].orEmpty(),
+                    hiddenCounts = hiddenCounts,
                     width = cellWidth,
                     height = rowHeight,
                     morphEnabled = date == morphDay,
@@ -540,6 +558,7 @@ private fun YearDayCell(
     date: LocalDate,
     today: Boolean,
     hidden: List<MonthRowPillCandidate>,
+    hiddenCounts: HiddenCounts,
     width: Dp,
     height: Dp,
     morphEnabled: Boolean,
@@ -592,6 +611,7 @@ private fun YearDayCell(
             if (hidden.isNotEmpty()) {
                 HiddenItemDots(
                     hidden = hidden,
+                    counts = hiddenCounts,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 3.dp, end = 2.dp, bottom = 1.dp)
@@ -609,30 +629,22 @@ private fun YearDayCell(
  * would take no more room than "+1".
  */
 @Composable
-private fun HiddenItemDots(hidden: List<MonthRowPillCandidate>, modifier: Modifier = Modifier) {
-    val measurer = rememberTextMeasurer()
-    val countStyle = TextStyle(
-        fontFamily = com.kgs.calendar.ui.theme.LocalAppFontFamily.current,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
-    val countColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val inkCenter = rememberCountInkCenter(measurer, countStyle)
+private fun HiddenItemDots(hidden: List<MonthRowPillCandidate>, counts: HiddenCounts, modifier: Modifier = Modifier) {
     // Dots and count are drawn on one center line, so the count sits level with the dots.
     androidx.compose.foundation.Canvas(modifier) {
         val dot = YearDotSize.toPx()
         val step = dot + YearDotGap.toPx()
         val (dots, rest) = hiddenDotLayout(hidden.size, size.width, dot, step) { count ->
-            measurer.measure("+$count", countStyle).size.width.toFloat()
+            counts.layout(count).size.width.toFloat()
         }
         // The count is drawn at a whole-pixel offset, and the dots take the center of the ink it
         // actually leaves there (measured once, see rememberCountInkCenter): one center line.
-        val layout = if (rest > 0) measurer.measure("+$rest", countStyle.copy(color = countColor)) else null
+        val layout = if (rest > 0) counts.layout(rest) else null
         val textTop: Float
         val centerY: Float
         if (layout != null) {
-            textTop = (size.height / 2f - inkCenter).roundToInt().toFloat()
-            centerY = textTop + inkCenter
+            textTop = (size.height / 2f - counts.inkCenter).roundToInt().toFloat()
+            centerY = textTop + counts.inkCenter
         } else {
             textTop = 0f
             centerY = size.height / 2f
@@ -650,6 +662,28 @@ private fun HiddenItemDots(hidden: List<MonthRowPillCandidate>, modifier: Modifi
             drawText(layout, topLeft = androidx.compose.ui.geometry.Offset((dots * step).roundToInt().toFloat(), textTop))
         }
     }
+}
+
+/** The counts after the dots ("+8"), measured once for the hundreds of days of the view. */
+private class HiddenCounts(
+    private val measurer: androidx.compose.ui.text.TextMeasurer,
+    private val style: TextStyle,
+    val inkCenter: Float,
+) {
+    fun layout(count: Int): androidx.compose.ui.text.TextLayoutResult = measurer.measure("+$count", style)
+}
+
+@Composable
+private fun rememberHiddenCounts(): HiddenCounts {
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val style = TextStyle(
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontFamily = com.kgs.calendar.ui.theme.LocalAppFontFamily.current,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val inkCenter = rememberCountInkCenter(measurer, style)
+    return remember(measurer, style, inkCenter) { HiddenCounts(measurer, style, inkCenter) }
 }
 
 /**

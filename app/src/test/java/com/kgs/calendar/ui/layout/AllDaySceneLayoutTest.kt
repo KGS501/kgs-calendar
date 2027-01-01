@@ -4,7 +4,6 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.settings.TaskColorMode
-import com.kgs.calendar.ui.buildAllDayOverlayItems
 import com.kgs.calendar.ui.calendar.toDayPage
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId

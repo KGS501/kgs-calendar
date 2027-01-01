@@ -1158,8 +1158,7 @@ fun EditorSchedulePreview.withDraggedMinutes(
 data class AllDayAreaLayout(val height: Dp, val scene: AllDayScene?, val draftRows: Int)
 
 fun List<LocalDate>.allDayAreaLayout(
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
+    items: AllDayItems,
     maxVisibleItems: Int,
     expanded: Boolean,
     draftDate: LocalDate?,
@@ -1167,7 +1166,7 @@ fun List<LocalDate>.allDayAreaLayout(
     val visibleStartPage = minOfOrNull { it.toDayPage() } ?: return AllDayAreaLayout(22.dp, null, 0)
     val visibleEndPage = maxOfOrNull { it.toDayPage() } ?: visibleStartPage
     val scene = buildAllDayScene(
-        overlayItems = buildAllDayOverlayItems(events, tasks, TaskColorMode.Collection, visibleStartPage, visibleEndPage),
+        overlayItems = items.overlayItems(TaskColorMode.Collection, visibleStartPage, visibleEndPage),
         visibleStartPage = visibleStartPage,
         visibleEndPage = visibleEndPage,
         maxVisibleItems = maxVisibleItems,
@@ -1205,21 +1204,6 @@ fun firstFreeLaneIndex(occupiedLanes: Set<Int>): Int {
     var lane = 0
     while (lane in occupiedLanes) lane++
     return lane
-}
-
-fun List<LocalDate>.hasAllDayOverflow(
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
-    maxVisibleItems: Int,
-): Boolean {
-    val visibleStartPage = minOfOrNull { it.toDayPage() } ?: return false
-    val visibleEndPage = maxOfOrNull { it.toDayPage() } ?: visibleStartPage
-    return buildAllDayScene(
-        overlayItems = buildAllDayOverlayItems(events, tasks, TaskColorMode.Collection, visibleStartPage, visibleEndPage),
-        visibleStartPage = visibleStartPage,
-        visibleEndPage = visibleEndPage,
-        maxVisibleItems = maxVisibleItems,
-    ).metrics.hasCollapsedOverflow
 }
 
 fun List<EventEntity>.indexEventsByDay(): Map<LocalDate, List<EventEntity>> {
@@ -1409,56 +1393,34 @@ fun EditorTransferDraft.withDestinationReminderDefaults(destinationDefaultRemind
     )
 }
 
-fun buildAllDayOverlayItems(
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
-    taskColorMode: TaskColorMode,
-    visibleStartPage: Int,
-    visibleEndPage: Int,
-): List<AllDayOverlayItem> {
-    // Items of the days around the window take part, so the visible ones keep their lanes while
-    // the view scrolls; the scene leaves them out and closes the rows they used (see buildAllDayScene).
-    val layoutStartPage = visibleStartPage - AllDayLaneLookbackPages
-    val layoutEndPage = visibleEndPage + AllDayLaneLookaheadPages
-    data class Candidate(
+/**
+ * What of [events] and [tasks] belongs to the all-day area, whichever days are shown. Most items have a time
+ * and don't, and the area asks again with every day that comes into sight, so they are sorted out once.
+ */
+class AllDayItems(events: List<EventEntity>, tasks: List<TaskEntity>) {
+    private class Item(
         val id: String,
         val title: String,
-        val color: Int,
         val startPage: Int,
         val endPage: Int,
         val event: EventEntity?,
         val task: TaskEntity?,
-        val completed: Boolean,
-    )
-    data class AssignedCandidate(
-        val candidate: Candidate,
-        var lane: Int,
     )
 
-    // Two days of margin cover the zone differences between dates and instants.
-    val earliestMillis = (layoutStartPage - 2).toDayDate().startOfDayMillis()
-    val latestMillis = (layoutEndPage + 3).toDayDate().startOfDayMillis()
-    val candidates = buildList {
+    private val items: List<Item> = buildList {
         events.forEach { event ->
-            if (event.startsAtMillis >= latestMillis || event.endsAtMillis < earliestMillis) return@forEach
             val topStart = event.allDayTopStartDate() ?: return@forEach
             val topEnd = event.allDayTopEndDate() ?: return@forEach
-            val startPage = topStart.toDayPage()
-            val endPage = topEnd.toDayPage()
-            if (endPage >= layoutStartPage && startPage <= layoutEndPage) {
-                add(
-                    Candidate(
-                        id = "event:${event.resourceHref}:${event.occurrenceStartForEdit()}",
-                        title = event.title,
-                        color = event.displayColor(),
-                        startPage = startPage,
-                        endPage = endPage,
-                        event = event,
-                        task = null,
-                        completed = false,
-                    ),
-                )
-            }
+            add(
+                Item(
+                    id = "event:${event.resourceHref}:${event.occurrenceStartForEdit()}",
+                    title = event.title,
+                    startPage = topStart.toDayPage(),
+                    endPage = topEnd.toDayPage(),
+                    event = event,
+                    task = null,
+                ),
+            )
         }
         tasks.filter { it.startAtMillis != null || it.dueAtMillis != null }
             .filterNot { it.startHasTime || it.dueHasTime }
@@ -1466,77 +1428,69 @@ fun buildAllDayOverlayItems(
                 // Bounds suffice here: enumerating dates wastes work and used to truncate
                 // long all-day tasks at the day-index helper's 370-day guard.
                 val startPage = (task.startAtMillis ?: task.dueAtMillis)?.toDate()?.toDayPage() ?: return@forEach
-                val endPage = ((task.dueAtMillis ?: task.startAtMillis)?.toDate()?.toDayPage() ?: startPage)
-                    .coerceAtLeast(startPage)
-                if (endPage >= layoutStartPage && startPage <= layoutEndPage) {
-                    add(
-                        Candidate(
-                            id = "task:${task.resourceHref}:${task.occurrenceRecurrenceIdMillis()}",
-                            title = task.title,
-                            color = task.displayColor(taskColorMode),
-                            startPage = startPage,
-                            endPage = endPage,
-                            event = null,
-                            task = task,
-                            completed = task.isCompleted,
-                        ),
-                    )
-                }
+                add(
+                    Item(
+                        id = "task:${task.resourceHref}:${task.occurrenceRecurrenceIdMillis()}",
+                        title = task.title,
+                        startPage = startPage,
+                        endPage = ((task.dueAtMillis ?: task.startAtMillis)?.toDate()?.toDayPage() ?: startPage).coerceAtLeast(startPage),
+                        event = null,
+                        task = task,
+                    ),
+                )
             }
         // The full days in the middle of a timed task over several days, like those of events.
         tasks.forEach { task ->
             val middle = task.timedMultiDayMiddleDates() ?: return@forEach
-            val startPage = middle.start.toDayPage()
-            val endPage = middle.endInclusive.toDayPage()
-            if (endPage >= layoutStartPage && startPage <= layoutEndPage) {
-                add(
-                    Candidate(
-                        id = "task-middle:${task.resourceHref}:${task.occurrenceRecurrenceIdMillis()}",
-                        title = task.title,
-                        color = task.displayColor(taskColorMode),
-                        startPage = startPage,
-                        endPage = endPage,
-                        event = null,
-                        task = task,
-                        completed = task.isCompleted,
-                    ),
-                )
-            }
+            add(
+                Item(
+                    id = "task-middle:${task.resourceHref}:${task.occurrenceRecurrenceIdMillis()}",
+                    title = task.title,
+                    startPage = middle.start.toDayPage(),
+                    endPage = middle.endInclusive.toDayPage(),
+                    event = null,
+                    task = task,
+                ),
+            )
         }
     }.sortedWith(
         // The order of AllDayItemOrder: earlier starts first, then longer items.
-        compareBy<Candidate> { it.startPage }
+        compareBy<Item> { it.startPage }
             .thenByDescending { it.endPage }
             .thenBy { it.title }
             .thenBy { it.id },
     )
 
-    val laneCandidates = mutableListOf<MutableList<Candidate>>()
-    val assigned = candidates.map { candidate ->
-        val lane = laneCandidates.indexOfFirst { assignedCandidates ->
-            assignedCandidates.none { existing ->
-                candidate.startPage <= existing.endPage && existing.startPage <= candidate.endPage
+    /**
+     * The items for these days, each in its lane. Those of the days around take part, so the visible ones keep
+     * their lanes while the view scrolls; the scene leaves them out and closes the rows they used (see buildAllDayScene).
+     */
+    fun overlayItems(taskColorMode: TaskColorMode, visibleStartPage: Int, visibleEndPage: Int): List<AllDayOverlayItem> {
+        val layoutStartPage = visibleStartPage - AllDayLaneLookbackPages
+        val layoutEndPage = visibleEndPage + AllDayLaneLookaheadPages
+        // The last day taken in each lane. Items come in the order they start in, so a lane is free after it.
+        val laneEndPages = mutableListOf<Int>()
+        return items.mapNotNull { item ->
+            if (item.endPage < layoutStartPage || item.startPage > layoutEndPage) return@mapNotNull null
+            var lane = laneEndPages.indexOfFirst { it < item.startPage }
+            if (lane < 0) {
+                lane = laneEndPages.size
+                laneEndPages += item.endPage
+            } else {
+                laneEndPages[lane] = item.endPage
             }
-        }.let { index ->
-            if (index >= 0) index else laneCandidates.size.also { laneCandidates.add(mutableListOf()) }
+            AllDayOverlayItem(
+                id = item.id,
+                title = item.title,
+                color = item.event?.displayColor() ?: item.task?.displayColor(taskColorMode) ?: 0,
+                startPage = item.startPage,
+                endPage = item.endPage,
+                lane = lane,
+                event = item.event,
+                task = item.task,
+                completed = item.task?.isCompleted == true,
+            )
         }
-        laneCandidates[lane] += candidate
-        AssignedCandidate(candidate, lane)
-    }.toMutableList()
-
-    return assigned.map { assignment ->
-        val candidate = assignment.candidate
-        AllDayOverlayItem(
-            id = candidate.id,
-            title = candidate.title,
-            color = candidate.color,
-            startPage = candidate.startPage,
-            endPage = candidate.endPage,
-            lane = assignment.lane,
-            event = candidate.event,
-            task = candidate.task,
-            completed = candidate.completed,
-        )
     }
 }
 

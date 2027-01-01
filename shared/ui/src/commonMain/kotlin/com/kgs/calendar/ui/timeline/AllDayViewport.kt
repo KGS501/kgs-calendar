@@ -167,14 +167,11 @@ import com.kgs.calendar.ui.theme.LocalAppFontFamily
 
 fun allDayReservationFor(
     date: LocalDate,
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
+    items: AllDayItems,
     taskColorMode: TaskColorMode,
 ): AllDayReservation {
     val page = date.toDayPage()
-    val occupiedLanes = buildAllDayOverlayItems(
-        events = events,
-        tasks = tasks,
+    val occupiedLanes = items.overlayItems(
         taskColorMode = taskColorMode,
         visibleStartPage = page,
         visibleEndPage = page,
@@ -190,8 +187,7 @@ fun AllDayReservation.minimumViewportHeight(): Dp {
 
 @Composable
 fun AllDayViewportOverlay(
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
+    items: AllDayItems,
     taskColorMode: TaskColorMode,
     anchorPage: Int,
     anchorOffsetPx: Float,
@@ -258,10 +254,8 @@ fun AllDayViewportOverlay(
     val visibleEndPage = viewportWindow.layoutEndPage
     val layoutStartPage = visibleStartPage
     val layoutEndPage = visibleEndPage
-    val sourceItems = remember(events, tasks, layoutStartPage, layoutEndPage, taskColorMode) {
-        buildAllDayOverlayItems(
-            events = events,
-            tasks = tasks,
+    val sourceItems = remember(items, layoutStartPage, layoutEndPage, taskColorMode) {
+        items.overlayItems(
             taskColorMode = taskColorMode,
             visibleStartPage = layoutStartPage,
             visibleEndPage = layoutEndPage,
