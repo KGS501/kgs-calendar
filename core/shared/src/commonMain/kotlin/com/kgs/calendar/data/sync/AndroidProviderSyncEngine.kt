@@ -95,7 +95,7 @@ class AndroidProviderSyncEngine internal constructor(
             )
             // The provider reads above stay outside the transaction; only the local writes are atomic.
             localWrites.writeTransaction {
-                database.collectionDao().upsertAll(collectionEntities)
+                database.collectionDao().upsertAll(collectionEntities.filter { it != previousCollectionsByHref[it.href] })
                 collectionEntities.forEach { collection ->
                     val previous = previousCollectionsByHref[collection.href]
                     if (previous?.color != collection.color) {
@@ -107,6 +107,8 @@ class AndroidProviderSyncEngine internal constructor(
                     localWrites.removeStaleRemoteCollections(account.id, collectionEntities.map { it.href }.toSet())
                 }
                 val refreshedResourceHrefsByCollection = mutableMapOf<String, MutableSet<String>>()
+                val states = collectionByCalendarId.values
+                    .flatMap { collection -> database.resourceDao().statesIn(collection.href).map { it.href to it } }.toMap()
                 events.forEach { androidEvent ->
                     val collection = collectionByCalendarId[androidEvent.calendarId] ?: return@forEach
                     val resourceHref = androidCalendarProviderClient.eventHref(androidEvent.id)
@@ -120,6 +122,8 @@ class AndroidProviderSyncEngine internal constructor(
                     )
                     refreshedResourceHrefsByCollection.getOrPut(collection.href) { mutableSetOf() } += resourceHref
                     if (androidWriteShield.shouldKeepLocalWrite(resourceHref, existing, event)) return@forEach
+                    // Android lists three years of events every time; only what is new is written.
+                    if (event == existing && states[resourceHref]?.let { it.syncError == null } == true) return@forEach
                     localWrites.upsertLocalResource(
                         collectionHref = collection.href,
                         resourceHref = event.resourceHref,
@@ -134,7 +138,7 @@ class AndroidProviderSyncEngine internal constructor(
                 if (removeStale) {
                     collectionByCalendarId.values.forEach { collection ->
                         val refreshed = refreshedResourceHrefsByCollection[collection.href].orEmpty()
-                        database.resourceDao().forCollection(collection.href)
+                        database.resourceDao().statesIn(collection.href)
                             .filterNot { it.href in refreshed }
                             .forEach { stale ->
                                 database.eventDao().deleteByResource(stale.href)

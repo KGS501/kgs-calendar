@@ -138,6 +138,26 @@ class CalDavSyncRepositoryTest {
     }
 
     @Test
+    fun syncWithoutNewsWritesNothingTheAppShows() = runTest {
+        seedRemote()
+        harness.addSyncedCalDavAccount()
+        // The first sync after that one settles the calendars' details.
+        repository.syncNow()
+
+        assertEquals(0, harness.writesDuring("collections", "events", "tasks", "calendar_resources") { repository.syncNow() })
+    }
+
+    @Test
+    fun manyNewItemsAllArrive() = runTest {
+        repeat(230) { server.putRemote(server.eventsHref, "event-$it.ics", SampleIcs.event("event-$it", "Event $it")) }
+
+        harness.addSyncedCalDavAccount()
+
+        assertEquals((0 until 230).map { "Event $it" }.toSet(), harness.eventsIn(server.eventsHref).map { it.title }.toSet())
+        assertEquals(5, server.requests("REPORT").count { "calendar-multiget" in it.body && it.path == server.eventsHref })
+    }
+
+    @Test
     fun incrementalSyncAppliesRemoteChangeAndDeletion() = runTest {
         val (eventHref, taskHref) = seedRemote()
         harness.addSyncedCalDavAccount()

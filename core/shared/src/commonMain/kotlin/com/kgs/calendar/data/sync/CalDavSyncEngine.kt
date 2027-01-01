@@ -35,6 +35,11 @@ import com.kgs.calendar.json.JSONObject
 import com.kgs.calendar.platform.parseUri
 import com.kgs.calendar.platform.resolveUri
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.kgs.calendar.time.ZoneId
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.model.SyncState
@@ -162,7 +167,6 @@ class CalDavSyncEngine internal constructor(
             dropQueuedChanges(resourceHref, expectedMutationIds)
             val download = RemoteCalDavDownload(
                 remote = RemoteResource(resourceHref, remote.etag),
-                local = database.resourceDao().get(resourceHref),
                 localHref = resourceHref,
                 etag = remote.etag,
                 outcome = outcome,
@@ -246,7 +250,7 @@ class CalDavSyncEngine internal constructor(
             )
         }
         localWrites.writeTransaction {
-            database.collectionDao().upsertAll(collectionEntities)
+            database.collectionDao().upsertAll(collectionEntities.filter { it != previousCollectionsByHref[it.href] })
             collectionEntities.forEach { collection ->
                 database.eventDao().updateColorForCollection(collection.href, collection.color)
                 database.taskDao().updateColorForCollection(collection.href, collection.color)
@@ -294,7 +298,7 @@ class CalDavSyncEngine internal constructor(
         discovered: RemoteCollection?,
         forceFullRefresh: Boolean,
     ): String? {
-        val localResources = database.resourceDao().forCollection(collection.href)
+        val localResources = database.resourceDao().statesIn(collection.href)
         val reconcileFull = forceFullRefresh || (collection.reconciliationVersion() < RECONCILIATION_VERSION &&
             (collection.syncToken != null || collection.ctag != null || localResources.isNotEmpty()))
         val localByKey = localResources.associateBy { it.href.davHrefKey() }
@@ -396,7 +400,7 @@ class CalDavSyncEngine internal constructor(
         val multigetByHref = changedResources
             .filterNot { it.href.davHrefKey() in queriedByHref }
             .chunked(RESOURCE_MULTIGET_BATCH_SIZE)
-            .flatMap { batch ->
+            .mapSideBySide(PARALLEL_DOWNLOADS) { batch ->
                 // Unsupported batch reports may fall back to GET; outages must not fan out.
                 try {
                     calDavClient.multigetResources(
@@ -414,6 +418,7 @@ class CalDavSyncEngine internal constructor(
                     emptyList()
                 }
             }
+            .flatten()
             .associateBy { it.href.davHrefKey() }
         val fetchedByHref = multigetByHref + queriedByHref
 
@@ -423,7 +428,7 @@ class CalDavSyncEngine internal constructor(
             if (!reconcileFull && local != null && local.syncError == null && fetched?.etag != null && fetched.etag == local.etag) return@mapNotNull null
             val localHref = local?.href ?: remote.href
             val outcome = downloadOutcome(credentials, collection, remote.href, localHref, fetched)
-            RemoteCalDavDownload(remote, local, localHref, fetched?.etag ?: remote.etag, outcome)
+            RemoteCalDavDownload(remote, localHref, fetched?.etag ?: remote.etag, outcome)
         }
         val deletedKeys = incremental?.deletedHrefs
             ?.map { it.davHrefKey() }
@@ -439,7 +444,11 @@ class CalDavSyncEngine internal constructor(
                     database.pendingMutationDao().forResource(deletedResource.href).none { it.action == MutationAction.Put }
             }
             // A listing that merely lacks items proves less than a tombstone from the server.
-            if (inferredDeletes) reconciliationGuard?.beforeRemoving(collection, removable, totalResources = localResources.size)
+            if (inferredDeletes) {
+                reconciliationGuard?.beforeRemoving(
+                    collection, removable.mapNotNull { database.resourceDao().get(it.href) }, totalResources = localResources.size,
+                )
+            }
             removable.forEach { deletedResource ->
                 val deletedHref = deletedResource.href
                 // The server has confirmed the absence a queued DELETE was after.
@@ -499,7 +508,6 @@ class CalDavSyncEngine internal constructor(
         }
 
     private suspend fun applyRemoteCalDavDownload(collection: CollectionEntity, download: RemoteCalDavDownload) {
-        val local = download.local
         val localHref = download.localHref
         // A local edit queued while this batch was downloading wins; the push path reconciles it with the server.
         if (database.pendingMutationDao().forResource(localHref).isNotEmpty()) return
@@ -519,7 +527,6 @@ class CalDavSyncEngine internal constructor(
                     resourceHref = localHref,
                     etag = effectiveEtag,
                     remoteRawIcs = raw,
-                    existing = local,
                     error = "Import failed: no supported VEVENT or VTODO component was found.",
                 )
                 return
@@ -550,7 +557,6 @@ class CalDavSyncEngine internal constructor(
                 resourceHref = localHref,
                 etag = effectiveEtag,
                 remoteRawIcs = raw,
-                existing = local,
                 error = "Import failed: ${error.message ?: error::class.simpleName}",
             )
         }
@@ -595,7 +601,6 @@ class CalDavSyncEngine internal constructor(
                         }
                         val download = RemoteCalDavDownload(
                             remote = RemoteResource(resource.href, etag),
-                            local = resource,
                             localHref = resource.href,
                             etag = etag,
                             outcome = parsedDownload(fetched.calendarData, collection, resource.href, etag),
@@ -615,10 +620,10 @@ class CalDavSyncEngine internal constructor(
         resourceHref: String,
         etag: String?,
         remoteRawIcs: String?,
-        existing: CalendarResourceEntity?,
         error: String,
     ) {
         val message = error.take(MAX_SYNC_ERROR_LENGTH)
+        val existing = database.resourceDao().get(resourceHref)
         if (existing != null) {
             database.resourceDao().upsert(
                 existing.copy(
@@ -652,11 +657,24 @@ class CalDavSyncEngine internal constructor(
         const val RECONCILIATION_VERSION_KEY = "kgsReconciliationVersion"
         const val RECONCILIATION_VERSION = 1
         const val RESOURCE_MULTIGET_BATCH_SIZE = 50
+
+        /** How many batches are asked for at once: a first sync is mostly waiting for the server. */
+        const val PARALLEL_DOWNLOADS = 4
         const val MAX_SYNC_COLLECTION_PAGES = 50
         const val MAX_SYNC_ERROR_LENGTH = 500
         const val NEXTCLOUD_DAV_PATH = "/remote.php/dav/"
         const val AVATAR_REFRESH_INTERVAL_MILLIS = 24L * 60L * 60L * 1000L
     }
+}
+
+/**
+ * Like [map], with up to [limit] items at once after the first. That one goes alone, so a server that can't
+ * be reached is only asked once. Any failure stops the others and is thrown.
+ */
+private suspend fun <T, R> List<T>.mapSideBySide(limit: Int, transform: suspend (T) -> R): List<R> {
+    val first = transform(firstOrNull() ?: return emptyList())
+    val free = Semaphore(limit)
+    return listOf(first) + coroutineScope { drop(1).map { async { free.withPermit { transform(it) } } }.awaitAll() }
 }
 
 private fun String.davHrefKey(): String =
@@ -695,7 +713,6 @@ private fun String.inferUid(): String? {
 
 private class RemoteCalDavDownload(
     val remote: RemoteResource,
-    val local: CalendarResourceEntity?,
     val localHref: String,
     val etag: String?,
     val outcome: DownloadOutcome,

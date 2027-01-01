@@ -38,3 +38,11 @@ data class CalendarResourceEntity(
     val quarantinedEtag: String? = null,
     val quarantinedRawIcs: String? = null,
 )
+
+/** What a sync compares an item by. It goes through all of them every time, so without their texts. */
+data class ResourceState(
+    val href: String,
+    val etag: String?,
+    val syncError: String?,
+    val quarantinedEtag: String?,
+)

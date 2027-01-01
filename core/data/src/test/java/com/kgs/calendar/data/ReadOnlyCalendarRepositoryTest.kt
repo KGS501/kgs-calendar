@@ -73,6 +73,23 @@ class ReadOnlyCalendarRepositoryTest {
     }
 
     @Test
+    fun refreshOnlyWritesWhatIsNewInTheFeed() = runTest {
+        val href = subscribe()
+        repository.syncNow()
+        val tables = arrayOf("collections", "events", "tasks", "calendar_resources")
+        assertEquals(0, harness.writesDuring(*tables) { repository.syncNow() })
+
+        val harvest = harness.eventsIn(href).single { it.title == "Harvest festival" }
+        harness.database.eventDao().upsert(harvest.copy(manualColor = 0xFF123456.toInt()))
+        server.setFeed(feedPath, feed("unity-day" to "Unity Day", "harvest" to "Harvest fair"))
+        // The event, and its text as it is kept for copies.
+        assertEquals(2, harness.writesDuring("events", "tasks", "calendar_resources") { repository.syncNow() })
+        val changed = harness.eventsIn(href).single { it.uid == "harvest" }
+        assertEquals("Harvest fair" to 0xFF123456.toInt(), changed.title to changed.manualColor)
+        assertEquals(0, harness.writesDuring("events", "tasks", "calendar_resources") { repository.syncNow() })
+    }
+
+    @Test
     fun addReadOnlyCalendarImportsFeedIntoReadOnlyCollection() = runTest {
         server.setFeed(feedPath, feed("unity-day" to "Unity Day", "harvest" to "Harvest festival"))
 

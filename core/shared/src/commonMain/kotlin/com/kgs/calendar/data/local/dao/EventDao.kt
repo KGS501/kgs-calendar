@@ -172,6 +172,7 @@ interface EventDao {
     @Query("DELETE FROM events WHERE resourceHref = :resourceHref")
     suspend fun deleteByResource(resourceHref: String)
 
-    @Query("UPDATE events SET color = :color WHERE collectionHref = :collectionHref")
+    /** Only writes rows that change: any other write would have every list of the app read and built again. */
+    @Query("UPDATE events SET color = :color WHERE collectionHref = :collectionHref AND color != :color")
     suspend fun updateColorForCollection(collectionHref: String, color: Int)
 }
