@@ -162,6 +162,8 @@ fun main(args: Array<String>) {
             // The tray icon's menu is made ready in good time, so it opens at once when first asked for.
             launch {
                 delay(TrayMenuPrepareDelayMs)
+                // It holds up the window for a tenth of a second, so not while that is used.
+                UserIdle(TrayMenuPrepareIdleMs).use { user -> while (!user.isIdle()) delay(500) }
                 menuPrepared = true
                 // The menu's window is of a kind that doesn't exist before.
                 withFrameNanos { }
@@ -441,6 +443,7 @@ private fun deleteFormerClassArchives() {
 private const val TrayTooltip = "KGS Calendar"
 
 private const val TrayMenuPrepareDelayMs = 8_000L
+private const val TrayMenuPrepareIdleMs = 4_000L
 
 /** What the tray icon does, set once the window it acts on exists. */
 private class TrayActions {
