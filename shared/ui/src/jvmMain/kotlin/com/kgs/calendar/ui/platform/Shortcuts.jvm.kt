@@ -88,6 +88,9 @@ class DesktopShortcuts(val bindings: ShortcutBindings) {
     internal var shortcuts: CalendarShortcuts? = null
     internal var enabled: Boolean = false
 
+    /** Whether the calendar is there and nothing covers it. */
+    val calendarInFront: Boolean get() = shortcuts != null && enabled
+
     /** The text fields being typed in: one at most, but a new one can start before the old one has ended. */
     private var textInputs = 0
     private val typing: Boolean get() = textInputs > 0

@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -23,7 +24,7 @@ internal class RefreshClock(private val window: Window) : AutoCloseable {
     /** When the monitor last started on a picture, in [System.nanoTime]. */
     @Volatile private var lastRefresh = System.nanoTime() - LongAgo
 
-    /** False while the monitor doesn't tell, e.g. because it is off. Nothing waits for it then. */
+    /** False while the monitor doesn't tell, e.g. because it is off. */
     @Volatile private var ticking = true
     @Volatile private var neededAt = System.nanoTime()
     @Volatile private var windowHandle: WinDef.HWND? = null
@@ -49,11 +50,20 @@ internal class RefreshClock(private val window: Window) : AutoCloseable {
     /** How long ago the monitor started on the picture it shows; zero if that isn't known. */
     fun sinceRefresh(): Long = (System.nanoTime() - lastRefresh).takeIf { it in 0..KnownForNanos } ?: 0L
 
-    /** Returns once the monitor has started on another picture after [start]: at once, if it already has. */
+    /**
+     * Returns once the monitor has started on another picture after [start]: at once, if it already has.
+     * While it doesn't tell (it is off, the lid is closed, a remote desktop), that is taken to happen 60 times a second,
+     * or animations would draw as many frames as they can, for nobody.
+     */
     suspend fun awaitRefreshAfter(start: Long) {
         val refresh = nextRefresh.get()
-        if (!ticking || lastRefresh > start) return
-        if (withTimeoutOrNull(LongestWaitMs) { refresh.await() } == null) ticking = false
+        if (ticking) {
+            if (lastRefresh > start) return
+            if (withTimeoutOrNull(LongestWaitMs) { refresh.await() } == null) ticking = false
+        } else {
+            val left = UntoldRefreshNanos - (System.nanoTime() - start)
+            if (left > 0) delay(left / 1_000_000)
+        }
     }
 
     override fun close() {
@@ -155,6 +165,7 @@ internal class RefreshClock(private val window: Window) : AutoCloseable {
 
         /** More than the slowest monitors take for a picture (24 a second). */
         private const val LongestWaitMs = 50L
+        private const val UntoldRefreshNanos = 16_700_000L
         private const val KnownForNanos = 50_000_000L
         private const val KeepRunningNanos = 500_000_000L
         private const val CheckMonitorNanos = 250_000_000L

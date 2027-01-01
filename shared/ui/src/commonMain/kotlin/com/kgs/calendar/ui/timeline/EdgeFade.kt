@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastRoundToInt
 import com.kgs.calendar.ui.platform.PlatformFeatures
 import kotlin.math.floor
 
@@ -155,6 +156,83 @@ internal fun Modifier.cardTexts(measurer: TextMeasurer, texts: List<CardText>, s
 
 /** One such text as an element of its own, as high as it is. */
 internal fun Modifier.fadingText(measurer: TextMeasurer, text: CardText): Modifier = this then FadingTextElement(measurer, text)
+
+/**
+ * Writes [title] on a pill of the month or year view, in the middle of its height and [padding] from its
+ * edges. Of the pill's width, the part before [solidStart] and the one after [solidEnd] fade out: the
+ * title begins after the first and has faded before the second. Below what is in the pill.
+ */
+internal fun Modifier.pillTitle(measurer: TextMeasurer, title: CardText, padding: Dp, solidStart: Float, solidEnd: Float): Modifier =
+    this then PillTitleElement(measurer, title, padding, solidStart, solidEnd)
+
+private data class PillTitleElement(
+    val measurer: TextMeasurer,
+    val title: CardText,
+    val padding: Dp,
+    val solidStart: Float,
+    val solidEnd: Float,
+) : ModifierNodeElement<PillTitleNode>() {
+    override fun create() = PillTitleNode(measurer, title, padding, solidStart, solidEnd)
+    override fun update(node: PillTitleNode) {
+        node.measurer = measurer
+        node.title = title
+        node.padding = padding
+        node.solidStart = solidStart
+        node.solidEnd = solidEnd
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pillTitle"
+        value = title
+    }
+}
+
+private class PillTitleNode(
+    var measurer: TextMeasurer,
+    var title: CardText,
+    var padding: Dp,
+    var solidStart: Float,
+    var solidEnd: Float,
+) : Modifier.Node(), DrawModifierNode {
+    override fun ContentDrawScope.draw() {
+        drawTitle()
+        drawContent()
+    }
+
+    private fun ContentDrawScope.drawTitle() {
+        if (title.text.isEmpty()) return
+        val before = padding + size.width.toDp() * solidStart
+        val available = size.width - before.roundToPx() - padding.roundToPx()
+        if (available <= 0f) return
+        val layout = measurer.layOut(title, available.toInt(), layoutDirection, requireDensity())
+        val width = minOf(layout.size.width.toFloat(), available)
+        val left = if (layoutDirection == LayoutDirection.Rtl) size.width - before.roundToPx() - width else before.roundToPx().toFloat()
+        val place = Offset(left, ((size.height - layout.size.height) / 2f).fastRoundToInt().coerceAtLeast(0).toFloat())
+        val bottom = minOf(size.height, place.y + layout.size.height)
+        val fadeEnd = if (solidEnd < 0.995f) (size.width.toDp() * solidEnd - before).toPx().coerceAtLeast(0f) else Float.POSITIVE_INFINITY
+        val fadeStart = (fadeEnd - TitleFade.toPx()).coerceAtLeast(0f)
+        if (width <= fadeStart) {
+            if (width >= layout.size.width) drawText(layout, title.color, place)
+            else clipRect(left, place.y, left + width, bottom) { drawText(layout, title.color, place) }
+            return
+        }
+        // In the coordinates of the text, like the fade's start and end.
+        fun fade(color: Color, from: Float) = Brush.horizontalGradient(
+            0f to color, 1f to color.copy(alpha = 0f), startX = from + fadeStart, endX = from + fadeEnd.coerceAtLeast(fadeStart + 1f),
+        )
+        clipRect(left, place.y, left + width, bottom) {
+            if (title.fadesItself) {
+                drawText(layout, fade(title.color, 0f), place)
+            } else {
+                val bounds = Rect(left, place.y, left + width, bottom)
+                drawIntoCanvas { it.saveLayer(bounds, Paint()) }
+                drawText(layout, title.color, place)
+                drawRect(fade(Color.Black, left), bounds.topLeft, bounds.size, blendMode = BlendMode.DstIn)
+                drawIntoCanvas { it.restore() }
+            }
+        }
+    }
+}
 
 private data class CardTextsElement(
     val measurer: TextMeasurer,
@@ -324,6 +402,7 @@ private fun rightFade(color: Color, start: Float, end: Float) = Brush.horizontal
     endX = end,
 )
 
+private val TitleFade = 14.dp
 private val BottomEdge = 8.dp
 private val RightEdge = 22.dp
 

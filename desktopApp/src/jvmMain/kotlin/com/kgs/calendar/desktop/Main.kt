@@ -67,6 +67,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.withFrameNanos
 
@@ -107,7 +109,11 @@ fun main(args: Array<String>) {
             // Demo items only ever go into a separate, empty profile.
             if ("--demo" in args && "--data-dir" in args) {
                 runBlocking {
-                    if (graph.database.accountDao().getAll().isEmpty()) seedDemoData(graph.repository)
+                    if (graph.database.accountDao().getAll().isEmpty()) {
+                        seedDemoData(graph.repository)
+                        // Straight to the calendar: the welcome page would cover it.
+                        graph.settingsStore.setWelcomeCompleted(true)
+                    }
                 }
             }
             LoadedApp(graph, graph.createViewModel())
@@ -156,6 +162,8 @@ fun main(args: Array<String>) {
             // The tray icon's menu is made ready in good time, so it opens at once when first asked for.
             launch {
                 delay(TrayMenuPrepareDelayMs)
+                // It holds up the window for a tenth of a second, so not while that is used.
+                UserIdle(TrayMenuPrepareIdleMs).use { user -> while (!user.isIdle()) delay(500) }
                 menuPrepared = true
                 // The menu's window is of a kind that doesn't exist before.
                 withFrameNanos { }
@@ -190,6 +198,13 @@ fun main(args: Array<String>) {
             }
             window.toFront()
             window.focusContent()
+        }
+        // In the notification area the app only waits for reminders, often for hours: it hands back the memory
+        // that showing the calendar took.
+        LaunchedEffect(windowVisible) {
+            if (windowVisible || !shownOnce) return@LaunchedEffect
+            delay(TidyMemoryDelayMs)
+            withContext(Dispatchers.Default) { System.gc() }
         }
         fun quit() {
             placementStore.save(windowState)
@@ -277,6 +292,7 @@ fun main(args: Array<String>) {
                 }
                 windowSettled = true
             }
+            var framePacer by remember { mutableStateOf<FramePacer?>(null) }
             DisposableEffect(window) {
                 val listener = object : WindowAdapter() {
                     override fun windowActivated(e: WindowEvent?) {
@@ -289,6 +305,7 @@ fun main(args: Array<String>) {
                 window.minimumSize = java.awt.Dimension(420, 560)
                 println("KGS renderer: ${window.renderApi}")
                 val pacer = if (System.getProperty("skiko.vsync.enabled") == "false") FramePacer.install(window) else null
+                framePacer = pacer
                 onDispose {
                     pacer?.close()
                     window.removeWindowListener(listener)
@@ -329,23 +346,28 @@ fun main(args: Array<String>) {
                     val density = LocalDensity.current
                     if (app != null && windowSettled) LaunchedEffect(app) {
                         val ready = app.viewModel.uiState.first { it.initialDataLoaded }
-                        delay(WarmUpDelayMs)
                         // Only makes the first animations smoother, so nothing may depend on it.
                         try {
                             UserIdle().use { user ->
-                                warmUpAnimations(
-                                    state = ready,
-                                    density = density,
-                                    surroundings = { content ->
-                                        CompositionLocalProvider(
-                                            LocalCalendarChrome provides CalendarChrome.Desktop,
-                                            LocalAppFontFamily provides RobotoFontFamily,
-                                            LocalAppPlatformTextStyle provides DesktopPlatformTextStyle,
-                                            content = content,
-                                        )
-                                    },
-                                    isIdle = user::isIdle,
-                                )
+                                delay(WarmUpDelayMs)
+                                try {
+                                    warmUpAnimations(
+                                        state = ready,
+                                        density = density,
+                                        surroundings = { content ->
+                                            CompositionLocalProvider(
+                                                LocalCalendarChrome provides CalendarChrome.Desktop,
+                                                LocalAppFontFamily provides RobotoFontFamily,
+                                                LocalAppPlatformTextStyle provides DesktopPlatformTextStyle,
+                                                content = content,
+                                            )
+                                        },
+                                        isIdle = user::isIdle,
+                                        drawUnseen = { picture, width, height -> framePacer?.drawUnseen(picture, width, height) },
+                                    )
+                                } finally {
+                                    withContext(NonCancellable) { framePacer?.endUnseen() }
+                                }
                             }
                         } catch (stopped: CancellationException) {
                             throw stopped
@@ -356,8 +378,9 @@ fun main(args: Array<String>) {
                     // Only while the package is built, see TrainingRun.
                     if (app != null && windowSettled && "--training" in args && "--demo" in args && "--data-dir" in args) LaunchedEffect(app) {
                         app.viewModel.uiState.first { it.initialDataLoaded }
-                        TrainingRun(window, shortcuts).start()
-                        exitProcess(0)
+                        val failure = runCatching { TrainingRun(window, shortcuts).start() }.exceptionOrNull()
+                        if (failure != null) println("Training failed: $failure")
+                        exitProcess(if (failure == null) 0 else 1)
                     }
                     if (app == null || !windowSettled) {
                         KgsStartupScreen(startupTheme, startupColor)
@@ -404,6 +427,8 @@ internal fun java.awt.Window.pressEscape() {
     }
 }
 
+private const val TidyMemoryDelayMs = 10_000L
+
 private const val TidyUpDelayMs = 45_000L
 
 /**
@@ -418,6 +443,7 @@ private fun deleteFormerClassArchives() {
 private const val TrayTooltip = "KGS Calendar"
 
 private const val TrayMenuPrepareDelayMs = 8_000L
+private const val TrayMenuPrepareIdleMs = 4_000L
 
 /** What the tray icon does, set once the window it acts on exists. */
 private class TrayActions {

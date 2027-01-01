@@ -1,5 +1,14 @@
 package com.kgs.calendar.ui.desktop
 
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import com.kgs.calendar.ui.desktopTooltip
 import com.kgs.calendar.ui.scrollEdges
 import androidx.compose.foundation.background
@@ -494,6 +503,9 @@ private fun YearMonthRow(
         )
     }
     val isCurrentMonth = YearMonth.from(today) == month
+    val style = rememberYearDayStyle(cellWidth)
+    // The column under the mouse, for the whole row: only drawing reads it.
+    val hoveredColumn = remember { mutableIntStateOf(-1) }
     Row(Modifier.fillMaxWidth().height(rowHeight)) {
         Box(Modifier.width(labelWidth).height(rowHeight), contentAlignment = Alignment.TopStart) {
             Text(
@@ -506,20 +518,25 @@ private fun YearMonthRow(
             )
         }
         Box(Modifier.width(cellWidth * YearColumns).height(rowHeight)) {
-            days.forEach { date ->
-                YearDayCell(
-                    date = date,
-                    today = date == today,
-                    hidden = layout.hiddenByDay[date].orEmpty(),
-                    hiddenCounts = hiddenCounts,
-                    width = cellWidth,
-                    height = rowHeight,
-                    morphEnabled = date == morphDay,
-                    modifier = Modifier.offset(x = cellWidth * (leading + date.dayOfMonth - 1)),
-                    onClick = { onOpenDay(date) },
-                )
-            }
             val rowWidth = cellWidth * YearColumns
+            // Under the items, which keep the mouse to themselves.
+            Box(Modifier.width(rowWidth).height(rowHeight).hoveredColumn(rowWidth / YearColumns, hoveredColumn)) {
+                days.forEach { date ->
+                    YearDayCell(
+                        date = date,
+                        today = date == today,
+                        hidden = layout.hiddenByDay[date].orEmpty(),
+                        hiddenCounts = hiddenCounts,
+                        style = style,
+                        hovered = { hoveredColumn.intValue == leading + date.dayOfMonth - 1 },
+                        width = cellWidth,
+                        height = rowHeight,
+                        morphEnabled = date == morphDay,
+                        modifier = Modifier.offset(x = cellWidth * (leading + date.dayOfMonth - 1)),
+                        onClick = { onOpenDay(date) },
+                    )
+                }
+            }
             layout.segments.forEach { segment ->
                 val geometry = monthRowPillGeometry(
                     segment = segment,
@@ -553,72 +570,122 @@ private fun YearMonthRow(
     }
 }
 
+/** What the days of a year look like, worked out once for a row of them. */
+private class YearDayStyle(
+    val weekday: Color,
+    val weekend: Color,
+    val hoveredWeekday: Color,
+    val hoveredWeekend: Color,
+    val ink: Color,
+    val number: TextStyle,
+    val measurer: androidx.compose.ui.text.TextMeasurer,
+)
+
+@Composable
+private fun rememberYearDayStyle(cellWidth: Dp): YearDayStyle {
+    val control = settingsControlColor()
+    val dark = MaterialTheme.colorScheme.background.isDark()
+    val ink = WarmInk
+    val brown = WarmBrown
+    val text = LocalTextStyle.current
+    val measurer = com.kgs.calendar.ui.rememberCardTextMeasurer()
+    return remember(control, dark, ink, brown, text, measurer, cellWidth) {
+        val weekend = control.blendWith(brown, if (dark) 0.16f else 0.10f)
+        // Two digits still fit when the window, or a pinned pane, leaves the days narrow.
+        val size = (cellWidth.value * 0.42f).coerceIn(8f, 12f).sp
+        YearDayStyle(
+            weekday = control,
+            weekend = weekend,
+            hoveredWeekday = control.blendWith(ink, 0.10f),
+            hoveredWeekend = weekend.blendWith(ink, 0.10f),
+            ink = ink,
+            number = text.merge(fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold),
+            measurer = measurer,
+        )
+    }
+}
+
+/** Keeps in [column] over which of the [columnWidth] wide columns the mouse is, -1 for none. */
+private fun Modifier.hoveredColumn(columnWidth: Dp, column: MutableIntState): Modifier = pointerInput(columnWidth, column) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            when (event.type) {
+                PointerEventType.Exit -> column.intValue = -1
+                PointerEventType.Enter, PointerEventType.Move ->
+                    column.intValue = event.changes.firstOrNull()?.let { (it.position.x / columnWidth.toPx()).toInt() } ?: -1
+            }
+        }
+    }
+}
+
+/**
+ * A day of the year. It draws its tile and its number itself: with an element for each, the hundreds of
+ * days took most of the time of opening the view and of going to another year.
+ */
 @Composable
 private fun YearDayCell(
     date: LocalDate,
     today: Boolean,
     hidden: List<MonthRowPillCandidate>,
     hiddenCounts: HiddenCounts,
+    style: YearDayStyle,
+    /** Whether the mouse is over the day, read while drawing. */
+    hovered: () -> Boolean,
     width: Dp,
     height: Dp,
     morphEnabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val dark = MaterialTheme.colorScheme.background.isDark()
-    val background = when {
-        date.dayOfWeek.isWeekend() -> settingsControlColor().blendWith(WarmBrown, if (dark) 0.16f else 0.10f)
-        else -> settingsControlColor()
-    }
+    val weekend = date.dayOfWeek.isWeekend()
     val shape = RoundedCornerShape(6.dp)
-    // Two digits still fit when the window, or a pinned pane, leaves the days narrow.
-    val dayNumberSize = (width.value * 0.42f).coerceIn(8f, 12f).sp
-    Box(modifier = modifier.size(width, height).padding(1.dp)) {
+    val number = date.dayOfMonth.toString()
+    Box(
+        modifier = modifier
+            .size(width, height)
+            .padding(1.dp)
+            .drawBehind {
+                val over = hovered()
+                val tile = if (weekend) (if (over) style.hoveredWeekend else style.weekend) else (if (over) style.hoveredWeekday else style.weekday)
+                drawRoundRect(tile, cornerRadius = CornerRadius(6.dp.toPx()))
+                if (today) return@drawBehind
+                val layout = style.measurer.measure(number, style.number, softWrap = false, maxLines = 1)
+                val place = androidx.compose.ui.geometry.Offset((2.dp.roundToPx() + 1.dp.roundToPx()).toFloat(), 2.dp.roundToPx().toFloat())
+                if (place.x + layout.size.width <= size.width) drawText(layout, style.ink, place)
+                else clipRect { drawText(layout, style.ink, place) }
+            }
+            .clip(shape)
+            .then(if (today) Modifier.border(1.5.dp, WarmBrown, shape) else Modifier)
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .then(if (today) Modifier else Modifier.semantics { text = AnnotatedString(number) }),
+    ) {
         // Only an invisible anchor takes part in the day's morph, as in the month view: the
         // opening day grows out of these bounds while the tile itself stays in the year.
-        Box(
-            Modifier
-                .matchParentSize()
-                .morphBounds("dayblock-$date", enabled = morphEnabled, enter = MorphCellEnter, exit = MorphCellExit),
-        )
-        Box(
+        if (morphEnabled) Box(Modifier.matchParentSize().morphBounds("dayblock-$date", enabled = true, enter = MorphCellEnter, exit = MorphCellExit))
+        if (today) Text(
+            number,
+            color = if (WarmBrown.isDark()) Color.White else Color(0xFF1C1A18),
+            style = style.number,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier
-                .matchParentSize()
-                .clip(shape)
-                .background(if (hovered) background.blendWith(WarmInk, 0.10f) else background)
-                .then(if (today) Modifier.border(1.5.dp, WarmBrown, shape) else Modifier)
-                .hoverable(interaction)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        ) {
-            val accentText = if (WarmBrown.isDark()) Color.White else Color(0xFF1C1A18)
-            Text(
-                date.dayOfMonth.toString(),
-                color = if (today) accentText else WarmInk,
-                fontSize = dayNumberSize,
-                lineHeight = dayNumberSize * 1.25f,
-                fontWeight = if (today) FontWeight.Bold else FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
+                .padding(start = 2.dp, top = 2.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(WarmBrown)
+                .padding(horizontal = 3.dp),
+        )
+        if (hidden.isNotEmpty()) {
+            HiddenItemDots(
+                hidden = hidden,
+                counts = hiddenCounts,
                 modifier = Modifier
-                    .padding(start = 2.dp, top = 2.dp)
-                    .then(
-                        if (today) Modifier.clip(RoundedCornerShape(4.dp)).background(WarmBrown).padding(horizontal = 3.dp) else Modifier,
-                    )
-                    .padding(start = if (today) 0.dp else 1.dp),
+                    .align(Alignment.BottomStart)
+                    .padding(start = 3.dp, end = 2.dp, bottom = 1.dp)
+                    .fillMaxWidth()
+                    .height(YearDotsHeight - 1.dp),
             )
-            if (hidden.isNotEmpty()) {
-                HiddenItemDots(
-                    hidden = hidden,
-                    counts = hiddenCounts,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 3.dp, end = 2.dp, bottom = 1.dp)
-                        .fillMaxWidth()
-                        .height(YearDotsHeight - 1.dp),
-                )
-            }
         }
     }
 }
