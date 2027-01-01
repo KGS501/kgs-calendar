@@ -22,10 +22,8 @@ class KgsDatabaseMigrationsTest {
      * exported file is the version a fresh install opens with.
      */
     private fun currentSchemaVersion(): Int {
-        val schemaDir = listOf("schemas", "app/schemas")
-            .map { File(it, KgsDatabase::class.java.name) }
-            .firstOrNull { it.isDirectory }
-            ?: error("Exported Room schemas not found from ${File("").absolutePath}")
+        val schemaDir = File("schemas", KgsDatabase::class.java.name)
+        check(schemaDir.isDirectory) { "Exported Room schemas not found in ${schemaDir.absolutePath}" }
         val latest = schemaDir.listFiles().orEmpty()
             .mapNotNull { file -> file.name.removeSuffix(".json").toIntOrNull()?.let { it to file } }
             .maxBy { it.first }

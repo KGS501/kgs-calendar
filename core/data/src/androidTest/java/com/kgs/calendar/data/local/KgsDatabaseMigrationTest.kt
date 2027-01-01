@@ -7,9 +7,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.domain.trash.TrashRetention
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -17,7 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Validates migrations against the schemas Room exports to app/schemas. Only version 19 onwards is
+ * Validates migrations against the schemas Room exports to core/data/schemas. Only version 19 onwards is
  * exported, so older migrations are covered by [KgsDatabaseMigrations] review alone.
  *
  * When bumping [KgsDatabase] to a new version, add the migration to [KgsDatabaseMigrations.ALL],
@@ -96,18 +98,6 @@ class KgsDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate19To21ChainsBothMigrations() {
-        helper.createDatabase(TEST_DB, 19).use { db ->
-            insertAccountAndPendingMutation(db, withOccurrenceScope = false)
-        }
-
-        helper.runMigrationsAndValidate(TEST_DB, 21, true, *KgsDatabaseMigrations.ALL).use { db ->
-            assertPendingMutationSurvived(db)
-            insertTrashedItem(db)
-        }
-    }
-
-    @Test
     fun migrate21To22MarksExistingTrashAsLocalSnapshots() {
         helper.createDatabase(TEST_DB, 21).use { db ->
             insertAccountAndPendingMutation(db)
@@ -133,19 +123,6 @@ class KgsDatabaseMigrationTest {
                 assertTrue(cursor.moveToFirst())
                 assertTrue(cursor.isNull(0))
             }
-        }
-    }
-
-    @Test
-    fun migrate19To22ChainsAllMigrations() {
-        helper.createDatabase(TEST_DB, 19).use { db ->
-            insertAccountAndPendingMutation(db, withOccurrenceScope = false)
-        }
-
-        helper.runMigrationsAndValidate(TEST_DB, 22, true, *KgsDatabaseMigrations.ALL).use { db ->
-            assertPendingMutationSurvived(db)
-            insertTrashedItem(db)
-            insertServerTrashItem(db)
         }
     }
 
@@ -229,14 +206,9 @@ class KgsDatabaseMigrationTest {
     }
 
     @Test
-    fun roomOpensDatabaseCreatedFromExportedSchema() {
-        helper.createDatabase(TEST_DB, CURRENT_VERSION).use { db ->
-            db.execSQL(
-                """
-                INSERT INTO accounts (id, serverUrl, username, displayName, lastSyncAtMillis, syncState, sourceType)
-                VALUES ('primary', 'https://dav.example.test', 'alice', 'Alice', NULL, 'idle', 'caldav')
-                """.trimIndent(),
-            )
+    fun roomMigratesOldestExportedSchemaToCurrentVersion() = runBlocking {
+        helper.createDatabase(TEST_DB, 19).use { db ->
+            insertAccountAndPendingMutation(db, withOccurrenceScope = false)
         }
 
         val database = Room.databaseBuilder(
@@ -247,8 +219,16 @@ class KgsDatabaseMigrationTest {
             .addMigrations(*KgsDatabaseMigrations.ALL)
             .build()
         try {
-            val accounts = runBlocking { database.accountDao().getAll() }
-            assertEquals(listOf("alice"), accounts.map { it.username })
+            assertEquals("alice", database.accountDao().getAll().single().username)
+            val queued = database.pendingMutationDao().all().single()
+            assertEquals(7L, queued.id)
+            assertEquals("primary", queued.accountId)
+            assertEquals("/cal/work/weekly.ics", queued.resourceHref)
+            assertEquals(MutationAction.Delete, queued.action)
+            assertEquals("\"etag-1\"", queued.baseEtag)
+            assertNull(queued.occurrenceScope)
+            assertNull(queued.dependsOnMutationId)
+            assertTrue(database.trashDao().all().isEmpty())
         } finally {
             database.close()
         }

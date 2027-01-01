@@ -155,14 +155,11 @@ class AgendaTimelineInstrumentedTest {
 
         composeRule.runOnIdle(navigateToJanuary)
         var stagedScroll = initialScroll
-        var attempts = 0
-        while (stagedScroll >= initialScroll - 2f && attempts < 120) {
+        composeRule.waitUntil(timeoutMillis = 4_000) {
             composeRule.mainClock.advanceTimeByFrame()
-            Thread.sleep(10L)
             stagedScroll = agendaScrollValue()
-            attempts++
+            stagedScroll < initialScroll - 2f
         }
-        assertTrue("Agenda navigation animation did not start", stagedScroll < initialScroll - 2f)
         val viewportHeight = composeRule.onNodeWithTag("agenda-timeline-list", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.height
         assertTrue(
@@ -228,7 +225,7 @@ class AgendaTimelineInstrumentedTest {
 
     private fun headerShows(date: LocalDate, month: String): Boolean {
         val dayVisible = composeRule.onAllNodes(
-            hasText(date.dayOfMonth.toString()) and hasAnyAncestor(hasTestTag("agenda-header-day")),
+            hasText(date.day.toString()) and hasAnyAncestor(hasTestTag("agenda-header-day")),
             useUnmergedTree = true,
         ).fetchSemanticsNodes().isNotEmpty()
         val monthVisible = composeRule.onAllNodes(

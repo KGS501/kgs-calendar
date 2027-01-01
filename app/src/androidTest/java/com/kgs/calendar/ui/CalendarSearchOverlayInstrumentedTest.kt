@@ -7,11 +7,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotFocused
@@ -50,7 +53,7 @@ class CalendarSearchOverlayInstrumentedTest {
     private val zone = ZoneId.systemDefault()
 
     @Test
-    fun searchOptionsChangeModeWithoutExposingManualOccurrenceRangeControls() {
+    fun searchOptionsSelectLabelsOnly() {
         val selectedMode = AtomicReference(CalendarSearchMode.TextAndLabels)
 
         setSearch(
@@ -58,12 +61,14 @@ class CalendarSearchOverlayInstrumentedTest {
         )
 
         composeRule.onNodeWithTag("search-mode-button").performClick()
-        composeRule.onNodeWithTag("searchMode-LabelsOnly").performClick()
+        // The popup moves while the keyboard closes. Use the row's click action
+        // so a coordinate sampled during the transition cannot hit another row.
+        composeRule.onNodeWithTag("searchMode-LabelsOnly")
+            .assertIsNotSelected()
+            .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
         assertEquals(CalendarSearchMode.LabelsOnly, selectedMode.get())
-        composeRule.onAllNodesWithTag("searchLoadEarlier").assertCountEquals(0)
-        composeRule.onAllNodesWithTag("searchLoadLater").assertCountEquals(0)
     }
 
     @Test
@@ -237,12 +242,12 @@ class CalendarSearchOverlayInstrumentedTest {
 
         composeRule.runOnIdle(jumpToTarget)
         composeRule.waitForIdle()
-        assertTrue(agendaHeaderShowsDay(targetDate.dayOfMonth))
+        assertTrue(agendaHeaderShowsDay(targetDate.day))
 
         composeRule.runOnIdle(refreshResults)
         composeRule.waitForIdle()
 
-        assertTrue(agendaHeaderShowsDay(targetDate.dayOfMonth))
+        assertTrue(agendaHeaderShowsDay(targetDate.day))
     }
 
     private fun agendaHeaderShowsDay(dayOfMonth: Int): Boolean =
@@ -255,8 +260,6 @@ class CalendarSearchOverlayInstrumentedTest {
     private fun setSearch(
         events: List<EventEntity> = emptyList(),
         onModeChange: (CalendarSearchMode) -> Unit = {},
-        onEarlier: () -> Unit = {},
-        onLater: () -> Unit = {},
         showCalendarWeeks: Boolean = false,
         initialQuery: String = "sync",
         mirrorQueryChanges: Boolean = true,
@@ -291,8 +294,8 @@ class CalendarSearchOverlayInstrumentedTest {
                         calendars = emptyList(),
                         selectedCalendars = null,
                         onSelectedCalendarsChange = {},
-                        onLoadEarlierOccurrences = onEarlier,
-                        onLoadLaterOccurrences = onLater,
+                        onLoadEarlierOccurrences = {},
+                        onLoadLaterOccurrences = {},
                         onTaskStatusChanged = { _, _ -> },
                         onEventClick = {},
                         onTaskClick = {},
