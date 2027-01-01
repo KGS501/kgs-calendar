@@ -2,6 +2,13 @@
 
 package com.kgs.calendar.ui
 
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.lerp
 import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.ui.LocalAppLocale
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -23,7 +30,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloatAsState
@@ -788,10 +794,7 @@ private fun MonthRowPillOverlay(
                     label = "monthOpacity",
                 ) { if (id in it) 1f else 0f }
                 val geometry = monthRowPillGeometry(segment, rowStartDate, columns = 7, cellWidth = cellWidth, spacing = spacing, rowWidth = maxWidth)
-                val motion = tween<Dp>(MotionMedium, easing = MotionStandard)
-                val left by animateDpAsState(geometry.x, motion, label = "monthStart")
-                val top by animateDpAsState(pillTop + laneStep * segment.lane, motion, label = "monthLane")
-                val width by animateDpAsState(geometry.width, motion, label = "monthSpan")
+                val (left, top, width) = glidingPlace(PillPlace(geometry.x, pillTop + laneStep * segment.lane, geometry.width))
                 MonthRowPillChip(
                     segment = segment,
                     interactive = id in visible,
@@ -833,6 +836,44 @@ private fun MonthRowPillOverlay(
                 modifier = Modifier.offset(x = step * column + 6.dp, y = pillTop + laneStep * visibleLanes),
             )
         }
+    }
+}
+
+/** Where a pill of the month is. */
+private data class PillPlace(val left: Dp, val top: Dp, val width: Dp)
+
+/**
+ * [target], or on the way there from where the pill was before. Nearly all pills never move, so they
+ * have an animation only from the first move on, and a single one for all three measures.
+ */
+@Composable
+private fun glidingPlace(target: PillPlace): PillPlace {
+    val glide = remember { PillGlide(target) }
+    if (glide.to != target) glide.start(target)
+    if (glide.moves > 0) LaunchedEffect(glide.moves) {
+        animate(0f, 1f, animationSpec = tween(MotionMedium, easing = MotionStandard)) { value, _ -> glide.progress = value }
+    }
+    return glide.place
+}
+
+private class PillGlide(place: PillPlace) {
+    private var from = place
+    var to = place
+        private set
+    var moves = 0
+        private set
+    var progress by mutableFloatStateOf(1f)
+
+    val place: PillPlace
+        get() = if (progress >= 1f) to else PillPlace(
+            lerp(from.left, to.left, progress), lerp(from.top, to.top, progress), lerp(from.width, to.width, progress),
+        )
+
+    fun start(target: PillPlace) {
+        from = Snapshot.withoutReadObservation { place }
+        to = target
+        moves++
+        progress = 0f
     }
 }
 
@@ -933,9 +974,23 @@ internal fun MonthRowPillChip(
             1f to fill.copy(alpha = 0f),
         )
     } else {
-        Brush.horizontalGradient(0f to fill, 1f to fill)
+        null
     }
-    BoxWithConstraints(
+    val shape = RoundedCornerShape(corner)
+    val titleColor = textColor.copy(alpha = if (cancelled) 0.54f else if (candidate.completed) 0.64f else 1f)
+    val titleWeight = if (fontSize >= 11.sp) FontWeight.SemiBold else FontWeight.Medium
+    val titleDecoration = if (cancelled) TextDecoration.LineThrough else null
+    val labelled = candidate.task?.takeIf { showsPriorityLabel(it) }
+    val textStyle = LocalTextStyle.current
+    val title = remember(candidate.title, titleColor, fontSize, lineHeight, titleWeight, titleDecoration, textStyle) {
+        CardText(
+            text = candidate.title,
+            color = titleColor,
+            style = textStyle.merge(fontSize = fontSize, lineHeight = lineHeight, fontWeight = titleWeight, textDecoration = titleDecoration),
+            maxLines = 1,
+        )
+    }
+    Box(
         modifier = modifier
             .then(if (hasEdgeFade && !tentative && fadeBase != null) Modifier.background(fadeBase, RoundedCornerShape(corner)) else Modifier)
             .then(
@@ -955,29 +1010,37 @@ internal fun MonthRowPillChip(
             .then(if (desktop && interactive) Modifier.pointerInput(Unit) {
                 detectTapGestures { currentOpen.value(it.x.toDp()) }
             } else Modifier)
-            .background(brush, RoundedCornerShape(corner))
-            .then(if (tentative) Modifier.dashedBorder(bg.copy(alpha = 0.9f), corner) else Modifier),
+            .then(if (brush != null) Modifier.background(brush, shape) else Modifier.background(fill, shape))
+            .then(if (tentative) Modifier.dashedBorder(bg.copy(alpha = 0.9f), corner) else Modifier)
+            .then(
+                // Drawn by the pill itself: a year shows hundreds of them, and a month comes up with more than a hundred.
+                if (labelled != null) Modifier else Modifier
+                    .semantics { text = AnnotatedString(candidate.title) }
+                    .pillTitle(rememberCardTextMeasurer(), title, textPadding, leftSolidStart, rightSolidEnd),
+            ),
     ) {
-        val titleStartPadding = textPadding + maxWidth * leftSolidStart
-        val fadeWidth = maxWidth * rightSolidEnd - titleStartPadding
-        Row(
-            Modifier.align(Alignment.CenterStart)
-                .padding(start = titleStartPadding, end = textPadding)
-                .then(if (rightSolidEnd < 0.995f) Modifier.fadeTextBefore(fadeWidth) else Modifier),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            candidate.task?.let { PriorityLabel(it, textColor) }
-            Text(
-                candidate.title,
-                color = textColor.copy(alpha = if (cancelled) 0.54f else if (candidate.completed) 0.64f else 1f),
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                fontWeight = if (fontSize >= 11.sp) FontWeight.SemiBold else FontWeight.Medium,
-                textDecoration = if (cancelled) TextDecoration.LineThrough else null,
-            )
+        if (labelled != null) BoxWithConstraints(Modifier.matchParentSize()) {
+            val titleStartPadding = textPadding + maxWidth * leftSolidStart
+            val fadeWidth = maxWidth * rightSolidEnd - titleStartPadding
+            Row(
+                Modifier.align(Alignment.CenterStart)
+                    .padding(start = titleStartPadding, end = textPadding)
+                    .then(if (rightSolidEnd < 0.995f) Modifier.fadeTextBefore(fadeWidth) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PriorityLabel(labelled, textColor)
+                Text(
+                    candidate.title,
+                    color = titleColor,
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    fontWeight = titleWeight,
+                    textDecoration = titleDecoration,
+                )
+            }
         }
         PendingMutationBadge(candidate.event, candidate.task, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
     }
