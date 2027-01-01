@@ -207,3 +207,6 @@ Locally, `bash tools/verify-port.sh` still runs all Linux checks; `--android-onl
 `--shared-only` select a group. Test CI selection without an SDK using
 `python3 -m unittest discover -s tools/ci -p 'test_*.py' -v`.
 
+A test run that is out of memory ends at once and leaves a snapshot of its memory in the module's
+`build/heap-dumps`, which opens in VisualVM or Eclipse's Memory Analyzer. CI uploads it as
+`test-memory-snapshots` and keeps it for 14 days.

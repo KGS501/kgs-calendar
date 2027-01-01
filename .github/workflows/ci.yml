@@ -102,6 +102,17 @@ jobs:
             shared/ui/build/test-results/
           if-no-files-found: ignore
 
+      # Written only when a test run is out of memory (see build.gradle.kts). Kept apart from the
+      # reports because a snapshot can be a few hundred megabytes.
+      - name: Upload memory snapshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-memory-snapshots
+          path: "**/build/heap-dumps/*.hprof"
+          if-no-files-found: ignore
+          retention-days: 14
+
   release:
     name: Android release build and lint
     needs: changes
