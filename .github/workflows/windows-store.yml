@@ -174,7 +174,7 @@ jobs:
         run: |
           $package = Get-ChildItem store-package -Filter *.msix | Select-Object -First 1
           "Publishing $($package.Name) to ${{ inputs.publish }}"
-          # Given the package itself, the CLI doesn't look for a source project; the ~130 MB upload
+          # Given the package itself, the CLI doesn't look for a source project; the ~165 MB upload
           # gets 30 minutes.
           $common = @($package.FullName, '--appId', $env:STORE_APP_ID, '--uploadTimeout', '1800', '--verbose')
           Push-Location $package.DirectoryName
