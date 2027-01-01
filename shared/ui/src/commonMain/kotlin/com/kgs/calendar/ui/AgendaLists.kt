@@ -28,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,10 +46,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -84,6 +88,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.kgs.calendar.ui.res.stringResource
@@ -437,41 +443,65 @@ fun TaskInbox(
     val expansionMemory = LocalTaskExpansionMemory.current
     val inboxHierarchy = rememberTaskHierarchyPresentation(inboxSectionTasks, state.subtasksExpandedByDefault, memory = expansionMemory)
     val scheduledHierarchy = rememberTaskHierarchyPresentation(scheduledSectionTasks, state.subtasksExpandedByDefault, memory = expansionMemory)
+    val scheduledRows = remember(scheduledHierarchy.entries, showDateColumn) {
+        var lastDate: LocalDate? = null
+        scheduledHierarchy.entries.map { entry ->
+            val date = (entry.task.startAtMillis ?: entry.task.dueAtMillis)?.toDate()
+            val root = entry.depth == 0
+            ScheduledRow(entry, date, showDate = showDateColumn && root && date != lastDate)
+                .also { if (root) lastDate = date }
+        }
+    }
+    val listState = rememberLazyListState()
     Box(
         modifier = Modifier
             .fillMaxSize(),
     ) {
-        Column(
+        // Only the rows in sight are there: this list can hold thousands of tasks, and as a drawer it
+        // stays composed while it is closed.
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .fadingScroll(rememberScrollState())
-                .padding(top = 14.dp, bottom = navBottom + 18.dp)
-                .graphicsLayer { clip = false },
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .scrollEdges(listState),
+            contentPadding = PaddingValues(bottom = navBottom + 18.dp),
         ) {
-            OverdueTaskSection(
-                tasks = overdueTasks,
-                taskColorMode = state.taskColorMode,
-                onTaskStatusChanged = onTaskStatusChanged,
-                onDetail = onDetail,
-            )
-            TaskInboxSectionHeader(
-                title = stringResource(Res.string.no_date),
-                count = inboxSectionTasks.size,
-            )
-            if (inboxSectionTasks.isEmpty()) {
-                Text(
-                    stringResource(Res.string.no_unscheduled_tasks),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(start = 22.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            // Always the first item, so that a list at its top stays there when tasks come in above.
+            item(key = "top", contentType = "space") { Spacer(Modifier.height(14.dp)) }
+            if (overdueTasks.size <= OverdueTasksInOnePiece) {
+                item(key = "overdue", contentType = "overdue") {
+                    OverdueTaskSection(
+                        tasks = overdueTasks,
+                        taskColorMode = state.taskColorMode,
+                        onTaskStatusChanged = onTaskStatusChanged,
+                        onDetail = onDetail,
+                    )
+                }
+            } else {
+                longOverdueTaskSection(
+                    tasks = overdueTasks,
+                    taskColorMode = state.taskColorMode,
+                    onTaskStatusChanged = onTaskStatusChanged,
+                    onDetail = onDetail,
                 )
             }
-            // The entries animate their own heights without clipping. animateContentSize here
-            // also clips the first and last priority halos when the section is at rest.
-            Column {
-            inboxHierarchy.entries.forEach { entry ->
+            item(key = "inbox-header", contentType = "header") {
+                TaskInboxSectionHeader(
+                    title = stringResource(Res.string.no_date),
+                    count = inboxSectionTasks.size,
+                )
+                if (inboxSectionTasks.isEmpty()) {
+                    Text(
+                        stringResource(Res.string.no_unscheduled_tasks),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(start = 22.dp, end = 4.dp, top = 12.dp, bottom = 8.dp),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            items(inboxHierarchy.entries, key = { "inbox-${it.identityKey}" }, contentType = { "task" }) { entry ->
                 val task = entry.task
                 AnimatedTaskHierarchyEntry(entry) {
                     TaskRow(
@@ -490,21 +520,22 @@ fun TaskInbox(
                     ) { onDetail(DetailSheet.Task(task)) }
                 }
             }
-            }
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = WarmLine.copy(alpha = 0.72f), modifier = Modifier.padding(horizontal = 4.dp))
-            TaskInboxSectionHeader(
-                title = stringResource(Res.string.with_date),
-                count = scheduledSectionTasks.size,
-                actionLabel = plannedSort.localizedLabel(),
-                actionIcon = Icons.Default.Sort,
-                onActionClick = { plannedSort = plannedSort.next() },
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { clip = false },
-            ) {
+            item(key = "scheduled-header", contentType = "header") {
+                Spacer(Modifier.height(20.dp))
+                HorizontalDivider(color = WarmLine.copy(alpha = 0.72f), modifier = Modifier.padding(horizontal = 4.dp))
+                Spacer(Modifier.height(4.dp))
+                TaskInboxSectionHeader(
+                    title = stringResource(Res.string.with_date),
+                    count = scheduledSectionTasks.size,
+                    actionLabel = plannedSort.localizedLabel(),
+                    actionIcon = Icons.Default.Sort,
+                    onActionClick = {
+                        // The list stays where it is instead of following the task at its top to its new place.
+                        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                        plannedSort = plannedSort.next()
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
                 if (scheduledSectionTasks.isEmpty()) {
                     Text(
                         stringResource(Res.string.no_scheduled_open_tasks),
@@ -513,72 +544,69 @@ fun TaskInbox(
                         lineHeight = 16.sp,
                         modifier = Modifier.padding(start = 22.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                     )
-                } else {
-                    var lastDate: LocalDate? = null
-                    scheduledHierarchy.entries.forEach { entry ->
-                        val task = entry.task
-                        val date = (task.startAtMillis ?: task.dueAtMillis)?.toDate()
-                        val showDate = showDateColumn && entry.depth == 0 && date != lastDate
-                        AnimatedTaskHierarchyEntry(entry) {
-                            ScheduledTaskRow(
-                                task = task,
-                                showDateColumn = showDateColumn,
-                                showDate = showDate,
-                                date = date,
-                                taskColorMode = state.taskColorMode,
-                                onTaskStatusChanged = onTaskStatusChanged,
-                                hierarchyDepth = entry.depth,
-                                hierarchyContinuationLevels = entry.continuationLevels,
-                                hierarchyLastSibling = entry.lastSibling,
-                                hasSubtasks = entry.hasChildren,
-                                subtasksExpanded = entry.expanded,
-                                onToggleSubtasks = { scheduledHierarchy.toggle(task) },
-                                onClick = { onDetail(DetailSheet.Task(task)) },
-                            )
-                        }
-                        if (showDateColumn && entry.depth == 0) {
-                            lastDate = date
-                        }
-                    }
                 }
             }
-            if (onShowCompleted != null) {
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = WarmLine.copy(alpha = 0.72f), modifier = Modifier.padding(horizontal = 4.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onShowCompleted),
-                    shape = RoundedCornerShape(14.dp),
-                    // Light accent fill in light mode; a proper dark elevated surface in dark mode
-                    // (the old white-blended fill stayed light and clashed with the dark UI).
-                    color = if (MaterialTheme.colorScheme.background.isDark()) {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    } else {
-                        WarmBrown.blendWith(Color.White, 0.82f)
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            items(scheduledRows, key = { "scheduled-${it.entry.identityKey}" }, contentType = { "scheduled" }) { row ->
+                val entry = row.entry
+                val task = entry.task
+                AnimatedTaskHierarchyEntry(entry) {
+                    ScheduledTaskRow(
+                        task = task,
+                        showDateColumn = showDateColumn,
+                        showDate = row.showDate,
+                        date = row.date,
+                        taskColorMode = state.taskColorMode,
+                        onTaskStatusChanged = onTaskStatusChanged,
+                        hierarchyDepth = entry.depth,
+                        hierarchyContinuationLevels = entry.continuationLevels,
+                        hierarchyLastSibling = entry.lastSibling,
+                        hasSubtasks = entry.hasChildren,
+                        subtasksExpanded = entry.expanded,
+                        onToggleSubtasks = { scheduledHierarchy.toggle(task) },
+                        onClick = { onDetail(DetailSheet.Task(task)) },
+                    )
+                }
+            }
+            item(key = "end", contentType = "end") {
+                if (onShowCompleted != null) {
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(color = WarmLine.copy(alpha = 0.72f), modifier = Modifier.padding(horizontal = 4.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onShowCompleted),
+                        shape = RoundedCornerShape(14.dp),
+                        // Light accent fill in light mode; a proper dark elevated surface in dark mode
+                        // (the old white-blended fill stayed light and clashed with the dark UI).
+                        color = if (MaterialTheme.colorScheme.background.isDark()) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            WarmBrown.blendWith(Color.White, 0.82f)
+                        },
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = WarmBrown, modifier = Modifier.size(20.dp))
-                        Text(
-                            stringResource(Res.string.completed_tasks),
-                            color = WarmInk,
-                            fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = WarmBrown.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = WarmBrown, modifier = Modifier.size(20.dp))
+                            Text(
+                                stringResource(Res.string.completed_tasks),
+                                color = WarmInk,
+                                fontSize = 14.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = WarmBrown.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
+                Spacer(Modifier.height(32.dp))
             }
-            Spacer(Modifier.height(28.dp))
         }
         Box(
             modifier = Modifier
@@ -595,6 +623,9 @@ fun TaskInbox(
     }
 }
 
+/** A planned task in the list, with the day at its side where a new one begins. */
+private data class ScheduledRow(val entry: TaskHierarchyEntry, val date: LocalDate?, val showDate: Boolean)
+
 @Composable
 fun CompletedTasksView(
     tasks: List<TaskEntity>,
@@ -608,6 +639,7 @@ fun CompletedTasksView(
 ) {
     BackHandler(enabled = true) { onClose() }
     var query by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val filtered = remember(tasks, query) {
@@ -657,7 +689,11 @@ fun CompletedTasksView(
             }
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    query = it
+                    // The matches are shown from the first one on, whichever task was at the top.
+                    listState.requestScrollToItem(0)
+                },
                 placeholder = { Text(stringResource(Res.string.search_ellipsis)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
@@ -675,14 +711,14 @@ fun CompletedTasksView(
                     )
                 }
             } else {
-                Column(
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .fadingScroll(rememberScrollState())
-                        .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
-                        .padding(top = 6.dp, bottom = navBottom + 18.dp),
+                        .scrollEdges(listState),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = navBottom + 18.dp),
                 ) {
-                    hierarchy.entries.forEach { entry ->
+                    items(hierarchy.entries, key = { it.identityKey }, contentType = { "task" }) { entry ->
                         val task = entry.task
                         AnimatedTaskHierarchyEntry(entry) {
                             TaskRow(
@@ -733,8 +769,8 @@ private fun OverdueTaskSection(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
-                .background(WarmBrown.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                .padding(start = 12.dp, end = 12.dp, bottom = 14.dp)
+                .background(WarmBrown.copy(alpha = OverdueTint), RoundedCornerShape(OverdueCorner))
                 .testTag(OverdueTaskSectionTag),
         ) {
             Column(
@@ -743,50 +779,114 @@ private fun OverdueTaskSection(
                     .padding(top = 12.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Default.Schedule, contentDescription = null, tint = WarmBrown, modifier = Modifier.size(20.dp))
-                    Text(
-                        stringResource(Res.string.overdue),
-                        color = WarmInk,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Surface(shape = RoundedCornerShape(999.dp), color = WarmBrown) {
-                        Text(
-                            shownTasks.size.toString(),
-                            color = accentContainerContentColor(),
-                            fontSize = 12.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                        )
-                    }
-                }
+                OverdueTaskHeader(shownTasks.size)
                 shownTasks.forEach { task ->
                     key(task.overdueEntryKey()) {
-                        ScheduledTaskRow(
-                            task = task,
-                            showDateColumn = false,
-                            showDate = false,
-                            date = null,
-                            taskColorMode = taskColorMode,
-                            onTaskStatusChanged = onTaskStatusChanged,
-                            onClick = { onDetail(DetailSheet.Task(task)) },
-                        )
+                        OverdueTaskRow(task, taskColorMode, onTaskStatusChanged, onDetail)
                     }
                 }
             }
         }
     }
 }
+
+/** A long overdue section, its rows one by one and without the animations of their number. Looks the same. */
+private fun LazyListScope.longOverdueTaskSection(
+    tasks: List<TaskEntity>,
+    taskColorMode: TaskColorMode,
+    onTaskStatusChanged: (TaskEntity, String) -> Unit,
+    onDetail: (DetailSheet) -> Unit,
+) {
+    item(key = "overdue", contentType = "overdue-header") {
+        OverdueTaskPart(
+            Modifier.testTag(OverdueTaskSectionTag),
+            shape = RoundedCornerShape(topStart = OverdueCorner, topEnd = OverdueCorner),
+        ) {
+            Column(Modifier.padding(top = 12.dp)) { OverdueTaskHeader(tasks.size) }
+        }
+    }
+    itemsIndexed(
+        tasks,
+        key = { _, task -> "overdue-${task.overdueEntryKey()}" },
+        contentType = { _, _ -> "overdue-task" },
+    ) { index, task ->
+        val last = index == tasks.lastIndex
+        OverdueTaskPart(
+            Modifier
+                .zIndex(taskPriorityLayerZ(task, PriorityAnimationsEnabled))
+                .padding(bottom = if (last) 14.dp else 0.dp),
+            shape = if (last) RoundedCornerShape(bottomStart = OverdueCorner, bottomEnd = OverdueCorner) else RectangleShape,
+        ) {
+            Box(Modifier.padding(top = 2.dp, bottom = if (last) 8.dp else 0.dp)) {
+                OverdueTaskRow(task, taskColorMode, onTaskStatusChanged, onDetail)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverdueTaskPart(modifier: Modifier, shape: Shape, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .background(WarmBrown.copy(alpha = OverdueTint), shape),
+    ) { content() }
+}
+
+@Composable
+private fun OverdueTaskHeader(count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Default.Schedule, contentDescription = null, tint = WarmBrown, modifier = Modifier.size(20.dp))
+        Text(
+            stringResource(Res.string.overdue),
+            color = WarmInk,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Surface(shape = RoundedCornerShape(999.dp), color = WarmBrown) {
+            Text(
+                count.toString(),
+                color = accentContainerContentColor(),
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverdueTaskRow(
+    task: TaskEntity,
+    taskColorMode: TaskColorMode,
+    onTaskStatusChanged: (TaskEntity, String) -> Unit,
+    onDetail: (DetailSheet) -> Unit,
+) {
+    ScheduledTaskRow(
+        task = task,
+        showDateColumn = false,
+        showDate = false,
+        date = null,
+        taskColorMode = taskColorMode,
+        onTaskStatusChanged = onTaskStatusChanged,
+        onClick = { onDetail(DetailSheet.Task(task)) },
+    )
+}
+
+/** Up to this many, the overdue tasks are one item of the list, so that the section can animate as a whole. */
+private const val OverdueTasksInOnePiece = 16
+private const val OverdueTint = 0.12f
+private val OverdueCorner = 20.dp
 
 const val OverdueTaskSectionTag = "overdue-task-section"
 
@@ -897,8 +997,7 @@ private fun ScheduledTaskRow(
 ) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { clip = false },
+            .fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(0.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -1118,8 +1217,7 @@ fun TaskRow(
             .zIndex(
                 taskHierarchyLayerZ(hierarchyDepth) +
                     (priorityMotionTask?.let { taskPriorityLayerZ(it, PriorityAnimationsEnabled) } ?: 0f),
-            )
-            .graphicsLayer { clip = false },
+            ),
     ) {
         Box(
             modifier = Modifier
@@ -1154,7 +1252,6 @@ fun TaskRow(
                 .then(detailMorphKey?.let { Modifier.taskDetailMorph(it, renderedCardRadius) } ?: Modifier)
                 .zIndex(1f)
                 .alpha(pendingAlpha * hierarchyExitCardAlpha)
-                .graphicsLayer { clip = false }
                 .taskPriorityMotion(if (inactive || !priorityMotionEnabled) null else task.priority, cardColor)
                 .itemContextMenu(task),
         ) {

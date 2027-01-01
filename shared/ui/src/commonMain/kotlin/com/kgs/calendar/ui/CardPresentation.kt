@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -75,17 +76,17 @@ internal fun Modifier.scrollEdges(state: ScrollableState, fadeBottom: Boolean = 
  * The time of all priority pulses, about 30 times a second. An infinite transition would redraw the
  * calendar with every frame of the screen, and as fast as possible on the desktop.
  */
-internal class PriorityClock(private val scope: CoroutineScope, val desktop: Boolean) {
-    val millis = mutableLongStateOf(0L)
+internal class PriorityClock(private val scope: CoroutineScope, override val desktop: Boolean) : PriorityTime {
+    override val millis = mutableLongStateOf(0L)
     private var users = 0
     private var ticker: Job? = null
 
-    fun subscribe() {
+    override fun subscribe() {
         if (++users != 1) return
         ticker = scope.launch { if (desktop) tickByTimer() else tickWithScreen() }
     }
 
-    fun unsubscribe() {
+    override fun unsubscribe() {
         if (--users == 0) ticker?.cancel()
     }
 
@@ -129,4 +130,40 @@ internal class PriorityClock(private val scope: CoroutineScope, val desktop: Boo
     }
 }
 
-internal val LocalPriorityClock = staticCompositionLocalOf<PriorityClock?> { null }
+/** The time that the pulses of the cards follow. It runs only while there are cards that follow it. */
+internal interface PriorityTime {
+    val millis: LongState
+    val desktop: Boolean
+    fun subscribe()
+    fun unsubscribe()
+}
+
+/** [source] for a place that is composed but not always in sight, such as a closed drawer: there its pulses rest. */
+internal class HideablePriorityTime(private val source: PriorityTime) : PriorityTime by source {
+    private var users = 0
+    private var running = false
+    var shown = false
+        set(value) {
+            field = value
+            update()
+        }
+
+    override fun subscribe() {
+        users++
+        update()
+    }
+
+    override fun unsubscribe() {
+        users--
+        update()
+    }
+
+    private fun update() {
+        val run = shown && users > 0
+        if (run == running) return
+        running = run
+        if (run) source.subscribe() else source.unsubscribe()
+    }
+}
+
+internal val LocalPriorityClock = staticCompositionLocalOf<PriorityTime?> { null }
