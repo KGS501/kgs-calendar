@@ -5,11 +5,23 @@ import java.awt.Window
 import java.lang.reflect.InvocationTargetException
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorSpace
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.DirectContext
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Picture
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.SurfaceOrigin
+import org.jetbrains.skia.SurfaceProps
 import org.jetbrains.skiko.FrameDispatcher
 import org.jetbrains.skiko.MainUIDispatcher
 import org.jetbrains.skiko.SkiaLayer
@@ -41,6 +53,43 @@ class FramePacer private constructor(private val layer: SkiaLayer, window: Windo
 
     private val content = layer.renderDelegate
     private val pacedContent = PacedContent(checkNotNull(content))
+
+    /** Where [drawUnseen] draws, and the context it belongs to. */
+    private var unseen: Pair<DirectContext, Surface>? = null
+
+    /**
+     * Draws [picture] with the window's graphics context, but where nobody sees it. What is drawn for the
+     * first time takes up to 150 ms longer, as Skia first compiles a program for the graphics card for
+     * every kind of drawing; afterwards the window has them.
+     */
+    suspend fun drawUnseen(picture: Picture, width: Int, height: Int) = betweenFrames { context ->
+        if (context == null) return@betweenFrames
+        val surface = unseen?.takeIf { (of, it) -> of === context && it.width == width && it.height == height }?.second ?: run {
+            unseen?.second?.close()
+            unseen = null
+            // As the window's own, or the programs wouldn't fit it.
+            val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.PREMUL, ColorSpace.sRGB)
+            Surface.makeRenderTarget(context, false, info, 1, SurfaceOrigin.TOP_LEFT, SurfaceProps(pixelGeometry = layer.pixelGeometry))
+                .also { unseen = context to it }
+        }
+        surface.canvas.clear(Color.TRANSPARENT)
+        surface.canvas.drawPicture(picture)
+        context.flushAndSubmit(surface)
+    }
+
+    /** Gives back what [drawUnseen] needed. */
+    suspend fun endUnseen() = betweenFrames {
+        unseen?.second?.close()
+        unseen = null
+    }
+
+    /** Calls [action] while the window isn't being drawn, with the context it is drawn with, if it has one. */
+    private suspend fun betweenFrames(action: (DirectContext?) -> Unit) {
+        val redrawer = redrawer?.takeIf { SkikoParts.canPace(it) } ?: return
+        withContext(SkikoParts.drawingThread) {
+            synchronized(SkikoParts.drawLockOf(redrawer)) { action(SkikoParts.contextOf(redrawer)) }
+        }
+    }
 
     override fun close() {
         if (layer.renderDelegate === pacedContent) layer.renderDelegate = content
@@ -92,6 +141,14 @@ class FramePacer private constructor(private val layer: SkiaLayer, window: Windo
         private val frameDispatcher = direct3D.getDeclaredField("frameDispatcher").apply { isAccessible = true }
         private val update = direct3D.getMethod("update", Long::class.javaPrimitiveType).apply { isAccessible = true }
         private val draw = direct3D.getDeclaredMethod("draw", Continuation::class.java).apply { isAccessible = true }
+        private val drawLock = direct3D.getDeclaredField("drawLock").apply { isAccessible = true }
+        private val contextHandler = direct3D.getDeclaredField("contextHandler").apply { isAccessible = true }
+        private val context = Class.forName("org.jetbrains.skiko.context.ContextHandler", false, direct3D.classLoader)
+            .getDeclaredMethod("getContext").apply { isAccessible = true }
+
+        /** The thread that Skiko draws its windows on. */
+        val drawingThread: CoroutineDispatcher = Class.forName("org.jetbrains.skiko.redrawer.DispatcherToBlockOnKt", true, direct3D.classLoader)
+            .getMethod("getDispatcherToBlockOn").invoke(null) as CoroutineDispatcher
 
         init {
             check(frameDispatcher.type == FrameDispatcher::class.java) { "frames are dispatched by ${frameDispatcher.type}" }
@@ -110,6 +167,13 @@ class FramePacer private constructor(private val layer: SkiaLayer, window: Windo
         suspend fun draw(redrawer: Any) {
             suspendCoroutineUninterceptedOrReturn<Unit> { continuation -> unwrapped { draw.invoke(redrawer, continuation) } }
         }
+
+        /** Held while [redrawer] draws or goes away. */
+        fun drawLockOf(redrawer: Any): Any = checkNotNull(drawLock.get(redrawer))
+
+        /** What [redrawer] draws with; null before its first frame and once it is gone. */
+        fun contextOf(redrawer: Any): DirectContext? =
+            (context.invoke(contextHandler.get(redrawer)) as DirectContext?)?.takeUnless { it.isClosed }
 
         private inline fun <T> unwrapped(call: () -> T): T = try {
             call()

@@ -67,6 +67,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -289,6 +290,7 @@ fun main(args: Array<String>) {
                 }
                 windowSettled = true
             }
+            var framePacer by remember { mutableStateOf<FramePacer?>(null) }
             DisposableEffect(window) {
                 val listener = object : WindowAdapter() {
                     override fun windowActivated(e: WindowEvent?) {
@@ -301,6 +303,7 @@ fun main(args: Array<String>) {
                 window.minimumSize = java.awt.Dimension(420, 560)
                 println("KGS renderer: ${window.renderApi}")
                 val pacer = if (System.getProperty("skiko.vsync.enabled") == "false") FramePacer.install(window) else null
+                framePacer = pacer
                 onDispose {
                     pacer?.close()
                     window.removeWindowListener(listener)
@@ -341,23 +344,28 @@ fun main(args: Array<String>) {
                     val density = LocalDensity.current
                     if (app != null && windowSettled) LaunchedEffect(app) {
                         val ready = app.viewModel.uiState.first { it.initialDataLoaded }
-                        delay(WarmUpDelayMs)
                         // Only makes the first animations smoother, so nothing may depend on it.
                         try {
                             UserIdle().use { user ->
-                                warmUpAnimations(
-                                    state = ready,
-                                    density = density,
-                                    surroundings = { content ->
-                                        CompositionLocalProvider(
-                                            LocalCalendarChrome provides CalendarChrome.Desktop,
-                                            LocalAppFontFamily provides RobotoFontFamily,
-                                            LocalAppPlatformTextStyle provides DesktopPlatformTextStyle,
-                                            content = content,
-                                        )
-                                    },
-                                    isIdle = user::isIdle,
-                                )
+                                delay(WarmUpDelayMs)
+                                try {
+                                    warmUpAnimations(
+                                        state = ready,
+                                        density = density,
+                                        surroundings = { content ->
+                                            CompositionLocalProvider(
+                                                LocalCalendarChrome provides CalendarChrome.Desktop,
+                                                LocalAppFontFamily provides RobotoFontFamily,
+                                                LocalAppPlatformTextStyle provides DesktopPlatformTextStyle,
+                                                content = content,
+                                            )
+                                        },
+                                        isIdle = user::isIdle,
+                                        drawUnseen = { picture, width, height -> framePacer?.drawUnseen(picture, width, height) },
+                                    )
+                                } finally {
+                                    withContext(NonCancellable) { framePacer?.endUnseen() }
+                                }
                             }
                         } catch (stopped: CancellationException) {
                             throw stopped
