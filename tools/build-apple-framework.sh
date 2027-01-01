@@ -10,9 +10,10 @@ if [[ -z "${JAVA_HOME:-}" ]]; then
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Native Release optimization of the whole app needs more heap than the JVM/Android checks:
-# 3 GiB ran out of memory once the full app was shared. 5 GiB leaves ~2 GB of the 7 GB macOS
-# runner for Xcode; one worker and two processors. KGS_APPLE_FRAMEWORK_HEAP overrides it.
-heap="${KGS_APPLE_FRAMEWORK_HEAP:-5120m}"
+# 3 GiB ran out of memory once the full app was shared, and 5 GiB while V.2.1 grew. 6 GiB leaves
+# ~1 GB of the 7 GB macOS runner for Xcode, which only waits meanwhile; one worker and two
+# processors. KGS_APPLE_FRAMEWORK_HEAP overrides it.
+heap="${KGS_APPLE_FRAMEWORK_HEAP:-6144m}"
 exec bash ./gradlew :shared:ui:embedAndSignAppleFrameworkForXcode --no-daemon --max-workers=1 \
   -Pkotlin.compiler.execution.strategy=in-process \
   -Dorg.gradle.jvmargs="-Xmx$heap -XX:MaxMetaspaceSize=768m -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8"
