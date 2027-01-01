@@ -89,8 +89,8 @@ private class LoadedApp(val graph: DesktopAppGraph, val viewModel: CalendarViewM
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
-    // Some Windows drivers stall for ~250 ms on Skiko's swap-chain wait.
-    // Let the desktop compositor present the frames. Respect an explicit JVM override.
+    // Some Windows drivers stall for ~250 ms on Skiko's swap-chain wait. Let the desktop compositor
+    // present the frames, and the FramePacer time them. Respect an explicit JVM override.
     if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.vsync.enabled") == null) {
         System.setProperty("skiko.vsync.enabled", "false")
     }
@@ -161,10 +161,9 @@ fun main(args: Array<String>) {
                 withFrameNanos { }
                 WindowsIcon.applyToAllWindows()
             }
-            // Once the app has settled, its classes are saved for faster starts (once per version).
             launch(Dispatchers.IO) {
-                delay(ClassArchiveDelayMs)
-                ClassDataArchive.build()
+                delay(TidyUpDelayMs)
+                deleteFormerClassArchives()
             }
         }
         // The window appears once its startup screen's colours are set (see below), never as a grey frame.
@@ -289,7 +288,11 @@ fun main(args: Array<String>) {
                 window.addWindowListener(listener)
                 window.minimumSize = java.awt.Dimension(420, 560)
                 println("KGS renderer: ${window.renderApi}")
-                onDispose { window.removeWindowListener(listener) }
+                val pacer = if (System.getProperty("skiko.vsync.enabled") == "false") FramePacer.install(window) else null
+                onDispose {
+                    pacer?.close()
+                    window.removeWindowListener(listener)
+                }
             }
             val windowChrome = remember(window) {
                 { background: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, dark: Boolean ->
@@ -350,6 +353,12 @@ fun main(args: Array<String>) {
                             System.err.println("Animation warm-up failed: $failure")
                         }
                     }
+                    // Only while the package is built, see TrainingRun.
+                    if (app != null && windowSettled && "--training" in args && "--demo" in args && "--data-dir" in args) LaunchedEffect(app) {
+                        app.viewModel.uiState.first { it.initialDataLoaded }
+                        TrainingRun(window, shortcuts).start()
+                        exitProcess(0)
+                    }
                     if (app == null || !windowSettled) {
                         KgsStartupScreen(startupTheme, startupColor)
                     } else {
@@ -385,7 +394,7 @@ private fun installMouseBackButton(window: java.awt.Window): () -> Unit {
 }
 
 /** Escape as if typed: the way into Compose's back handling, which has no public entry point. */
-private fun java.awt.Window.pressEscape() {
+internal fun java.awt.Window.pressEscape() {
     // Posted, not dispatched: only posted key events are passed on to the component that has the focus.
     val queue = Toolkit.getDefaultToolkit().systemEventQueue
     for (id in intArrayOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED)) {
@@ -395,7 +404,16 @@ private fun java.awt.Window.pressEscape() {
     }
 }
 
-private const val ClassArchiveDelayMs = 45_000L
+private const val TidyUpDelayMs = 45_000L
+
+/**
+ * Up to V.2.1.1 the installed app made an archive of its classes in its own folder, for faster starts. The
+ * package now brings a better one (StartCache in build.gradle.kts), and an update leaves the old one behind.
+ */
+private fun deleteFormerClassArchives() {
+    val program = System.getProperty("jpackage.app-path")?.let(::File) ?: return
+    File(program.parentFile, "app/resources").listFiles { file -> file.isFile && file.name.startsWith("kgs-classes") }?.forEach { it.delete() }
+}
 
 private const val TrayTooltip = "KGS Calendar"
 

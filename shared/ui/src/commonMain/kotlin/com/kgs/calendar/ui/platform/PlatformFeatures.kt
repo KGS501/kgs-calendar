@@ -31,6 +31,9 @@ expect object PlatformFeatures {
     /** The user has asked the system for less motion. */
     val reducedMotion: Boolean
 
+    /** Two gradients can be drawn as one (not on Android before 9). */
+    val combinesShaders: Boolean
+
     /** What removing a source and uninstalling the app delete here. */
     val privacyDeleteBody: StringResource
 }

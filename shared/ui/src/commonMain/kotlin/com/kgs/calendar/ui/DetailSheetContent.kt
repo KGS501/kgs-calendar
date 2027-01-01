@@ -1134,10 +1134,7 @@ fun AnimatedTaskHierarchyEntry(
                 } else {
                     taskHierarchyLayerZ(entry.depth) + taskPriorityLayerZ(entry.task, PriorityAnimationsEnabled)
                 },
-            )
-            .graphicsLayer {
-                clip = false
-            },
+            ),
     ) {
         val hierarchyExitProgress by transition.animateFloat(
             transitionSpec = { tween(MotionMedium, easing = MotionEmphasized) },

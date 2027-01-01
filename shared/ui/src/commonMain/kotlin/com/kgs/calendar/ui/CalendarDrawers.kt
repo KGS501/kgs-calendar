@@ -59,6 +59,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -70,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -583,7 +586,8 @@ fun TaskDrawer(
     val drawerWidth = 336.dp + WindowInsets.sideCutout.asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
     val drawerWidthPx = with(density) { drawerWidth.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-    val effectiveProgress = (drawerProgress - dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)
+    val effectiveProgress = { (drawerProgress - dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f) }
+    val open by remember(drawerWidthPx) { derivedStateOf { effectiveProgress() > 0.01f } }
     LaunchedEffect(visible) {
         if (visible) {
             dragOffsetPx = 0f
@@ -592,13 +596,15 @@ fun TaskDrawer(
             dragOffsetPx = 0f
         }
     }
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val clock = LocalPriorityClock.current
+    val drawerClock = remember(clock) { clock?.let(::HideablePriorityTime) }
+    SideEffect { drawerClock?.shown = visible || open }
     Box(Modifier.fillMaxSize()) {
-        if (effectiveProgress > 0.01f) {
+        if (open) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(effectiveProgress)
+                    .graphicsLayer { alpha = effectiveProgress() }
                     .background(Color.Black.copy(alpha = 0.42f))
                     .dismissArea(onDismiss = onDismiss),
             )
@@ -609,8 +615,10 @@ fun TaskDrawer(
                 .width(drawerWidth)
                 .align(Alignment.CenterEnd)
                 .offset {
-                    IntOffset((drawerWidthPx * (1f - effectiveProgress)).roundToInt(), 0)
+                    IntOffset((drawerWidthPx * (1f - effectiveProgress())).roundToInt(), 0)
                 }
+                // Closed, it only waits beside the window.
+                .drawWithContent { if (effectiveProgress() > 0f) drawContent() }
                 .pointerInput(visible, drawerWidthPx) {
                     detectHorizontalDragGestures(
                         onDragCancel = { dragOffsetPx = 0f },
@@ -632,17 +640,19 @@ fun TaskDrawer(
             color = MaterialTheme.colorScheme.background,
             shadowElevation = 0.dp,
         ) {
-            Box(Modifier.windowInsetsPadding(WindowInsets.sideCutout.only(WindowInsetsSides.Right))) {
-                TaskSidebarContent(
-                    state = state,
-                    onTaskStatusChanged = onTaskStatusChanged,
-                    onTaskClick = onTaskClick,
-                    onShowCompleted = onShowCompleted,
-                    onCreateTask = onCreateTask,
-                    pinned = false,
-                    onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
-                    completedInline = completedInline,
-                )
+            CompositionLocalProvider(LocalPriorityClock provides drawerClock) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.sideCutout.only(WindowInsetsSides.Right))) {
+                    TaskSidebarContent(
+                        state = state,
+                        onTaskStatusChanged = onTaskStatusChanged,
+                        onTaskClick = onTaskClick,
+                        onShowCompleted = onShowCompleted,
+                        onCreateTask = onCreateTask,
+                        pinned = false,
+                        onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
+                        completedInline = completedInline,
+                    )
+                }
             }
         }
     }

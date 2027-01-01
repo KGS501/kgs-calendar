@@ -566,11 +566,11 @@ fun TimelineView(
         if (state.showCompletedTasksInCalendar) state.datedTasks else state.datedTasks.filterNot { it.isCompleted }
     }
     val tasksByDay = remember(calendarTasks) { calendarTasks.indexTasksByDay() }
+    val allDayItems = remember(state.events, calendarTasks) { AllDayItems(state.events, calendarTasks) }
     var allDayExpanded by remember { mutableStateOf(false) }
-    val allDayAreaLayout = remember(pagerVisibleDays, state.events, calendarTasks, state.maxVisibleAllDayItems, allDayExpanded, draftEvent, clampedDayCount) {
+    val allDayAreaLayout = remember(pagerVisibleDays, allDayItems, state.maxVisibleAllDayItems, allDayExpanded, draftEvent, clampedDayCount) {
         pagerVisibleDays.allDayAreaLayout(
-            events = state.events,
-            tasks = calendarTasks,
+            items = allDayItems,
             maxVisibleItems = state.maxVisibleAllDayItems,
             expanded = allDayExpanded,
             draftDate = draftEvent?.takeIf { it.allDay }?.date,
@@ -587,15 +587,7 @@ fun TimelineView(
         ?.let { reservationHeight -> maxOf(baseAllDayHeight, reservationHeight) }
         ?: baseAllDayHeight
     val requestedAllDayHeight = if (headerPresentation.showAllDaySection) visibleAllDayHeight else 0.dp
-    val allDayHasOverflow = headerPresentation.showAllDaySection && remember(
-        clampedDayCount,
-        pagerVisibleDays,
-        state.events,
-        calendarTasks,
-        state.maxVisibleAllDayItems,
-    ) {
-        pagerVisibleDays.hasAllDayOverflow(state.events, calendarTasks, state.maxVisibleAllDayItems)
-    }
+    val allDayHasOverflow = headerPresentation.showAllDaySection && allDayAreaLayout.scene?.metrics?.hasCollapsedOverflow == true
     val allDayArrowRotation by steadyFloatAsState(
         targetValue = if (allDayExpanded) 180f else 0f,
         animationSpec = tween(MotionMedium, easing = MotionEmphasized),
@@ -1156,8 +1148,7 @@ fun TimelineView(
             )
             val reservation = allDayReservationFor(
                 date = targetDate,
-                events = state.events,
-                tasks = calendarTasks,
+                items = allDayItems,
                 taskColorMode = state.taskColorMode,
             )
             val allDayTarget = TimelineDropTarget.AllDay(
@@ -1473,8 +1464,7 @@ fun TimelineView(
             FrameScope {
                 val columns = dayColumns()
                 AllDayViewportOverlay(
-                    events = state.events,
-                    tasks = calendarTasks,
+                    items = allDayItems,
                     taskColorMode = state.taskColorMode,
                     anchorPage = columns.anchorPage,
                     anchorOffsetPx = columns.anchorOffsetPx,
@@ -1486,7 +1476,7 @@ fun TimelineView(
                     height = animatedAllDayHeight(),
                     timedGridTopPadding = 0.dp,
                     hourHeightDp = hourHeightDp,
-                    timeScrollPx = timeScroll.value,
+                    timeScrollPx = { timeScroll.value },
                     defaultEventDurationMinutes = state.defaultEventDurationMinutes,
                     draftEvent = draftEvent,
                     onDraftTap = onDraftTap,
@@ -2149,6 +2139,7 @@ private fun DayPagerColumn(
     // out of the tapped cell too); the 3-day <-> 1-day morph zooms the pager. So this column
     // no longer carries a shared element itself.
     val headerInteraction = remember(day) { MutableInteractionSource() }
+    val latestOnSlotSelected by rememberUpdatedState(onSlotSelected)
     val density = LocalDensity.current
     var localGridViewportHeightPx by remember { mutableStateOf(0) }
     val bottomObscuredPx = with(density) { bottomObscuredHeight.roundToPx() }
@@ -2196,7 +2187,7 @@ private fun DayPagerColumn(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .pointerInput(day, hourHeightDp, timeScroll.value) {
+                    .pointerInput(day, hourHeightDp) {
                         val rowHeightPx = with(density) { hourHeightDp.dp.toPx() }
                         detectTapGestures { offset ->
                             val scrolledY = offset.y + timeScroll.value
@@ -2205,7 +2196,7 @@ private fun DayPagerColumn(
                                 .snapDraftMinute()
                             val minuteOfDay = (DayStartHour * 60 + totalVisibleMinutes)
                                 .coerceIn(DayStartHour * 60, (DayEndHour + 1) * 60 - DraftMinDurationMinutes)
-                            onSlotSelected(day, minuteOfDay.toDraftLocalTime())
+                            latestOnSlotSelected(day, minuteOfDay.toDraftLocalTime())
                         }
                     },
             )

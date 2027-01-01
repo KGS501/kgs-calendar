@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.kgs.calendar.ui.platform.LocalPlatformContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -84,6 +85,7 @@ fun CalendarAppContent(
         LocalItemContextMenu provides itemMenu.takeIf { panes },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
         LocalStartScreenShown provides isStartScreenShown,
+        LocalCardTextMeasurer provides rememberTextMeasurer(KeptCardTexts),
     ) {
         if (desktop) SelectionEffects(itemMenu.selection, viewModel)
         CalendarAppBody(viewModel, state, today, itemMenu, onStartScreenGone = { startScreenShown = false })
@@ -91,6 +93,9 @@ fun CalendarAppContent(
         if (tooltips != null) DesktopTooltipHost(tooltips)
     }
 }
+
+/** As many texts of cards as a few full weeks have. */
+private const val KeptCardTexts = 800
 
 /** What the calendar under the pages shows. */
 private data class CalendarContent(

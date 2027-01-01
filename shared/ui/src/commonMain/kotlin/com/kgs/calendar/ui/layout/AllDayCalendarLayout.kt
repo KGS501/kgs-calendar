@@ -522,7 +522,7 @@ private fun assignCollapsedAllDaySegmentLanes(
 
 /**
  * The all-day section of [visibleStartPage]..[visibleEndPage]. [overlayItems] may include items of
- * the look-back range before it (see [buildAllDayOverlayItems]); they place the visible items in
+ * the look-back range before it (see [com.kgs.calendar.ui.AllDayItems.overlayItems]); they place the visible items in
  * stable rows but are not shown. Rows without a visible item close up.
  */
 fun buildAllDayScene(

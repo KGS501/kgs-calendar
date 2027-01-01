@@ -167,14 +167,11 @@ import com.kgs.calendar.ui.theme.LocalAppFontFamily
 
 fun allDayReservationFor(
     date: LocalDate,
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
+    items: AllDayItems,
     taskColorMode: TaskColorMode,
 ): AllDayReservation {
     val page = date.toDayPage()
-    val occupiedLanes = buildAllDayOverlayItems(
-        events = events,
-        tasks = tasks,
+    val occupiedLanes = items.overlayItems(
         taskColorMode = taskColorMode,
         visibleStartPage = page,
         visibleEndPage = page,
@@ -190,8 +187,7 @@ fun AllDayReservation.minimumViewportHeight(): Dp {
 
 @Composable
 fun AllDayViewportOverlay(
-    events: List<EventEntity>,
-    tasks: List<TaskEntity>,
+    items: AllDayItems,
     taskColorMode: TaskColorMode,
     anchorPage: Int,
     anchorOffsetPx: Float,
@@ -203,7 +199,8 @@ fun AllDayViewportOverlay(
     height: Dp,
     timedGridTopPadding: Dp,
     hourHeightDp: Float,
-    timeScrollPx: Int,
+    /** Asked for only while an item is dragged, so that scrolling the hours recomposes nothing here. */
+    timeScrollPx: () -> Int,
     defaultEventDurationMinutes: Int,
     draftEvent: DraftEventSelection?,
     onDraftTap: () -> Unit,
@@ -257,10 +254,8 @@ fun AllDayViewportOverlay(
     val visibleEndPage = viewportWindow.layoutEndPage
     val layoutStartPage = visibleStartPage
     val layoutEndPage = visibleEndPage
-    val sourceItems = remember(events, tasks, layoutStartPage, layoutEndPage, taskColorMode) {
-        buildAllDayOverlayItems(
-            events = events,
-            tasks = tasks,
+    val sourceItems = remember(items, layoutStartPage, layoutEndPage, taskColorMode) {
+        items.overlayItems(
             taskColorMode = taskColorMode,
             visibleStartPage = layoutStartPage,
             visibleEndPage = layoutEndPage,
@@ -827,7 +822,7 @@ private fun AllDayViewportChip(
     allDayHeight: Dp,
     timedGridTopPadding: Dp,
     hourHeightDp: Float,
-    timeScrollPx: Int,
+    timeScrollPx: () -> Int,
     anchorPage: Int,
     anchorOffsetPx: Float,
     dayStepPx: Float,
@@ -907,13 +902,13 @@ private fun AllDayViewportChip(
     val snappedDragX = snappedLeftPx - chipLeftPx
     val snappedDragY = if (draggedIntoTimedGrid) {
         val duration = defaultDurationMinutes.coerceIn(DraftMinDurationMinutes, 24 * 60 - 1)
-        val gridY = (rawFingerY - timedGridStartPxForDrag + timeScrollPx).coerceAtLeast(0f)
+        val gridY = (rawFingerY - timedGridStartPxForDrag + timeScrollPx()).coerceAtLeast(0f)
         val minuteOffset = ((gridY / hourHeightPxForDrag) * 60f).roundToInt().snapDraftMinute()
         val startMinute = (DayStartHour * 60 + minuteOffset)
             .coerceIn(DayStartHour * 60, (DayEndHour + 1) * 60 - duration)
         timedGridStartPxForDrag +
             (((startMinute - DayStartHour * 60) / 60f) * hourHeightPxForDrag) -
-            timeScrollPx -
+            timeScrollPx() -
             chipTopPxForDrag
     } else {
         val lane = if (laneStridePx > 0f) ((rawFingerY - laneTopPx) / laneStridePx).roundToInt().coerceAtLeast(0) else 0
@@ -941,7 +936,7 @@ private fun AllDayViewportChip(
         val targetDate = (anchorPage + pageDelta).coerceIn(0, DayPagerPageCount - 1).toDayDate()
         if (fingerY >= allDayHeightPxForDrag && hourHeightPx > 0f && dayStepPx > 0f) {
             val duration = defaultDurationMinutes.coerceIn(DraftMinDurationMinutes, 24 * 60 - 1)
-            val gridY = (fingerY - timedGridStartPxForDrag + timeScrollPx).coerceAtLeast(0f)
+            val gridY = (fingerY - timedGridStartPxForDrag + timeScrollPx()).coerceAtLeast(0f)
             val minuteOffset = ((gridY / hourHeightPx) * 60f).roundToInt().snapDraftMinute()
             val startMinute = (DayStartHour * 60 + minuteOffset)
                 .coerceIn(DayStartHour * 60, (DayEndHour + 1) * 60 - duration)

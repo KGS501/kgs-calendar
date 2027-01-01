@@ -119,4 +119,4 @@ private const val WarmUpFramesPerView = 32
 private const val FrameNanos = 16_000_000L
 private const val PauseMs = 6L
 private const val IdleCheckMs = 80L
-private const val IdleAfterNanos = 350_000_000L
+private const val IdleAfterNanos = 700_000_000L

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.data.settings.TaskColorMode
+import com.kgs.calendar.ui.AllDayItems
 import com.kgs.calendar.ui.AllDayViewportOverlay
 import com.kgs.calendar.ui.calendar.toDayPage
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
@@ -128,14 +129,15 @@ class AllDayCollisionInstrumentedTest {
     private fun show(initialDays: Float = 0f, dark: Boolean = false): Float {
         val day = with(rule.density) { 100.dp.toPx() }
         offset.floatValue = day * initialDays
+        val items = AllDayItems(events, emptyList())
         rule.setContent {
             KgsCalendarTheme(themeMode = AppThemeMode.KgsBlue, darkTheme = dark, priorityAnimationsEnabled = false) {
                 Box(Modifier.width(300.dp).height(180.dp).background(MaterialTheme.colorScheme.background)) {
-                    AllDayViewportOverlay(events = events, tasks = emptyList(), taskColorMode = TaskColorMode.Collection,
+                    AllDayViewportOverlay(items = items, taskColorMode = TaskColorMode.Collection,
                         anchorPage = october1.minusDays(2).toDayPage(), anchorOffsetPx = offset.floatValue,
                         dayWidthPx = day, dayStepPx = day, viewportWidthPx = day * 3,
                         topOffset = 0.dp, height = 180.dp, timedGridTopPadding = 0.dp,
-                        hourHeightDp = 60f, timeScrollPx = 0, defaultEventDurationMinutes = 60,
+                        hourHeightDp = 60f, timeScrollPx = { 0 }, defaultEventDurationMinutes = 60,
                         draftEvent = null, onDraftTap = {}, onAllDaySlotSelected = {},
                         onEventMoved = { _, _, _, _, _ -> }, onTaskMoved = { _, _, _, _, _ -> },
                         onEventMovedAllDay = { _, _, _ -> }, onTaskMovedAllDay = { _, _, _ -> },

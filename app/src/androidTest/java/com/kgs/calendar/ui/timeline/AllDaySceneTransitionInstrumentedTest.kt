@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.settings.AppThemeMode
 import com.kgs.calendar.data.settings.TaskColorMode
+import com.kgs.calendar.ui.AllDayItems
 import com.kgs.calendar.ui.AllDayViewportOverlay
 import com.kgs.calendar.ui.calendar.toDayPage
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
@@ -37,6 +38,7 @@ class AllDaySceneTransitionInstrumentedTest {
         val expanded = mutableStateOf(false)
         val dayWidthPx = with(composeRule.density) { 120.dp.toPx() }
         val events = julyFixture()
+        val items = AllDayItems(events, emptyList())
         composeRule.setContent {
             KgsCalendarTheme(
                 themeMode = AppThemeMode.KgsBlue,
@@ -45,8 +47,7 @@ class AllDaySceneTransitionInstrumentedTest {
             ) {
                 Box(Modifier.width(360.dp).height(180.dp)) {
                     AllDayViewportOverlay(
-                        events = events,
-                        tasks = emptyList(),
+                        items = items,
                         taskColorMode = TaskColorMode.Collection,
                         anchorPage = july26.toDayPage(),
                         anchorOffsetPx = 0f,
@@ -57,7 +58,7 @@ class AllDaySceneTransitionInstrumentedTest {
                         height = 180.dp,
                         timedGridTopPadding = 0.dp,
                         hourHeightDp = 60f,
-                        timeScrollPx = 0,
+                        timeScrollPx = { 0 },
                         defaultEventDurationMinutes = 60,
                         draftEvent = null,
                         onDraftTap = {},

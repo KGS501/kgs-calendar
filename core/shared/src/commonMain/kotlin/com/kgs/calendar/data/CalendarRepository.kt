@@ -15,7 +15,7 @@ import com.kgs.calendar.data.local.entity.TrashedItemEntity
 import com.kgs.calendar.data.mutation.EventMutations
 import com.kgs.calendar.data.mutation.TaskMutations
 import com.kgs.calendar.data.query.CalendarQueries
-import com.kgs.calendar.data.search.CalendarSearchMode
+import com.kgs.calendar.data.search.SearchableItems
 import com.kgs.calendar.data.sync.SyncConflictResolver
 import com.kgs.calendar.data.sync.SyncOrchestrator
 import com.kgs.calendar.data.sync.SyncRepairs
@@ -61,19 +61,9 @@ class CalendarRepository(
     suspend fun eventsSnapshot(startMillis: Long, endMillis: Long): List<EventEntity> =
         queries.eventsSnapshot(startMillis, endMillis)
 
-    fun searchEvents(
-        query: String,
-        mode: CalendarSearchMode,
-        rangeStartMillis: Long,
-        rangeEndMillis: Long,
-    ): Flow<List<EventEntity>> = queries.searchEvents(query, mode, rangeStartMillis, rangeEndMillis)
+    fun searchableEvents(): Flow<SearchableItems<EventEntity>> = queries.searchableEvents()
 
-    fun searchTasks(
-        query: String,
-        mode: CalendarSearchMode,
-        rangeStartMillis: Long,
-        rangeEndMillis: Long,
-    ): Flow<List<TaskEntity>> = queries.searchTasks(query, mode, rangeStartMillis, rangeEndMillis)
+    fun searchableTasks(): Flow<SearchableItems<TaskEntity>> = queries.searchableTasks()
 
     fun observeDatedTasks(startMillis: Long, endMillis: Long): Flow<List<TaskEntity>> =
         queries.observeDatedTasks(startMillis, endMillis)

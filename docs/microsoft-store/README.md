@@ -190,7 +190,6 @@ workflow. The flight in the workflow was created that way.
 | Data | The package's folder, deleted when uninstalled | `%LOCALAPPDATA%\KGS501\KGS Calendar`, kept |
 | Open at sign-in | Startup task in the manifest (`WindowsStoreLoginStart`) | Registry `Run` entry (`WindowsLoginStart`) |
 | Notifications | Identity from the package | Announced in the user's registry (`WindowsNotifications`) |
-| Class archive for faster starts | None, as the folder is read-only | Built on the user's computer |
 
 If `%LOCALAPPDATA%\KGS501\KGS Calendar` already exists, for example from the `.msi`, the Store app
 uses that folder directly, so its data isn't deleted with the app. The privacy screen and the policy

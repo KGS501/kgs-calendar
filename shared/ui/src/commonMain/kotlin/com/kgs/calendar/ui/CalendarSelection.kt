@@ -8,15 +8,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.boundsInRoot
@@ -108,83 +105,67 @@ internal fun SelectionEffects(selection: CalendarSelection, viewModel: CalendarV
     }
 }
 
-internal fun Modifier.selectionInput(
+/** Selects [item] when it is clicked with Ctrl, and keeps track of the card that was pressed last. */
+internal suspend fun PointerInputScope.selectOnCtrlClick(
     selection: CalendarSelection,
     anchors: PopupAnchors,
     holder: () -> androidx.compose.ui.layout.LayoutCoordinates?,
     item: () -> DetailSheet,
-) =
-    pointerInput(selection) {
-        awaitPointerEventScope {
-            var down: Offset? = null
-            var moved = false
-            while (true) {
-                // Capture before the timeline drag, checkbox and ordinary click handlers.
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull() ?: continue
-                if (change.changedToDownIgnoreConsumed()) {
-                    anchors.card = holder()?.takeIf { it.isAttached }?.boundsInRoot()
-                    anchors.cardKey = item().selectionKey
-                }
-                if (change.changedToDownIgnoreConsumed() && !change.isConsumed &&
-                    event.buttons.isPrimaryPressed && event.keyboardModifiers.isCtrlPressed
-                ) {
-                    down = change.position
-                    moved = false
-                }
-                val start = down ?: continue
-                if ((change.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                change.consume()
-                if (!change.pressed) {
-                    down = null
-                    if (!moved && change.position.x in 0f..size.width.toFloat() &&
-                        change.position.y in 0f..size.height.toFloat()) selection.toggle(item())
-                }
-            }
+) = awaitPointerEventScope {
+    var down: Offset? = null
+    var moved = false
+    while (true) {
+        // Capture before the timeline drag, checkbox and ordinary click handlers.
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = event.changes.firstOrNull() ?: continue
+        if (change.changedToDownIgnoreConsumed()) {
+            anchors.card = holder()?.takeIf { it.isAttached }?.boundsInRoot()
+            anchors.cardKey = item().selectionKey
         }
-    }.composed {
-        val currentHolder by rememberUpdatedState(holder)
-        val currentItem by rememberUpdatedState(item)
-        DisposableEffect(anchors) {
-            val place = PopupAnchors.CardPlace(key = { currentItem().selectionKey }, coordinates = { currentHolder() })
-            anchors.places += place
-            onDispose { anchors.places -= place }
+        if (change.changedToDownIgnoreConsumed() && !change.isConsumed &&
+            event.buttons.isPrimaryPressed && event.keyboardModifiers.isCtrlPressed
+        ) {
+            down = change.position
+            moved = false
         }
-        // Within the card's own bounds: a thin ring in the ink colour on the card's edge, a hairline
-        // of the page between it and the card, and the card's content drawn a little smaller inside,
-        // so the ring never overlaps the card's text or its neighbours.
-        val selected = selection.items.isNotEmpty() && item().selectionKey in selection.items
-        val progress by animateFloatAsState(
-            if (selected) 1f else 0f, tween(MotionShort, easing = MotionStandard), label = "selectionRing",
-        )
-        val ink = WarmInk
-        val page = MaterialTheme.colorScheme.background
-        Modifier.drawWithContent {
-            if (progress <= 0.001f) {
-                drawContent()
-                return@drawWithContent
-            }
-            val ring = minOf(1.5.dp.toPx(), size.minDimension / 10f) * progress
-            val gap = ring * 0.6f
-            val scale = selectionContentScale(size, progress, 1.dp.toPx())
-            withTransform({ scale(scale, scale, center) }) { this@drawWithContent.drawContent() }
-            val radius = minOf(10.dp.toPx(), size.minDimension / 2)
-            drawRoundRect(
-                page,
-                topLeft = Offset(ring + gap / 2, ring + gap / 2),
-                size = Size(size.width - 2 * ring - gap, size.height - 2 * ring - gap),
-                cornerRadius = CornerRadius((radius - ring).coerceAtLeast(0f)),
-                style = Stroke(gap),
-            )
-            drawRoundRect(
-                ink.copy(alpha = ink.alpha * progress),
-                topLeft = Offset(ring / 2, ring / 2),
-                size = Size(size.width - ring, size.height - ring),
-                cornerRadius = CornerRadius(radius),
-                style = Stroke(ring),
-            )
+        val start = down ?: continue
+        if ((change.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
+        change.consume()
+        if (!change.pressed) {
+            down = null
+            if (!moved && change.position.x in 0f..size.width.toFloat() &&
+                change.position.y in 0f..size.height.toFloat()) selection.toggle(item())
         }
     }
+}
+
+/**
+ * Draws a selected card. Within the card's own bounds: a thin ring in the ink colour on the card's edge,
+ * a hairline of the page between it and the card, and the card's content drawn a little smaller inside,
+ * so the ring never overlaps the card's text or its neighbours.
+ */
+internal fun ContentDrawScope.drawSelected(progress: Float, ink: Color, page: Color) {
+    val ring = minOf(1.5.dp.toPx(), size.minDimension / 10f) * progress
+    val gap = ring * 0.6f
+    val scale = selectionContentScale(size, progress, 1.dp.toPx())
+    withTransform({ scale(scale, scale, center) }) { this@drawSelected.drawContent() }
+    val radius = minOf(10.dp.toPx(), size.minDimension / 2)
+    drawRoundRect(
+        page,
+        topLeft = Offset(ring + gap / 2, ring + gap / 2),
+        size = Size(size.width - 2 * ring - gap, size.height - 2 * ring - gap),
+        cornerRadius = CornerRadius((radius - ring).coerceAtLeast(0f)),
+        style = Stroke(gap),
+    )
+    drawRoundRect(
+        ink.copy(alpha = ink.alpha * progress),
+        topLeft = Offset(ring / 2, ring / 2),
+        size = Size(size.width - ring, size.height - ring),
+        cornerRadius = CornerRadius(radius),
+        style = Stroke(ring),
+    )
+}
+
 @Composable
 internal fun SelectionBar(selection: CalendarSelection, state: CalendarUiState, edits: CalendarEditActions) {
     if (selection.items.isEmpty()) return

@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
@@ -67,21 +68,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -284,32 +288,27 @@ fun FadingTimedText(
     textDecoration: TextDecoration? = null,
     shadow: Shadow? = null,
 ) {
-    // Single-line text must not wrap; otherwise a title like "Klavier Maximilian"
-    // wraps after the first word and the wrapped line gets clipped by maxLines=1,
-    // leaving only "Klavier" visible. With softWrap disabled the overflow runs
-    // off the right edge where the gradient below fades it out.
-    val softWrap = maxLines > 1
     // Scale by adjusting font/line-height directly rather than via graphicsLayer.
     // graphicsLayer scaling with transformOrigin = (0,0) shrinks the rendered text
     // toward the top-left, leaving the right side of the layout visually empty —
     // which made the gradient look like it started far from the card's edge.
-    val scaledFontSize = (fontSize.value * textScale).sp
-    val scaledLineHeight = (lineHeight.value * textScale).sp
-    Box(modifier.fillMaxWidth()) {
-        Text(
-            text = text,
-            color = color,
-            fontSize = scaledFontSize,
-            lineHeight = scaledLineHeight,
-            fontWeight = fontWeight,
-            textDecoration = textDecoration,
-            style = TextStyle(shadow = shadow, fontFamily = LocalAppFontFamily.current),
-            maxLines = maxLines,
-            softWrap = softWrap,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier.fillMaxWidth().then(rememberRightEdgeFade()),
-        )
-    }
+    val cardText = CardText(
+        text = text,
+        color = color,
+        fontSize = (fontSize.value * textScale).sp,
+        lineHeight = (lineHeight.value * textScale).sp,
+        fontFamily = LocalAppFontFamily.current,
+        fontWeight = fontWeight,
+        maxLines = maxLines,
+        textDecoration = textDecoration,
+        shadow = shadow,
+    )
+    Spacer(
+        modifier
+            .fillMaxWidth()
+            .semantics { this.text = AnnotatedString(text) }
+            .fadingText(rememberCardTextMeasurer(), cardText),
+    )
 }
 
 @Composable
@@ -375,7 +374,7 @@ private fun TimedEventBlock(
     var dragY by remember(event.resourceHref, event.startsAtMillis) { mutableStateOf(0f) }
     var isDragging by remember(event.resourceHref, event.startsAtMillis) { mutableStateOf(false) }
     var rootOverlayDrag by remember(event.resourceHref, event.startsAtMillis) { mutableStateOf(false) }
-    var cardCoordinates by remember(event.resourceHref, event.startsAtMillis) { mutableStateOf<LayoutCoordinates?>(null) }
+    val card = remember { CardPosition() }
     val dragReporter = LocalTimedDragReporter.current
     val haptics = LocalKgsHaptics.current
     // occurrenceStartForEdit reads the item's overrides (JSON); every card recomposes when a drag starts or ends.
@@ -459,7 +458,7 @@ private fun TimedEventBlock(
             onDragStart = { offset ->
                 haptics.dragStart()
                 isDragging = true
-                val coordinates = cardCoordinates
+                val coordinates = card.coordinates?.takeIf { it.isAttached }
                 rootOverlayDrag = dragReporter.usesRootOverlay && coordinates != null
                 if (rootOverlayDrag && coordinates != null) {
                     val pointer = coordinates.localToRoot(offset)
@@ -493,7 +492,7 @@ private fun TimedEventBlock(
             onDrag = { change, dragAmount ->
                 change.consume()
                 if (rootOverlayDrag) {
-                    cardCoordinates?.localToRoot(change.position)?.let { pointer ->
+                    card.coordinates?.localToRoot(change.position)?.let { pointer ->
                         dragReporter.update(TimelineDragPoint(pointer.x, pointer.y))
                     }
                 } else {
@@ -537,153 +536,113 @@ private fun TimedEventBlock(
     val lane = rememberAnimatedLane(column, reflow, inSight)
     val depth = lane.depth(column)
     if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha)
-    Row(
+    val shape = CardShape
+    val border = when {
+        visuals.borderColor == null -> Modifier
+        visuals.dashedBorder -> Modifier.dashedBorder(visuals.borderColor, 10.dp)
+        else -> Modifier.border(1.dp, visuals.borderColor, shape)
+    }
+    Box(
         modifier = Modifier
-            .offset {
-                IntOffset(
-                    animatedDragX.roundToInt(),
-                    with(density) { (placement.topDp.dp.toPx() + animatedDragY).roundToInt() },
-                )
-            }
-            .zIndex(if (isDragging) 20f else depth * 4f + 1f)
-            .fillMaxWidth()
-            .height(placement.heightDp.dp),
+            .placedInDay(placement, lane, zIndex = if (isDragging) 20f else depth * 4f + 1f, { animatedDragX }, { animatedDragY })
+            // Option B: morph this card out of / into its month-cell pill (matched by uid).
+            .morphBounds(
+                key = "item-${event.resourceHref}",
+                enabled = EnablePerItemMorph && day == LocalMorphItemDay.current,
+                enter = MorphItemCardEnter,
+                exit = MorphItemCardExit,
+                boundsTransform = MorphItemBoundsTransform,
+            )
+            .padding(vertical = CardVerticalPadding)
+            .alpha(if (hiddenByOverlay) 0f else pendingAlpha)
+            .background(background, shape)
+            .onPlaced { card.coordinates = it }
+            .testTag("timeline-timed-event-${event.resourceHref}")
+            .itemContextMenu(event)
+            .then(if (movable) dragModifier else Modifier),
     ) {
-        val shape = RoundedCornerShape(CardCorner)
+        val texts = if (showTitle) cardTexts(
+            title = event.title,
+            titleScale = compactTitleScale,
+            titleMaxLines = titleMaxLines,
+            location = displayLocation.takeIf { showLocation },
+            locationMaxLines = locationMaxLines,
+            color = textColor,
+            textDecoration = visuals.textDecoration,
+            shadow = textShadow,
+        ) else emptyList()
         Box(
-            modifier = Modifier
-                .animatedLane(lane)
-                .fillMaxHeight()
-                // Option B: morph this card out of / into its month-cell pill (matched by uid).
-                .morphBounds(
-                    key = "item-${event.resourceHref}",
-                    enabled = EnablePerItemMorph && day == LocalMorphItemDay.current,
-                    enter = MorphItemCardEnter,
-                    exit = MorphItemCardExit,
-                    boundsTransform = MorphItemBoundsTransform,
-                )
-                .padding(vertical = CardVerticalPadding)
-                .alpha(if (hiddenByOverlay) 0f else pendingAlpha)
-                .background(background, shape)
-                .onGloballyPositioned { cardCoordinates = it }
-                .testTag("timeline-timed-event-${event.resourceHref}")
-                .itemContextMenu(event)
-                .then(if (movable) dragModifier else Modifier),
-        ) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clip(shape)
-                    .clickable(onClick = onClick)
-                    .semantics { contentDescription = event.spokenName(displayLocation) },
-            )
-            Box(Modifier.matchParentSize()) {
-                if (showTitle) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .then(if (fadeTextBottom) rememberBottomEdgeFade() else Modifier)
-                            .padding(start = 6.dp, end = 0.dp, top = compactVerticalPadding, bottom = 0.dp),
-                        verticalArrangement = Arrangement.Top,
-                    ) {
-                        FadingTimedText(
-                            text = event.title,
-                            modifier = Modifier.namedByCard(),
-                            color = textColor,
-                            fontSize = 12.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = titleMaxLines,
-                            textScale = compactTitleScale,
-                            textDecoration = visuals.textDecoration,
-                            shadow = textShadow,
-                        )
-                        if (showLocation) {
-                            FadingTimedText(
-                                text = displayLocation,
-                                modifier = Modifier.namedByCard(),
-                                color = textColor.copy(alpha = 0.86f),
-                                fontSize = 11.sp,
-                                lineHeight = 12.sp,
-                                maxLines = locationMaxLines,
-                                textDecoration = visuals.textDecoration,
-                                shadow = textShadow,
-                            )
-                        }
-                    }
-                }
-            }
-            // Most events have no participants, and this is laid out in every frame of a morph.
-            if (attendees.isNotEmpty()) AnimatedContent(
-                targetState = participantTarget,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .fillMaxWidth(),
-                transitionSpec = {
-                    val shrinking = initialState.mode == ParticipantDisplayMode.Full &&
-                        (targetState.mode != ParticipantDisplayMode.Full || targetState.fullLimit < initialState.fullLimit)
-                    val entering = if (shrinking) {
-                        fadeIn(tween(120, delayMillis = 90, easing = MotionStandard)) +
-                            scaleIn(tween(120, delayMillis = 90, easing = MotionStandard), initialScale = 0.9f)
-                    } else {
-                        fadeIn(tween(150, easing = MotionStandard)) +
-                            scaleIn(tween(150, easing = MotionStandard), initialScale = 0.86f)
-                    }
-                    val exiting = if (shrinking) {
-                        fadeOut(tween(90, easing = MotionStandard)) +
-                            scaleOut(tween(90, easing = MotionStandard), targetScale = 0.92f)
-                    } else {
-                        fadeOut(tween(110, easing = MotionStandard)) +
-                            scaleOut(tween(110, easing = MotionStandard), targetScale = 0.86f)
-                    }
-                    entering.togetherWith(exiting).using(SizeTransform(clip = false))
+            Modifier
+                .matchParentSize()
+                .then(if (attendees.isEmpty()) border else Modifier)
+                .cardTexts(rememberCardTextMeasurer(), texts, start = 6.dp, top = compactVerticalPadding, fadeBottom = fadeTextBottom)
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .semantics {
+                    contentDescription = event.spokenName(displayLocation)
+                    text = AnnotatedString(event.title)
                 },
-                label = "participantStackMorph",
-            ) { target ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { clip = false },
-                    contentAlignment = Alignment.BottomEnd,
-                ) {
-                    when (target.mode) {
-                        ParticipantDisplayMode.Full -> EventParticipantStack(
-                            attendees = attendees,
-                            eventColor = visuals.baseColor,
-                            contentColor = textColor,
-                            modifier = Modifier
-                                .padding(end = 4.dp, bottom = 2.dp)
-                                .fillMaxWidth(0.92f),
-                            circleSize = 22.dp,
-                            maxVisible = target.fullLimit,
-                        )
+        )
+        // Most events have no participants, and this is laid out in every frame of a morph.
+        if (attendees.isNotEmpty()) AnimatedContent(
+            targetState = participantTarget,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .fillMaxWidth(),
+            transitionSpec = {
+                val shrinking = initialState.mode == ParticipantDisplayMode.Full &&
+                    (targetState.mode != ParticipantDisplayMode.Full || targetState.fullLimit < initialState.fullLimit)
+                val entering = if (shrinking) {
+                    fadeIn(tween(120, delayMillis = 90, easing = MotionStandard)) +
+                        scaleIn(tween(120, delayMillis = 90, easing = MotionStandard), initialScale = 0.9f)
+                } else {
+                    fadeIn(tween(150, easing = MotionStandard)) +
+                        scaleIn(tween(150, easing = MotionStandard), initialScale = 0.86f)
+                }
+                val exiting = if (shrinking) {
+                    fadeOut(tween(90, easing = MotionStandard)) +
+                        scaleOut(tween(90, easing = MotionStandard), targetScale = 0.92f)
+                } else {
+                    fadeOut(tween(110, easing = MotionStandard)) +
+                        scaleOut(tween(110, easing = MotionStandard), targetScale = 0.86f)
+                }
+                entering.togetherWith(exiting).using(SizeTransform(clip = false))
+            },
+            label = "participantStackMorph",
+        ) { target ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { clip = false },
+                contentAlignment = Alignment.BottomEnd,
+            ) {
+                when (target.mode) {
+                    ParticipantDisplayMode.Full -> EventParticipantStack(
+                        attendees = attendees,
+                        eventColor = visuals.baseColor,
+                        contentColor = textColor,
+                        modifier = Modifier
+                            .padding(end = 4.dp, bottom = 2.dp)
+                            .fillMaxWidth(0.92f),
+                        circleSize = 22.dp,
+                        maxVisible = target.fullLimit,
+                    )
 
-                        ParticipantDisplayMode.Compact -> CompactParticipantStatusDots(
-                            attendees = attendees,
-                            scale = compactParticipantScale,
-                            modifier = Modifier.padding(end = 3.dp),
-                        )
+                    ParticipantDisplayMode.Compact -> CompactParticipantStatusDots(
+                        attendees = attendees,
+                        scale = compactParticipantScale,
+                        modifier = Modifier.padding(end = 3.dp),
+                    )
 
-                        ParticipantDisplayMode.Hidden -> Spacer(Modifier.size(0.dp))
-                    }
+                    ParticipantDisplayMode.Hidden -> Spacer(Modifier.size(0.dp))
                 }
             }
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .then(
-                        when {
-                            visuals.dashedBorder && visuals.borderColor != null -> Modifier.dashedBorder(visuals.borderColor, 10.dp)
-                            visuals.borderColor != null -> Modifier.border(1.dp, visuals.borderColor, shape)
-                            else -> Modifier
-                        },
-                    ),
-            )
-            PendingMutationBadge(
-                event = event,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp),
-            )
         }
+        if (attendees.isNotEmpty() && visuals.borderColor != null) Box(Modifier.matchParentSize().then(border))
+        PendingMutationBadge(
+            event = event,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp),
+        )
     }
 }
 
@@ -723,7 +682,7 @@ private fun TimedTaskBlock(
     var dragY by remember(task.resourceHref, task.startAtMillis, task.dueAtMillis) { mutableStateOf(0f) }
     var isDragging by remember(task.resourceHref, task.startAtMillis, task.dueAtMillis) { mutableStateOf(false) }
     var rootOverlayDrag by remember(task.resourceHref, task.startAtMillis, task.dueAtMillis) { mutableStateOf(false) }
-    var cardCoordinates by remember(task.resourceHref, task.startAtMillis, task.dueAtMillis) { mutableStateOf<LayoutCoordinates?>(null) }
+    val card = remember { CardPosition() }
     val dragReporter = LocalTimedDragReporter.current
     val haptics = LocalKgsHaptics.current
     val dragKey = TimelineDragItemKey(TimelineDraggedItemKind.Task, task.resourceHref)
@@ -788,7 +747,7 @@ private fun TimedTaskBlock(
             onDragStart = { offset ->
                 haptics.dragStart()
                 isDragging = true
-                val coordinates = cardCoordinates
+                val coordinates = card.coordinates?.takeIf { it.isAttached }
                 rootOverlayDrag = dragReporter.usesRootOverlay && coordinates != null
                 if (rootOverlayDrag && coordinates != null) {
                     val pointer = coordinates.localToRoot(offset)
@@ -822,7 +781,7 @@ private fun TimedTaskBlock(
             onDrag = { change, dragAmount ->
                 change.consume()
                 if (rootOverlayDrag) {
-                    cardCoordinates?.localToRoot(change.position)?.let { pointer ->
+                    card.coordinates?.localToRoot(change.position)?.let { pointer ->
                         dragReporter.update(TimelineDragPoint(pointer.x, pointer.y))
                     }
                 } else {
@@ -867,114 +826,196 @@ private fun TimedTaskBlock(
     val depth = lane.depth(column)
     val motion = rememberPriorityMotion(if (inactive) null else task.priority)
     if (depth > 0 && !hiddenByOverlay && !isDragging) TimelineGap(placement, lane, hourHeightDp, depth, alpha = pendingAlpha, motion)
-    Row(
+    val shape = CardShape
+    val secondLine = placement.heightDp >= 35f
+    val labelled = showsPriorityLabel(task)
+    Box(
         modifier = Modifier
-            .offset {
-                IntOffset(
-                    animatedDragX.roundToInt(),
-                    with(density) { (placement.topDp.dp.toPx() + animatedDragY).roundToInt() },
-                )
-            }
-            .zIndex(if (isDragging) 20f else depth * 4f + if (!inactive && taskPriorityIntensity(task.priority) > 0f) 3f else 1f)
-            .fillMaxWidth()
-            .height(placement.heightDp.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        val shape = RoundedCornerShape(CardCorner)
-        Box(
-            modifier = Modifier
-                .animatedLane(lane)
-                .fillMaxHeight()
-                // Option B: morph this task card out of / into its month-cell pill (matched by uid).
-                .morphBounds(
-                    key = "item-${task.resourceHref}",
-                    enabled = EnablePerItemMorph && day == LocalMorphItemDay.current,
-                    enter = MorphItemCardEnter,
-                    exit = MorphItemCardExit,
-                    boundsTransform = MorphItemBoundsTransform,
-                )
-                .priorityMotion(motion, background)
-                .padding(vertical = CardVerticalPadding)
-                .alpha(if (hiddenByOverlay) 0f else taskAlpha * pendingAlpha)
-                .background(background, shape)
-                .onGloballyPositioned { cardCoordinates = it }
-                .testTag("timeline-timed-task-${task.resourceHref}")
-                .itemContextMenu(task)
-                .then(if (movable) dragModifier else Modifier),
-        ) {
-            TaskCardCompletionBurst(burstKey, color = textColor, modifier = Modifier.matchParentSize())
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clip(shape)
-                    .clickable(onClick = onClick)
-                    .semantics { contentDescription = task.spokenName(displayLocation) },
+            .placedInDay(
+                placement,
+                lane,
+                zIndex = if (isDragging) 20f else depth * 4f + if (!inactive && taskPriorityIntensity(task.priority) > 0f) 3f else 1f,
+                { animatedDragX },
+                { animatedDragY },
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 5.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                TaskStatusCheckbox(
-                    status = task.effectiveStatus(),
-                    title = task.title,
-                    tint = textColor,
-                    onStatusChange = { onTaskStatusChanged(task, it) },
-                    boxSize = checkboxBoxSize.dp,
-                    iconSize = checkboxIconSize.dp,
-                    modifier = Modifier.offset(y = checkboxTopOffset),
+            // Option B: morph this task card out of / into its month-cell pill (matched by uid).
+            .morphBounds(
+                key = "item-${task.resourceHref}",
+                enabled = EnablePerItemMorph && day == LocalMorphItemDay.current,
+                enter = MorphItemCardEnter,
+                exit = MorphItemCardExit,
+                boundsTransform = MorphItemBoundsTransform,
+            )
+            .priorityMotion(motion, background)
+            .padding(vertical = CardVerticalPadding)
+            .alpha(if (hiddenByOverlay) 0f else taskAlpha * pendingAlpha)
+            .background(background, shape)
+            .onPlaced { card.coordinates = it }
+            .testTag("timeline-timed-task-${task.resourceHref}")
+            .itemContextMenu(task)
+            .then(if (movable) dragModifier else Modifier),
+    ) {
+        if (burstKey > 0) TaskCardCompletionBurst(burstKey, color = textColor, modifier = Modifier.matchParentSize())
+        // The checkbox glyph already carries a little inner margin, so the text and the pill can sit tight against it.
+        val textStart = 5.dp + checkboxBoxSize.dp + 3.dp
+        val texts = if (showTitle && !labelled) cardTexts(
+            title = task.title,
+            titleScale = compactTitleScale,
+            titleMaxLines = titleMaxLines,
+            location = displayLocation.takeIf { showLocation },
+            locationMaxLines = locationMaxLines,
+            color = textColor,
+            textDecoration = textDecoration,
+        ) else emptyList()
+        Box(
+            Modifier
+                .matchParentSize()
+                .cardTexts(
+                    rememberCardTextMeasurer(),
+                    texts,
+                    start = textStart,
+                    top = compactVerticalPadding,
+                    fadeBottom = titleMaxLines > 1 || showLocation,
                 )
-                val secondLine = placement.heightDp >= 35f
-                val compactPill = !secondLine && showsPriorityLabel(task)
-                // The checkbox glyph already carries a little inner margin, so the pill can sit tight
-                // against it. Centre it on the checkbox rather than on the title's first baseline.
-                Spacer(Modifier.width(if (compactPill) 1.dp else 3.dp))
-                if (compactPill) Box(
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .semantics {
+                    contentDescription = task.spokenName(displayLocation)
+                    text = AnnotatedString(task.title)
+                },
+        )
+        TaskStatusCheckbox(
+            status = task.effectiveStatus(),
+            title = task.title,
+            tint = textColor,
+            onStatusChange = { onTaskStatusChanged(task, it) },
+            boxSize = checkboxBoxSize.dp,
+            iconSize = checkboxIconSize.dp,
+            modifier = Modifier.offset(x = 5.dp, y = checkboxTopOffset),
+        )
+        if (labelled && !secondLine) {
+            Row(Modifier.matchParentSize().padding(start = 5.dp + checkboxBoxSize.dp + 1.dp)) {
+                // Centre it on the checkbox rather than on the title's first baseline.
+                Box(
                     Modifier.offset(y = checkboxTopOffset).height(checkboxBoxSize.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) { PriorityLabel(task, textColor, endGap = 2.dp) }
-                if (showTitle) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .then(if (titleMaxLines > 1 || showLocation) rememberBottomEdgeFade() else Modifier)
-                            .padding(top = compactVerticalPadding),
-                    ) {
-                        FadingTimedText(
-                            text = task.title,
-                            modifier = Modifier.namedByCard(),
-                            color = textColor,
-                            maxLines = titleMaxLines,
-                            fontSize = 12.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            textScale = compactTitleScale,
-                            textDecoration = textDecoration,
-                        )
-                        if (secondLine) Row(verticalAlignment = Alignment.CenterVertically) {
-                            PriorityLabel(task, textColor)
-                            if (showLocation) FadingTimedText(
-                                text = displayLocation,
-                                modifier = Modifier.namedByCard(),
-                                color = textColor.copy(alpha = 0.86f),
-                                fontSize = 11.sp,
-                                lineHeight = 12.sp,
-                                maxLines = locationMaxLines,
-                                textDecoration = textDecoration,
-                            )
-                        }
-                    }
+                if (showTitle) TimedCardTitle(task.title, textColor, titleMaxLines, compactTitleScale, textDecoration, Modifier.padding(top = compactVerticalPadding))
+            }
+        } else if (labelled && showTitle) {
+            Column(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(start = textStart)
+                    .then(if (titleMaxLines > 1 || showLocation) rememberBottomEdgeFade() else Modifier)
+                    .padding(top = compactVerticalPadding),
+            ) {
+                TimedCardTitle(task.title, textColor, titleMaxLines, compactTitleScale, textDecoration)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PriorityLabel(task, textColor)
+                    if (showLocation) FadingTimedText(
+                        text = displayLocation,
+                        modifier = Modifier.namedByCard(),
+                        color = textColor.copy(alpha = 0.86f),
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        maxLines = locationMaxLines,
+                        textDecoration = textDecoration,
+                    )
                 }
             }
-            PendingMutationBadge(
-                task = task,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp),
-            )
         }
+        PendingMutationBadge(
+            task = task,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp),
+        )
     }
 }
+
+@Composable
+private fun TimedCardTitle(
+    title: String,
+    color: Color,
+    maxLines: Int,
+    scale: Float,
+    textDecoration: TextDecoration?,
+    modifier: Modifier = Modifier,
+) = FadingTimedText(
+    text = title,
+    modifier = modifier.namedByCard(),
+    color = color,
+    fontSize = 12.sp,
+    lineHeight = 13.sp,
+    fontWeight = FontWeight.Medium,
+    maxLines = maxLines,
+    textScale = scale,
+    textDecoration = textDecoration,
+)
+
+/** The title of a card in the timeline, and its location if that is shown. */
+@Composable
+private fun cardTexts(
+    title: String,
+    titleScale: Float,
+    titleMaxLines: Int,
+    location: String?,
+    locationMaxLines: Int,
+    color: Color,
+    textDecoration: TextDecoration? = null,
+    shadow: Shadow? = null,
+): List<CardText> {
+    val fontFamily = LocalAppFontFamily.current
+    return remember(title, titleScale, titleMaxLines, location, locationMaxLines, color, textDecoration, shadow, fontFamily) {
+        listOfNotNull(
+            CardText(
+                text = title,
+                color = color,
+                fontSize = (12f * titleScale).sp,
+                lineHeight = (13f * titleScale).sp,
+                fontFamily = fontFamily,
+                fontWeight = FontWeight.Medium,
+                maxLines = titleMaxLines,
+                textDecoration = textDecoration,
+                shadow = shadow,
+            ),
+            location?.let {
+                CardText(
+                    text = it,
+                    color = color.copy(alpha = 0.86f),
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontFamily = fontFamily,
+                    maxLines = locationMaxLines,
+                    textDecoration = textDecoration,
+                    shadow = shadow,
+                )
+            },
+        )
+    }
+}
+
+/**
+ * Puts a card at its place in the day. A single modifier, because a full week lays out hundreds of cards
+ * in every frame while the days zoom.
+ */
+private fun Modifier.placedInDay(
+    placement: TimedPlacement,
+    lane: AnimatedLane,
+    zIndex: Float,
+    dragX: () -> Float,
+    dragY: () -> Float,
+): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val (x, end) = lane.edges(width)
+    val height = placement.heightDp.dp.roundToPx()
+    val card = measurable.measure(Constraints.fixed(end - x, height))
+    layout(width, height) {
+        card.placeRelative(x + dragX().roundToInt(), (placement.topDp.dp.toPx() + dragY()).roundToInt(), zIndex)
+    }
+}
+
+/** Where a card is, for the moment when it is dragged. */
+private class CardPosition { var coordinates: LayoutCoordinates? = null }
 
 /** The pulse of an important task. [color] is its glow. */
 @Composable
@@ -1020,28 +1061,36 @@ private fun rememberPriorityMotion(priority: Int?): PriorityMotion? {
     return remember(intensity, pulseState, shakePhase) { PriorityMotion(intensity, pulseState, shakePhase) }
 }
 
+/**
+ * Pulse and shake are applied while drawing. A layer that moves costs far more: for every step of it,
+ * Compose works out anew where everything inside the card lies, by searching through the whole window.
+ */
 private fun Modifier.priorityMotion(motion: PriorityMotion?, color: Color, expandHorizontally: Boolean = true): Modifier {
     if (motion == null) return this
     return this
-        .graphicsLayer {
-            // Pulse and shake only change the layer, never recompose the card.
-            translationX = motion.translationX
-            translationY = motion.translationY
-            scaleX = if (expandHorizontally) motion.scale else 1f
-            scaleY = motion.scale
+        // Two layers that stay as they are: a step draws only what is between them again, neither the
+        // card nor what is around it.
+        .graphicsLayer()
+        .drawWithContent {
+            val scale = motion.scale
+            withTransform({
+                translate(motion.translationX, motion.translationY)
+                scale(if (expandHorizontally) scale else 1f, scale)
+            }) {
+                val pulse = motion.pulse
+                val intensity = motion.intensity
+                val spread = 8.dp.toPx() * intensity * (0.45f + pulse)
+                val horizontalSpread = if (expandHorizontally) spread else 0f
+                drawRoundRect(
+                    color = color.copy(alpha = 0.18f * intensity * (0.45f + 0.55f * pulse)),
+                    topLeft = Offset(-horizontalSpread / 2f, -spread / 2f),
+                    size = Size(size.width + horizontalSpread, size.height + spread),
+                    cornerRadius = CornerRadius(8.dp.toPx() + spread / 3f, 8.dp.toPx() + spread / 3f),
+                )
+                this@drawWithContent.drawContent()
+            }
         }
-        .drawBehind {
-            val pulse = motion.pulse
-            val intensity = motion.intensity
-            val spread = 8.dp.toPx() * intensity * (0.45f + pulse)
-            val horizontalSpread = if (expandHorizontally) spread else 0f
-            drawRoundRect(
-                color = color.copy(alpha = 0.18f * intensity * (0.45f + 0.55f * pulse)),
-                topLeft = Offset(-horizontalSpread / 2f, -spread / 2f),
-                size = Size(size.width + horizontalSpread, size.height + spread),
-                cornerRadius = CornerRadius(8.dp.toPx() + spread / 3f, 8.dp.toPx() + spread / 3f),
-            )
-        }
+        .graphicsLayer()
 }
 
 /**
@@ -1144,6 +1193,7 @@ private fun cornerCutAt(radius: Float, dx: Float, dy: Float): CornerRadius {
 
 private val HourCellCorner = 10.dp
 private val CardCorner = 10.dp
+private val CardShape = RoundedCornerShape(CardCorner)
 private val CardVerticalPadding = 1.dp
 private val CardCutoutGap = 1.5.dp
 
@@ -1193,11 +1243,3 @@ private fun rememberAnimatedLane(column: TimelineLane, reflow: DayReflow, inSigh
 }
 
 private class LaneSpec(val withDay: Boolean)
-
-private fun Modifier.animatedLane(lane: AnimatedLane): Modifier = layout { measurable, constraints ->
-    val width = constraints.maxWidth
-    val (x, end) = lane.edges(width)
-    val w = end - x
-    val card = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-    layout(width, card.height) { card.placeRelative(x, 0) }
-}
