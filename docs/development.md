@@ -37,10 +37,11 @@ parts:
   it starts sooner and its first animations already run smoothly. Java fills it while
   `createDistributable` goes through the app once by itself (`TrainingRun`, about a minute, in a
   window of its own with made-up items). New screens that should be quick from the first use belong
-  in there.
+  in there. It fails the build when something covers the calendar or its items can't be found.
 - Frames are drawn in step with the monitor by `FramePacer`, in place of Skiko's own way, which
   stalls with some graphics drivers. It uses parts of Skiko that aren't public; `FramePacerTest`
-  fails when an update of Compose changes them.
+  fails when an update of Compose changes them. While the monitor is off or doesn't tell when it
+  shows a picture, 60 frames a second are drawn.
 - Running the installer while the app is open closes it and starts the new version afterwards.
   Windows only installs over a lower version, so every build handed out needs a higher
   `kgsAppVersion` in `gradle.properties` (V.2.1.0-2 is installer version 2.1.3, V.2.1.0 is 2.1.99).
