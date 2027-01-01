@@ -393,8 +393,8 @@ class CalendarViewModelTest {
 
         search.state.test(timeout = 30.seconds) {
             while (awaitItem().results.isEmpty()) Unit
-            // The test's clock skips the time a quick search has, so each of these counts as a slow one.
-            repeat(20) { round ->
+            // The test's clock doesn't wait for the 120 ms a quick search has, so now and then one of these counts as slow.
+            repeat(300) { round ->
                 visibility.value = CollectionVisibility(tasksHiddenIn = setOf("calendar $round"))
                 assertEquals(listOf("Team standup"), awaitItem().results.map { it.title })
             }
