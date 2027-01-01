@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.withFrameNanos
 
@@ -107,7 +108,11 @@ fun main(args: Array<String>) {
             // Demo items only ever go into a separate, empty profile.
             if ("--demo" in args && "--data-dir" in args) {
                 runBlocking {
-                    if (graph.database.accountDao().getAll().isEmpty()) seedDemoData(graph.repository)
+                    if (graph.database.accountDao().getAll().isEmpty()) {
+                        seedDemoData(graph.repository)
+                        // Straight to the calendar: the welcome page would cover it.
+                        graph.settingsStore.setWelcomeCompleted(true)
+                    }
                 }
             }
             LoadedApp(graph, graph.createViewModel())
@@ -190,6 +195,13 @@ fun main(args: Array<String>) {
             }
             window.toFront()
             window.focusContent()
+        }
+        // In the notification area the app only waits for reminders, often for hours: it hands back the memory
+        // that showing the calendar took.
+        LaunchedEffect(windowVisible) {
+            if (windowVisible || !shownOnce) return@LaunchedEffect
+            delay(TidyMemoryDelayMs)
+            withContext(Dispatchers.Default) { System.gc() }
         }
         fun quit() {
             placementStore.save(windowState)
@@ -356,8 +368,9 @@ fun main(args: Array<String>) {
                     // Only while the package is built, see TrainingRun.
                     if (app != null && windowSettled && "--training" in args && "--demo" in args && "--data-dir" in args) LaunchedEffect(app) {
                         app.viewModel.uiState.first { it.initialDataLoaded }
-                        TrainingRun(window, shortcuts).start()
-                        exitProcess(0)
+                        val failure = runCatching { TrainingRun(window, shortcuts).start() }.exceptionOrNull()
+                        if (failure != null) println("Training failed: $failure")
+                        exitProcess(if (failure == null) 0 else 1)
                     }
                     if (app == null || !windowSettled) {
                         KgsStartupScreen(startupTheme, startupColor)
@@ -403,6 +416,8 @@ internal fun java.awt.Window.pressEscape() {
         )
     }
 }
+
+private const val TidyMemoryDelayMs = 10_000L
 
 private const val TidyUpDelayMs = 45_000L
 
