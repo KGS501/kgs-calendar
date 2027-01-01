@@ -43,6 +43,15 @@ android {
         versionName = "V.2.1.0-1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Scope the CI filter to this APK. :core:data runs its own migration suite
+        // in the same Gradle invocation, with a different test classpath.
+        if (providers.gradleProperty("ciSmoke").isPresent) {
+            testInstrumentationRunnerArguments["class"] = listOf(
+                "com.kgs.calendar.MainActivityIntentFilterInstrumentedTest",
+                "com.kgs.calendar.reminder.ReminderLaunchInstrumentedTest",
+                "com.kgs.calendar.ui.EditorRecreationInstrumentedTest",
+            ).joinToString(",")
+        }
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -156,4 +165,9 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.window.testing)
+}
+
+// Both connected suites use the same device, even when compilation runs in parallel.
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+    mustRunAfter(":core:data:connectedDebugAndroidTest")
 }

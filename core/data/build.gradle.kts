@@ -34,11 +34,21 @@ android {
     }
 }
 
-
-// The database now lives in :core:shared (Room for Android and iOS); its schema history stays here
-// for the migration tests, which read it as androidTest assets.
+// The database lives in :core:shared. Device migrations read its history as assets.
 extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    sourceSets.getByName("androidTest").assets.directories.add("schemas")
+}
+
+// KgsDatabaseMigrationsTest reads the exported JSON from disk. Track it even
+// when no Kotlin sources changed.
+tasks.withType<Test>().configureEach {
+    inputs.dir(layout.projectDirectory.dir("schemas")).withPathSensitivity(PathSensitivity.RELATIVE)
+    if (providers.environmentVariable("KGS_TEST_NEXTCLOUD_URL").isPresent) {
+        // Each disposable server has its own state. Never reuse or store its test results.
+        doNotTrackState("Live Nextcloud integration")
+    } else {
+        exclude("**/LiveNextcloud*Test.class")
+    }
 }
 
 kotlin {
@@ -64,9 +74,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.androidx.room.testing)
     testImplementation(libs.mockwebserver)
-    testImplementation(libs.turbine)
     testImplementation(libs.json)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

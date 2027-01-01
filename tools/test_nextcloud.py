@@ -65,10 +65,11 @@ def main() -> int:
                 raise RuntimeError("Nextcloud installation did not finish within four minutes")
             env = os.environ.copy()
             env.update(KGS_TEST_NEXTCLOUD_URL=base, KGS_TEST_NEXTCLOUD_USER="kgs-test", KGS_TEST_NEXTCLOUD_PASSWORD=password)
-            wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else ".local-dev/gradlew-local.sh")
-            # A new disposable server must be exercised even when compiled code is unchanged.
-            # Only rerun test tasks; retain compilation caches.
-            tasks = ["testDebugUnitTest", "--rerun"] if args.all_tests else [":core:data:testDebugUnitTest", "--rerun", "--tests", "*LiveNextcloud*Test"]
+            wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
+            # :core:data disables test result caching for live servers. --all-tests also
+            # reruns the other modules' debug tests without invalidating compilation.
+            tasks = (["testDebugUnitTest", "--rerun"] if args.all_tests else
+                     [":core:data:testDebugUnitTest", "--tests", "*LiveNextcloud*Test"])
             return subprocess.run([str(wrapper)] + tasks + ["--max-workers=1", "--console=plain",
                 "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8", "-Pkotlin.daemon.jvmargs=-Xmx2g"],
                 cwd=ROOT, env=env).returncode

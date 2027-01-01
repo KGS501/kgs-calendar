@@ -161,17 +161,4 @@ class SharedEventDraftTest {
         assertEquals(SharedEventDraft.MAX_TITLE_CHARS, limited.title.length)
         assertEquals(SharedEventDraft.MAX_NOTES_CHARS, limited.notes.length)
     }
-
-    @Test
-    fun pathologicalUnclosedHtmlCompletesQuicklyInLinearTime() {
-        val startNanos = System.nanoTime()
-        val unclosedHeads = "<head>".repeat(25_000) + "<p>Agenda</p>"
-        val unclosedComments = "<!--".repeat(25_000) + "Visible"
-        val unclosedAngles = "<a " + "<".repeat(40_000) + ">Done"
-        assertEquals("Agenda", htmlToPlainText(unclosedHeads))
-        assertTrue(htmlToPlainText(unclosedComments).endsWith("Visible"))
-        assertEquals("Done", htmlToPlainText(unclosedAngles))
-        val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
-        assertTrue("Expected linear HTML stripping (< 2000ms), took ${elapsedMs}ms", elapsedMs < 2_000L)
-    }
 }

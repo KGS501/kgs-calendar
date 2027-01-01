@@ -36,7 +36,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import org.junit.Rule
 import org.junit.Test
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import java.util.concurrent.atomic.AtomicReference
 
@@ -118,25 +117,21 @@ class EditorWireframeInstrumentedTest {
         assertEquals("11:15", latestSchedule.get().endTimeText)
         composeRule.onNodeWithTag("editor-test-collapse").performClick()
 
-        val hourPx = with(composeRule.density) { 60.dp.toPx() }
-        val quarterHourPx = hourPx / 4f
-        composeRule.onNodeWithTag("editor-wireframe-body").performTouchInput {
-            swipe(center, center + Offset(0f, hourPx), durationMillis = 300)
+        // detectDragGestures consumes touch slop before it reports the first delta.
+        fun drag(tag: String, minutes: Int, expectedStart: String, expectedEnd: String) {
+            composeRule.onNodeWithTag(tag).performTouchInput {
+                val distance = viewConfiguration.touchSlop + minutes.dp.toPx()
+                swipe(center, center + Offset(0f, distance), durationMillis = 300)
+            }
+            composeRule.runOnIdle {
+                assertEquals(tag, expectedStart, latestSchedule.get().startTimeText)
+                assertEquals(tag, expectedEnd, latestSchedule.get().endTimeText)
+            }
         }
-        composeRule.onNodeWithTag("editor-wireframe-start-handle").performTouchInput {
-            swipe(center, center + Offset(0f, quarterHourPx), durationMillis = 250)
-        }
-        composeRule.onNodeWithTag("editor-wireframe-end-handle").performTouchInput {
-            swipe(center, center + Offset(0f, quarterHourPx), durationMillis = 250)
-        }
-        composeRule.waitForIdle()
-        lateinit var finalSchedule: EditorScheduleState
-        composeRule.runOnIdle {
-            finalSchedule = latestSchedule.get()
-            assertTrue(
-                finalSchedule.startTimeText != "10:15" || finalSchedule.endTimeText != "11:15",
-            )
-        }
+        drag("editor-wireframe-body", 60, "11:15", "12:15")
+        drag("editor-wireframe-start-handle", 15, "11:30", "12:15")
+        drag("editor-wireframe-end-handle", 15, "11:30", "12:30")
+        val finalSchedule = latestSchedule.get()
         composeRule.onNodeWithTag("editor-wireframe-body").performClick()
 
         listOf("editor-start-date", "editor-end-date", "editor-start-time", "editor-end-time").forEach { tag ->

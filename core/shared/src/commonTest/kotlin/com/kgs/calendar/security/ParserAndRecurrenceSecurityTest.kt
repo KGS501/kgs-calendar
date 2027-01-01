@@ -264,7 +264,7 @@ class ParserAndRecurrenceSecurityTest {
             recurrenceOverridesJson = RecurrenceOverrideCodec.encodeEvents(listOf(hugeRangeOverride)),
         )
         val windowStart = Instant.parse("2026-06-01T00:00:00Z").toEpochMilliseconds()
-        expander.expand(withHugeShift, windowStart, windowStart + 7 * dayMillis)
+        assertTrue(expander.expand(withHugeShift, windowStart, windowStart + 7 * dayMillis).isEmpty())
     }
 
     // --- iCalendar CR/LF injection hardening ----------------------------------------------------

@@ -54,8 +54,9 @@ system font (SF) instead of Roboto.
 
 - `:core:shared` (Kotlin Multiplatform) holds the data layer: Room database, CalDAV/Nextcloud and
   ICS sync, iCalendar parsing and writing, recurrence expansion, settings and reminders planning.
-  On Android it uses ical4j and OkHttp; on iOS its own iCalendar/RRULE code (checked against ical4j
-  in `CommonIcalVsIcal4jTest`) and NSURLSession.
+  All platforms share recurrence expansion and VTIMEZONE offset calculations. JVM tests check
+  them against ical4j and Java time zone rules. Android and desktop use ical4j to validate
+  calendars and export time zones. HTTP uses OkHttp on Android and NSURLSession on iOS.
 - `:shared:ui` holds the whole UI and its view models; `androidMain`/`iosMain` provide the platform
   parts (permissions, pickers, maps, haptics, window and fold layout, file export).
 - `:core:data` and `:app` keep what only Android has: the calendar provider, encrypted
@@ -158,29 +159,46 @@ require an external beta review. Tooling tests can run without Apple credentials
 ## Continuous integration
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`.
-Feature-branch pushes do not run a second copy alongside PR checks. A small Linux job tests
-the selection logic and checks the complete Git diff before allocating build runners:
+Every run tests the selector, verification commands, and Play and Microsoft Store tools on
+Linux. The [selector](../tools/ci/select_builds.py) checks the complete Git diff before
+scheduling additional work.
 
-| Changed files | Build checks |
+| Changed files | Additional checks |
 | --- | --- |
-| Android app, resources, data layer or Android-specific shared source | Android APK and Android unit tests on Linux |
-| Swift/Xcode host, TestFlight tooling, or Apple-specific shared source | iOS Release device archive and packaging validation on macOS |
-| Shared production code | Android, shared JVM tests/common metadata, and iOS |
-| Shared JVM source or common/JVM tests only | Shared JVM tests and common metadata on Linux |
-| Gradle configuration (including Android module build scripts), CI configuration, or unknown paths | All checks |
-| Documentation, root README/license/privacy pages, logos, or known standalone development tools | Selection tests only; platform builds skipped |
+| App or data unit tests | Only that module’s debug unit tests |
+| Android instrumented tests | Build the debug and test APKs and run the device smoke suite |
+| Room schema history | Data unit tests and the device suite |
+| App production code | App unit tests, device suite, minified release and lint |
+| Data production code | Same as the app, plus data unit tests |
+| Common production code or either shared Android strings file | All platforms, including desktop compilation, shared tests, metadata and the unsigned iOS archive |
+| Shared test sources | Their JVM or Android host suite, both for common UI tests |
+| Desktop or JVM production code | Desktop compilation and affected JVM suites |
+| Swift, Xcode, Apple Kotlin sources or archive tooling | iOS Release device archive, packaging validation and Apple tooling tests |
+| Standalone Apple publishing scripts, Apple tooling tests or the App Store listing JSON | Apple tooling tests on Linux |
+| Gradle scripts, CI selector, main workflow or unknown paths | All platforms |
+| Documentation, logos and known standalone tools | No platform jobs |
 
-Mixed changes run the union of their checks. Renames include both old and new paths, pushes
-include every changed commit, and an unavailable diff runs all builds. The selector lives in
-[`tools/ci/select_builds.py`](../tools/ci/select_builds.py); update its tests when adding modules or
-making a previously standalone file a build input. Platform skips still produce a successful
-`CI result` check; this is the check to require in branch protection. A failed selection or
-selected build fails that check.
+Mixed changes run the union. Renames include both paths, pushes include the whole push and
+an unavailable diff runs all builds. Update [the selector tests](../tools/ci/test_select_builds.py)
+when build inputs change. Require **CI result** in branch protection. It checks every selected
+job and accepts intentional skips. Use **Actions → CI → Run workflow** to force `all`,
+`android`, `shared` or `ios`. Superseded runs are cancelled.
 
-Gradle caching remains enabled, and macOS also caches the Kotlin/Native toolchain. Main-branch
-builds verify integration and refresh caches used by PRs. Superseded runs are cancelled.
-Use **Actions → CI → Run workflow** to force `all`, `android`, `shared`, or `ios` checks.
-Locally, `bash tools/verify-port.sh` still runs all Linux checks; `--android-only` and
-`--shared-only` select a group. Test CI selection without an SDK using
-`python3 -m unittest discover -s tools/ci -p 'test_*.py' -v`.
+### Reproduce checks locally
 
+Use JDK 17 and Android SDK 36. Run these commands from the repository root.
+
+| Command | Scope |
+| --- | --- |
+| `bash tools/verify-port.sh` | Both groups below, including the debug APK |
+| `bash tools/verify-port.sh --android-only` | App and data unit tests, debug APK |
+| `bash tools/verify-port.sh --shared-only` | Core and UI JVM tests, Android UI host tests, common metadata, desktop compilation |
+| `bash tools/verify-port.sh --release-only` | Unsigned minified release and lint |
+| `bash tools/verify-port.sh --integration-only` | Room upgrades, incoming intents, reminder launches and editor recreation on a connected device or emulator |
+| `bash gradlew :app:connectedDebugAndroidTest` | Full app device suite, including gestures and background sync |
+| `python3 -m unittest discover -s tools/ci -p 'test_*.py' -v` | Selector and command tests without an SDK |
+
+The verification script defaults to one Gradle worker. Set `KGS_GRADLE_WORKERS=2` to match
+the CI host and integration jobs. The connected suites share a device and run in sequence.
+CI builds the debug APK in the device job. Live server tests are opt-in and use a
+[disposable Nextcloud instance](nextcloud-testing.md).

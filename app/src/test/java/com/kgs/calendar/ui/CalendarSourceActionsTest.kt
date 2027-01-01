@@ -1,7 +1,6 @@
 package com.kgs.calendar.ui
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import com.kgs.calendar.R
 import com.kgs.calendar.data.RepositoryHarness
 import com.kgs.calendar.data.settings.SettingsStore
 import com.kgs.calendar.domain.model.SourceType
@@ -12,14 +11,17 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,8 +39,8 @@ class CalendarSourceActionsTest {
     private val transient = CalendarTransientState()
 
     @After
-    fun tearDown() {
-        dataStoreScope.cancel()
+    fun tearDown() = runBlocking {
+        dataStoreScope.coroutineContext.job.cancelAndJoin()
         harness.close()
     }
 
@@ -47,15 +49,10 @@ class CalendarSourceActionsTest {
         val feedPath = "/feeds/login.ics"
         harness.server.setFeed(feedPath, "<!DOCTYPE html><html><body>Login</body></html>", contentType = "text/html")
 
-        actions(this).addReadOnlyCalendar(harness.server.url(feedPath))
+        coroutineScope { actions(this).addReadOnlyCalendar(harness.server.url(feedPath)) }
 
-        // Waits in wall-clock time: the repository finishes on Room's and OkHttp's threads, and the first
-        // Room/OkHttp use in a fresh test JVM is slow on a loaded machine.
-        val message = withContext(Dispatchers.Default) {
-            withTimeout(30_000) { transient.message.first { it != null } }
-        }!!
-        // The calendar is added anyway; the notice says it has no data yet and Problems has the reason.
-        assertEquals("string-read_only_added_no_data", message)
+        // The source is saved even if the feed has no data. Problems shows the reason.
+        assertEquals("string-read_only_added_no_data", transient.message.value)
         val account = harness.database.accountDao().getAll().single { it.sourceType == SourceType.ReadOnlyUrl }
         assertTrue(account.syncError!!.endsWith("URL returned a web page instead of an iCalendar feed."))
         val collection = harness.database.collectionDao().forAccount(account.id).single()
@@ -67,19 +64,15 @@ class CalendarSourceActionsTest {
         harness.repository.ensureLocalCalendar()
         val localHref = harness.database.collectionDao().forAccount(UiLocalAccountId).single().href
 
-        actions(this).deleteLocalCalendar()
-        withContext(Dispatchers.Default) {
-            withTimeout(30_000) { settingsStore.localCalendarRemoved.first { it } }
-            withTimeout(30_000) { while (harness.database.accountDao().get(UiLocalAccountId) != null) kotlinx.coroutines.delay(20) }
-        }
-        // The calendar and its collection are gone, and the app is told not to create it again on start.
-        assertEquals(null, harness.database.collectionDao().get(localHref))
+        // Each action launches work in its supplied scope. Join that work before
+        // reading either store so a new collector cannot race a write in progress.
+        coroutineScope { actions(this).deleteLocalCalendar() }
+        assertTrue(settingsStore.localCalendarRemoved.first())
+        assertNull(harness.database.accountDao().get(UiLocalAccountId))
+        assertNull(harness.database.collectionDao().get(localHref))
 
-        actions(this).addLocalCalendar()
-        withContext(Dispatchers.Default) {
-            withTimeout(30_000) { settingsStore.localCalendarRemoved.first { !it } }
-            withTimeout(30_000) { while (harness.database.collectionDao().get(localHref) == null) kotlinx.coroutines.delay(20) }
-        }
+        coroutineScope { actions(this).addLocalCalendar() }
+        assertFalse(settingsStore.localCalendarRemoved.first())
         assertEquals(UiLocalAccountId, harness.database.collectionDao().get(localHref)!!.accountId)
     }
 

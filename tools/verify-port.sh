@@ -1,22 +1,39 @@
 #!/usr/bin/env bash
-# Sequential, bounded-memory checks (4 GiB: the shared data and UI modules now hold the whole app). JAVA_HOME must point to JDK 17; Android SDK 36 is required.
+# JDK 17 and Android SDK 36. Keep compilation in the bounded Gradle heap.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-shared_tasks=(
-  :core:shared:jvmTest :shared:ui:testAndroidHostTest
-  :shared:ui:compileCommonMainKotlinMetadata
-  :shared:ui:compileKotlinJvm :desktopApp:compileKotlinJvm
-)
-android_tasks=(:app:assembleDebug :core:data:testDebugUnitTest :app:testDebugUnitTest)
-# No selector keeps the original full local verification command.
-# --release-only runs what only a shipped build goes through: R8, resource shrinking and lint.
+shared=(core ui host metadata desktop)
+android=(debug data app)
 case "${1:-}" in
-  --release-only) tasks=(:app:assembleRelease :app:lintRelease); shift ;;
-  --android-only) tasks=("${android_tasks[@]}"); shift ;;
-  --shared-only) tasks=("${shared_tasks[@]}"); shift ;;
-  *) tasks=("${shared_tasks[@]}" "${android_tasks[@]}") ;;
+  --release-only) groups=(release); shift ;;
+  --integration-only) groups=(integration); shift ;;
+  --android-only) groups=("${android[@]}"); shift ;;
+  --shared-only) groups=("${shared[@]}"); shift ;;
+  --ci)
+    read -ra groups <<< "${CI_CHECKS:?No CI checks selected}"
+    if (( ${#groups[@]} == 0 )); then echo "No CI checks selected" >&2; exit 2; fi
+    shift ;;
+  *) groups=("${shared[@]}" "${android[@]}") ;;
 esac
-exec bash ./gradlew --no-daemon --max-workers=1 \
+
+tasks=()
+for group in "${groups[@]}"; do
+  case "$group" in
+    core) tasks+=(:core:shared:jvmTest) ;;
+    ui) tasks+=(:shared:ui:jvmTest) ;;
+    host) tasks+=(:shared:ui:testAndroidHostTest) ;;
+    metadata) tasks+=(:shared:ui:compileCommonMainKotlinMetadata) ;;
+    desktop) tasks+=(:desktopApp:compileKotlinJvm) ;;
+    debug) tasks+=(:app:assembleDebug) ;;
+    data) tasks+=(:core:data:testDebugUnitTest) ;;
+    app) tasks+=(:app:testDebugUnitTest) ;;
+    release) tasks+=(:app:assembleRelease :app:lintRelease) ;;
+    # The device tests already build the debug APK. Keep it out of the other CI job.
+    integration) tasks+=(:app:assembleDebug :core:data:connectedDebugAndroidTest :app:connectedDebugAndroidTest -PciSmoke) ;;
+    *) echo "Unknown verification group: $group" >&2; exit 2 ;;
+  esac
+done
+exec bash ./gradlew --no-daemon --max-workers="${KGS_GRADLE_WORKERS:-1}" \
   -Dorg.gradle.jvmargs='-Xmx4096m -XX:MaxMetaspaceSize=768m -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8' \
   -Pkotlin.compiler.execution.strategy=in-process \
   "${tasks[@]}" "$@"
