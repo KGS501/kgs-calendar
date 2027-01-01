@@ -89,8 +89,8 @@ private class LoadedApp(val graph: DesktopAppGraph, val viewModel: CalendarViewM
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
-    // Some Windows drivers stall for ~250 ms on Skiko's swap-chain wait.
-    // Let the desktop compositor present the frames. Respect an explicit JVM override.
+    // Some Windows drivers stall for ~250 ms on Skiko's swap-chain wait. Let the desktop compositor
+    // present the frames, and the FramePacer time them. Respect an explicit JVM override.
     if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.vsync.enabled") == null) {
         System.setProperty("skiko.vsync.enabled", "false")
     }
@@ -289,7 +289,11 @@ fun main(args: Array<String>) {
                 window.addWindowListener(listener)
                 window.minimumSize = java.awt.Dimension(420, 560)
                 println("KGS renderer: ${window.renderApi}")
-                onDispose { window.removeWindowListener(listener) }
+                val pacer = if (System.getProperty("skiko.vsync.enabled") == "false") FramePacer.install(window) else null
+                onDispose {
+                    pacer?.close()
+                    window.removeWindowListener(listener)
+                }
             }
             val windowChrome = remember(window) {
                 { background: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, dark: Boolean ->
