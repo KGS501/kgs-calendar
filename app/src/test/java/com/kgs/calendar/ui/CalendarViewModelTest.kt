@@ -21,6 +21,7 @@ import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.domain.model.CalendarWindowLayout
 import com.kgs.calendar.domain.model.visibleRangeFor
 import com.kgs.calendar.domain.source.CalendarSourceGroupKind
+import com.kgs.calendar.domain.source.CollectionVisibility
 import com.kgs.calendar.navigation.CalendarLaunchAction
 import com.kgs.calendar.navigation.CalendarLaunchResolver
 import com.kgs.calendar.navigation.CalendarLaunchTarget
@@ -32,6 +33,7 @@ import com.kgs.calendar.ui.model.orderedOverdueTasks
 import com.kgs.calendar.ui.timeline.TimelineOrientationViewportMemory
 import com.kgs.calendar.widget.KgsWidgetKind
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -379,6 +381,31 @@ class CalendarViewModelTest {
         viewModel.settings.setCollectionVisibleInViews(LOCAL_COLLECTION, visible = false)
         val hidden = viewModel.awaitState { LOCAL_COLLECTION in it.hiddenCollectionHrefs && it.searchResults.isEmpty() }
         assertEquals("Dentist", hidden.searchQuery)
+    }
+
+    @Test
+    fun searchResultsStayWhileTheSameSearchRunsAgain() = runTest {
+        harness.repository.ensureLocalCalendar()
+        harness.repository.createEvent(eventPayload("Team standup", today))
+        val visibility = MutableStateFlow(CollectionVisibility())
+        val search = SearchStateHolder(harness.repository, visibility, TEST_ZONE)
+        search.setSearchQuery("Team")
+
+        search.state.test(timeout = 30.seconds) {
+            while (awaitItem().results.isEmpty()) Unit
+            // The test's clock skips the time a quick search has, so each of these counts as a slow one.
+            repeat(20) { round ->
+                visibility.value = CollectionVisibility(tasksHiddenIn = setOf("calendar $round"))
+                assertEquals(listOf("Team standup"), awaitItem().results.map { it.title })
+            }
+
+            // Another search still empties the page before its own results arrive.
+            search.setSearchQuery("Dentist")
+            var next = awaitItem()
+            while (next.query != "Dentist") next = awaitItem()
+            assertEquals(emptyList<String>(), next.results.map { it.title })
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test
