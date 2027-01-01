@@ -29,6 +29,9 @@ internal class RefreshClock(private val window: Window) : AutoCloseable {
     @Volatile private var windowHandle: WinDef.HWND? = null
     @Volatile private var closed = false
 
+    /** True from before the runner goes to sleep until it is awake again. */
+    @Volatile private var resting = false
+
     /** Completed by the next refresh. */
     private val nextRefresh = AtomicReference(CompletableDeferred<Unit>())
 
@@ -37,11 +40,11 @@ internal class RefreshClock(private val window: Window) : AutoCloseable {
     /** Called before each frame, on the window's thread. */
     fun keepRunning() {
         if (windowHandle == null && window.isDisplayable) windowHandle = WinDef.HWND(Native.getWindowPointer(window))
-        val now = System.nanoTime()
-        val resting = now - neededAt > KeepRunningNanos
-        neededAt = now
+        neededAt = System.nanoTime()
         if (resting) LockSupport.unpark(runner)
     }
+
+    private fun isNeeded() = windowHandle != null && System.nanoTime() - neededAt <= KeepRunningNanos
 
     /** How long ago the monitor started on the picture it shows; zero if that isn't known. */
     fun sinceRefresh(): Long = (System.nanoTime() - lastRefresh).takeIf { it in 0..KnownForNanos } ?: 0L
@@ -63,15 +66,17 @@ internal class RefreshClock(private val window: Window) : AutoCloseable {
         var checkedAt = 0L
         try {
             while (!closed) {
-                val now = System.nanoTime()
-                val handle = windowHandle
-                if (handle == null || now - neededAt > KeepRunningNanos) {
-                    LockSupport.parkNanos(this, RestNanos)
+                if (!isNeeded()) {
+                    resting = true
+                    // Asked again: a frame that came just before this wouldn't have woken it.
+                    if (!isNeeded() && !closed) LockSupport.parkNanos(this, RestNanos)
+                    resting = false
                     continue
                 }
+                val now = System.nanoTime()
                 if (monitor == null || now - checkedAt > CheckMonitorNanos) {
                     checkedAt = now
-                    val shownOn = User32.INSTANCE.MonitorFromWindow(handle, WinUser.MONITOR_DEFAULTTONEAREST)
+                    val shownOn = User32.INSTANCE.MonitorFromWindow(windowHandle, WinUser.MONITOR_DEFAULTTONEAREST)
                     if (shownOn != monitor?.handle) {
                         monitor?.close()
                         monitor = Monitor.open(shownOn)
