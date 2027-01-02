@@ -29,19 +29,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.kgs.calendar.ui.res.KgsDrawables
@@ -283,10 +284,11 @@ fun SettingsNavRow(
     } else {
         accentContainerColor()
     }
-    val container by animateColorAsState(
-        targetValue = if (selected) selectedContainer else settingsControlColor(),
+    // Not the color itself: between light and dark the row has to change at once, like all around it.
+    val selection by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
         animationSpec = tween(MotionShort, easing = MotionStandard),
-        label = "settingsNavRowContainer",
+        label = "settingsNavRowSelection",
     )
     SettingsRow(
         title = title,
@@ -295,13 +297,13 @@ fun SettingsNavRow(
         iconColor = iconColor,
         leading = leading,
         modifier = modifier,
-        containerColor = container,
+        containerColor = lerp(settingsControlColor(), selectedContainer, selection),
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (warning) {
                 Icon(
-                    Icons.Default.WarningAmber,
+                    Icons.Default.ErrorOutline,
                     contentDescription = stringResource(Res.string.problems),
                     tint = SyncPendingOrange,
                     modifier = Modifier.size(20.dp),
@@ -347,17 +349,18 @@ fun SettingsSourceRow(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (warning) {
                     Icon(
-                        Icons.Default.WarningAmber,
+                        Icons.Default.ErrorOutline,
                         contentDescription = stringResource(Res.string.problems),
                         tint = SyncPendingOrange,
                         modifier = Modifier.size(20.dp),
                     )
                 }
                 if (calendars.isNotEmpty()) {
-                    IconButton(onClick = { onExpandedChange(!expanded) }, modifier = Modifier.size(40.dp)) {
+                    val label = stringResource(if (expanded) Res.string.source_calendars_collapse else Res.string.source_calendars_expand)
+                    IconButton(onClick = { onExpandedChange(!expanded) }, modifier = Modifier.size(40.dp).desktopTooltip(label)) {
                         Icon(
                             Icons.Default.ExpandMore,
-                            contentDescription = stringResource(if (expanded) Res.string.source_calendars_collapse else Res.string.source_calendars_expand),
+                            contentDescription = label,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(24.dp).rotate(chevronRotation),
                         )
@@ -381,7 +384,7 @@ fun SettingsSourceRow(
                         trailing = if (calendar.warning) {
                             {
                                 Icon(
-                                    Icons.Default.WarningAmber,
+                                    Icons.Default.ErrorOutline,
                                     contentDescription = stringResource(Res.string.problems),
                                     tint = SyncPendingOrange,
                                     modifier = Modifier.size(20.dp),
@@ -432,7 +435,7 @@ private val SettingsValuePillShape = RoundedCornerShape(16.dp)
 
 /** The value and the up-down arrows of a value pill, without its background. */
 @Composable
-private fun SettingsValuePillContent(value: String, morphKey: Any? = null) {
+private fun SettingsValuePillContent(value: String, morphKey: Any? = null, singleLine: Boolean = false) {
     Row(
         modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -444,7 +447,8 @@ private fun SettingsValuePillContent(value: String, morphKey: Any? = null) {
             fontSize = 14.sp,
             lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
+            maxLines = if (singleLine) 1 else 2,
+            softWrap = !singleLine,
             textAlign = TextAlign.End,
             modifier = Modifier
                 .widthIn(max = 150.dp)
@@ -521,64 +525,73 @@ fun SettingsSliderRow(
                     Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
-            Text(valueLabel(shown), color = WarmBrown, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+            SliderValue(shown, valueLabel(shown), WarmBrown)
         }
-        val sliderInteraction = remember { MutableInteractionSource() }
         val stepHaptics = rememberSliderStepHaptics(shown)
         val steps = (span / safeStep - 1).coerceAtLeast(0)
-        // Long scales get no tick dots; they would only crowd the track.
-        val showTicks = steps <= 12
-        val sliderColors = SliderDefaults.colors(
-            thumbColor = WarmBrown,
-            activeTrackColor = WarmBrown,
-            inactiveTrackColor = WarmBrown.copy(alpha = 0.16f),
-            activeTickColor = if (showTicks) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f) else Color.Transparent,
-            inactiveTickColor = if (showTicks) WarmBrown.copy(alpha = 0.55f) else Color.Transparent,
-        )
+        val accent = WarmBrown
+        val onAccent = MaterialTheme.colorScheme.onPrimary
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Slider(
+            AnimatedSlider(
                 modifier = Modifier.weight(1f).semantics { stateDescription = valueLabel(shown) },
                 value = shown.toFloat(),
-                interactionSource = sliderInteraction,
-                // A short handle that barely rises above the track.
-                thumb = {
-                    SliderDefaults.Thumb(
-                        interactionSource = sliderInteraction,
-                        colors = sliderColors,
-                        thumbSize = DpSize(4.dp, 26.dp),
-                    )
-                },
-                onValueChange = {
+                range = range.first.toFloat()..range.last.toFloat(),
+                steps = steps,
+                inset = 7.dp,
+                onChange = {
                     val snapped = range.first + (((it - range.first) / safeStep).roundToInt() * safeStep)
                     val next = snapped.coerceIn(range.first, range.last)
                     stepHaptics(next)
                     dragged = next
                 },
-                onValueChangeFinished = {
-                    dragged?.let { if (it != value) onValueChanged(it) }
-                },
-                valueRange = range.first.toFloat()..range.last.toFloat(),
-                steps = steps,
-                colors = sliderColors,
-            )
+                onFinished = { dragged?.let { if (it != value) onValueChanged(it) } },
+            ) { fraction, held ->
+                val x = fraction * size.width
+                val y = center.y
+                val radius = 7.dp.toPx()
+                val halfWidth = (2f + held).dp.toPx()
+                val halfHeight = (12f + 2f * held).dp.toPx()
+                val gap = halfWidth + 3.dp.toPx()
+                fun segment(left: Float, right: Float, color: Color) {
+                    val width = right - left
+                    val opacity = ((width - 2.dp.toPx()) / radius).coerceIn(0f, 1f)
+                    if (opacity > 0f) drawRoundRect(
+                        color.copy(alpha = color.alpha * opacity), Offset(left, y - radius),
+                        Size(width, radius * 2), CornerRadius(radius),
+                    )
+                }
+                segment(-radius, x - gap, accent)
+                segment(x + gap, size.width + radius, accent.copy(alpha = 0.16f))
+                if (steps <= 12) {
+                    for (tick in 0..steps + 1) {
+                        val at = tick * size.width / (steps + 1)
+                        if (kotlin.math.abs(at - x) > gap + 1.dp.toPx()) {
+                            drawCircle(if (at < x) onAccent.copy(alpha = 0.7f) else accent.copy(alpha = 0.55f),
+                                1.5.dp.toPx(), Offset(at, y))
+                        }
+                    }
+                }
+                drawRoundRect(accent, Offset(x - halfWidth, y - halfHeight),
+                    Size(2 * halfWidth, 2 * halfHeight), CornerRadius(halfWidth))
+            }
             if (endIcon != null) {
                 val atEnd = shown == range.last
-                IconButton(
-                    onClick = {
-                        stepHaptics(range.last)
-                        dragged = range.last
-                        if (range.last != value) onValueChanged(range.last)
-                    },
+                val fill by animateColorAsState(if (atEnd) accent else accent.copy(alpha = 0.12f), tween(160))
+                val ink by animateColorAsState(if (atEnd) onAccent else accent, tween(160))
+                val shape = RoundedCornerShape(32)
+                Box(
+                    modifier = Modifier.size(48.dp)
+                        .desktopTooltip(valueLabel(range.last))
+                        .clip(shape)
+                        .clickable(role = Role.Button) {
+                            stepHaptics(range.last)
+                            dragged = range.last
+                            if (range.last != value) onValueChanged(range.last)
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        endIcon,
-                        contentDescription = valueLabel(range.last),
-                        tint = if (atEnd) MaterialTheme.colorScheme.onPrimary else WarmBrown,
-                        modifier = Modifier
-                            .background(if (atEnd) WarmBrown else WarmBrown.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                            .padding(6.dp)
-                            .size(22.dp),
-                    )
+                    Icon(endIcon, contentDescription = valueLabel(range.last), tint = ink,
+                        modifier = Modifier.size(36.dp).background(fill, shape).padding(7.dp))
                 }
             }
         }
@@ -649,6 +662,7 @@ fun <T> SettingsDropdownRow(
     subtitle: String? = null,
     icon: ImageVector? = null,
     optionIcon: ((T) -> ImageVector?)? = null,
+    singleLineValue: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val labels = options.map { label(it) }
@@ -667,7 +681,7 @@ fun <T> SettingsDropdownRow(
             buttonShape = SettingsValuePillShape,
             buttonColor = editorSectionColor(),
             alignEnd = true,
-            button = { SettingsValuePillContent(labels[selectedIndex], morphKey = selectedIndex) },
+            button = { SettingsValuePillContent(labels[selectedIndex], morphKey = selectedIndex, singleLine = singleLineValue) },
         ) {
             options.forEachIndexed { index, option ->
                 val optionIconVector = optionIcon?.invoke(option)
@@ -705,6 +719,7 @@ fun SettingsPrimaryAction(
             .padding(horizontal = 16.dp)
             .height(56.dp)
             .clip(RoundedCornerShape(28.dp))
+            .desktopTooltip(label)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.5f),
         shape = RoundedCornerShape(28.dp),
@@ -889,7 +904,6 @@ fun SettingsProblemsButton(count: Int, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .semantics { contentDescription = description }
                 .testTag(SettingsProblemsButtonTag),
             contentAlignment = Alignment.Center,
         ) {
@@ -898,10 +912,11 @@ fun SettingsProblemsButton(count: Int, onClick: () -> Unit) {
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(color.copy(alpha = if (MaterialTheme.colorScheme.background.isDark()) 0.34f else 0.18f))
-                    .clickable(role = Role.Button, onClick = onClick),
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = description },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
             }
             Surface(
                 shape = CircleShape,

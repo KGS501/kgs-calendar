@@ -2,7 +2,7 @@
 
 package com.kgs.calendar.ui
 
-import com.kgs.calendar.ui.platform.deviceCalendarsName
+import com.kgs.calendar.ui.platform.PlatformFeatures
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.ContentCopy
 import com.kgs.calendar.domain.source.CalendarSourceGroup
@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,7 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.ButtonDefaults
@@ -75,7 +77,7 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -95,6 +97,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,6 +134,7 @@ import com.kgs.calendar.data.local.entity.PendingMutationEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.local.entity.TrashedItemEntity
 import com.kgs.calendar.data.trash.trashRetentionDays
+import com.kgs.calendar.domain.trash.TrashRetention
 import com.kgs.calendar.data.settings.TaskColorMode
 import com.kgs.calendar.domain.event.displayColor
 import com.kgs.calendar.domain.source.CollectionVisibility
@@ -325,6 +330,7 @@ private fun TaskDetailHeaderCard(
                     boxSize = checkboxBoxSize,
                     iconSize = checkboxIconSize,
                     enabled = editable,
+                    title = task.title,
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -408,7 +414,7 @@ private fun TaskDetailHeaderActions(
         exit = fadeOut(tween(90, easing = MotionStandardAccelerate)),
     ) {
         Row {
-            IconButton(onClick = { onEditTask(task) }) {
+            IconButton(modifier = Modifier.desktopTooltip(stringResource(Res.string.edit)), onClick = { onEditTask(task) }) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(Res.string.edit), tint = contentColor)
             }
             DetailOverflowMenu(
@@ -553,10 +559,14 @@ fun DetailSheetContent(
         }
     }
     val sheetScrollState = rememberScrollState()
+    val onContentHeight = LocalDetailContentHeight.current
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(sheetScrollState)
+            .fadingScroll(sheetScrollState)
+            .then(if (onContentHeight == null) Modifier else Modifier
+                .wrapContentHeight(Alignment.Top)
+                .onSizeChanged { onContentHeight(it.height) })
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -776,7 +786,7 @@ fun DetailSheetContent(
                     onParticipationChanged = { partstat -> onEventParticipationChanged(detail.event.resourceHref, partstat) },
                 )
                 if (trashedItem == null) detail.sourceFootnoteText(collections, accounts, calendarGroups)?.let { SourceFootnote(it) }
-                Spacer(Modifier.height(56.dp))
+                if (onContentHeight == null) Spacer(Modifier.height(56.dp))
             }
             is DetailSheet.Task -> {
                 val detailMorphProgress = rememberTaskDetailMorphProgress()
@@ -807,7 +817,7 @@ fun DetailSheetContent(
                         onProgressChanged = { onTaskProgressChanged(detail.task.resourceHref, it) },
                     )
                     if (trashedItem == null) detail.sourceFootnoteText(collections, accounts, calendarGroups)?.let { SourceFootnote(it) }
-                    Spacer(Modifier.height(56.dp))
+                    if (onContentHeight == null) Spacer(Modifier.height(56.dp))
                 }
             }
         }
@@ -831,7 +841,7 @@ private fun SyncIssueDetailBanner(syncError: String) {
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     stringResource(Res.string.sync_issue_title),
@@ -888,19 +898,38 @@ fun taskPriorityLayerZ(task: TaskEntity, animationsEnabled: Boolean): Float {
     return if (intensity > 0f) 1_000f + intensity * 100f else 0f
 }
 
+/**
+ * Which tasks the user expanded or collapsed in the task lists. Kept for the running app, so the
+ * task list and the completed tasks reopen as they were left, and completing a task keeps it.
+ */
+@Stable
+class TaskExpansionMemory {
+    internal val overrides = mutableStateMapOf<String, Boolean>()
+}
+
+/** One memory for the whole app unless a list provides its own. */
+val LocalTaskExpansionMemory = staticCompositionLocalOf { TaskExpansionMemory() }
+
+/**
+ * [memory] keeps the user's choices beyond this list's lifetime. Without it they last as long as
+ * the list is shown. Choices are kept per [expandedByDefault], so changing that setting shows its
+ * default again, and changing it back restores them.
+ */
 @Composable
 fun rememberTaskHierarchyPresentation(
     tasks: List<TaskEntity>,
     expandedByDefault: Boolean,
     defaultExpandedResourceHrefs: Set<String> = emptySet(),
     distinguishOccurrences: Boolean = false,
+    memory: TaskExpansionMemory? = null,
 ): TaskHierarchyPresentation {
     fun identity(task: TaskEntity): String =
         if (distinguishOccurrences) task.smoothRemovalKey() else task.resourceHref
 
-    val expansionOverrides = remember(tasks.map(::identity).toSet(), expandedByDefault, defaultExpandedResourceHrefs) {
-        mutableStateMapOf<String, Boolean>()
-    }
+    val localOverrides = remember(defaultExpandedResourceHrefs) { mutableStateMapOf<String, Boolean>() }
+    val expansionOverrides = memory?.overrides ?: localOverrides
+    // The remembered choice follows the task across lists, its completion and its occurrences.
+    fun overrideKey(task: TaskEntity) = "$expandedByDefault:${if (memory != null) task.resourceHref else identity(task)}"
     val entries = remember(tasks, expandedByDefault, defaultExpandedResourceHrefs, expansionOverrides.toMap()) {
         val distinctTasks = tasks.distinctBy(::identity)
         val position = distinctTasks.withIndex().associate { identity(it.value) to it.index }
@@ -923,7 +952,7 @@ fun rememberTaskHierarchyPresentation(
             val taskIdentity = identity(task)
             if (!emitted.add(taskIdentity)) return
             val children = childrenByParent[taskIdentity].orEmpty()
-            val expanded = expansionOverrides[taskIdentity]
+            val expanded = expansionOverrides[overrideKey(task)]
                 ?: if (task.resourceHref in defaultExpandedResourceHrefs) true else expandedByDefault
             out += TaskHierarchyEntry(
                 identityKey = taskIdentity,
@@ -964,10 +993,10 @@ fun rememberTaskHierarchyPresentation(
     return TaskHierarchyPresentation(
         entries = entries,
         toggle = { task ->
-            val taskIdentity = identity(task)
-            val current = expansionOverrides[taskIdentity]
+            val key = overrideKey(task)
+            val current = expansionOverrides[key]
                 ?: if (task.resourceHref in defaultExpandedResourceHrefs) true else expandedByDefault
-            expansionOverrides[taskIdentity] = !current
+            expansionOverrides[key] = !current
         },
     )
 }
@@ -1105,10 +1134,7 @@ fun AnimatedTaskHierarchyEntry(
                 } else {
                     taskHierarchyLayerZ(entry.depth) + taskPriorityLayerZ(entry.task, PriorityAnimationsEnabled)
                 },
-            )
-            .graphicsLayer {
-                clip = false
-            },
+            ),
     ) {
         val hierarchyExitProgress by transition.animateFloat(
             transitionSpec = { tween(MotionMedium, easing = MotionEmphasized) },
@@ -1144,7 +1170,7 @@ private fun PendingSyncDetailBanner(mutation: PendingMutationEntity) {
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = SyncPendingOrange, modifier = Modifier.size(19.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     stringResource(Res.string.not_synced_yet),
@@ -1189,7 +1215,7 @@ private fun DetailSheet.sourceFootnoteText(
     val account = accounts.firstOrNull { it.id == collection.accountId }
     val source = when {
         collection.href.isLocalCollectionHref() -> stringResource(Res.string.local_calendar)
-        collection.isAndroidProviderCollection() -> account?.displayName ?: stringResource(deviceCalendarsName)
+        collection.isAndroidProviderCollection() -> account?.displayName ?: stringResource(PlatformFeatures.deviceCalendarsName)
         // A subscription is known by its group, as in the sidebar; its own source name is not shown anywhere.
         collection.isReadOnlyCollection() -> groups.groupOf(collection)?.displayName() ?: account?.displayName ?: collection.displayName
         else -> account?.displayName ?: account?.username ?: stringResource(Res.string.source)
@@ -1319,7 +1345,7 @@ internal fun CopyTargetDialog(
             DialogChoiceGroup(
                 modifier = Modifier
                     .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .fadingScroll(rememberScrollState()),
             ) {
                 copyTargets.forEach { collection ->
                     val hidden = collection.href in hiddenCollectionHrefs
@@ -1375,12 +1401,28 @@ fun RecurringSaveScopeDialog(
     )
 }
 
+/** The delete dialog's wording for several items at once. */
+internal class DeleteDialogTexts(
+    val scopeTitle: String,
+    val scopeQuestion: String,
+    val onlyThis: String,
+    val thisAndFollowing: String,
+    val all: String,
+    val onlyThisResult: String,
+    val thisAndFollowingResult: String,
+    val allResult: String,
+    val plainTitle: String,
+    val plainResult: String,
+)
+
 @Composable
 internal fun DeleteConfirmationDialog(
     itemLabel: String,
     recurringScopes: Boolean,
     /** How long the deleted item can be restored; null when that isn't known yet. */
     trashRetentionDays: Int?,
+    /** Null for the usual wording about one item. */
+    texts: DeleteDialogTexts? = null,
     onDismiss: () -> Unit,
     onDeleteThis: () -> Unit,
     onDeleteFollowing: () -> Unit,
@@ -1398,19 +1440,19 @@ internal fun DeleteConfirmationDialog(
                 onDismissRequest = onDismiss,
                 titleContentColor = WarmInk,
                 textContentColor = WarmInk,
-                title = { Text(appString(Res.string.delete_repeat_question), fontWeight = FontWeight.SemiBold) },
+                title = { Text(texts?.scopeTitle ?: appString(Res.string.delete_repeat_question), fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            appString(Res.string.event_belongs_to_series_delete),
+                            texts?.scopeQuestion ?: appString(Res.string.event_belongs_to_series_delete),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
                         )
                         Spacer(Modifier.height(2.dp))
-                        DeleteScopeButton(appString(Res.string.only_this_event), onClick = { pending = EventDeleteScope.This })
-                        DeleteScopeButton(appString(Res.string.this_and_following_events), onClick = { pending = EventDeleteScope.ThisAndFollowing })
-                        DeleteScopeButton(appString(Res.string.all_events_in_series), destructive = true, onClick = { pending = EventDeleteScope.All })
+                        DeleteScopeButton(texts?.onlyThis ?: appString(Res.string.only_this_event), onClick = { pending = EventDeleteScope.This })
+                        DeleteScopeButton(texts?.thisAndFollowing ?: appString(Res.string.this_and_following_events), onClick = { pending = EventDeleteScope.ThisAndFollowing })
+                        DeleteScopeButton(texts?.all ?: appString(Res.string.all_events_in_series), destructive = true, onClick = { pending = EventDeleteScope.All })
                     }
                 },
                 confirmButton = {},
@@ -1426,9 +1468,9 @@ internal fun DeleteConfirmationDialog(
                 text = {
                     Text(
                         when (pendingScope) {
-                            EventDeleteScope.This -> appString(Res.string.only_this_deleted)
-                            EventDeleteScope.ThisAndFollowing -> appString(Res.string.this_and_following_deleted)
-                            EventDeleteScope.All -> trashRetentionDays
+                            EventDeleteScope.This -> texts?.onlyThisResult ?: appString(Res.string.only_this_deleted, TrashRetention.DAYS)
+                            EventDeleteScope.ThisAndFollowing -> texts?.thisAndFollowingResult ?: appString(Res.string.this_and_following_deleted, TrashRetention.DAYS)
+                            EventDeleteScope.All -> texts?.allResult ?: trashRetentionDays
                                 ?.let { appPluralString(Res.plurals.all_series_deleted_recoverable_days, it, it) }
                                 ?: appString(Res.string.all_series_deleted_recoverable)
                         },
@@ -1456,10 +1498,10 @@ internal fun DeleteConfirmationDialog(
             onDismissRequest = onDismiss,
             titleContentColor = WarmInk,
             textContentColor = WarmInk,
-            title = { Text(appString(Res.string.delete_confirm_question, itemLabel), fontWeight = FontWeight.SemiBold) },
+            title = { Text(texts?.plainTitle ?: appString(Res.string.delete_confirm_question, itemLabel), fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    trashRetentionDays
+                    texts?.plainResult ?: trashRetentionDays
                         ?.let { appPluralString(Res.plurals.delete_recoverable_days, it, it) }
                         ?: appString(Res.string.delete_recoverable),
                 )
@@ -1538,7 +1580,7 @@ private fun EventMetadata(
                 "reminders" -> event.remindersCsv.localizedReminderSummary()?.let { DetailLine(stringResource(Res.string.reminders), it, Icons.Default.Notifications) }
             }
         }
-        event.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.WarningAmber, showLabel = true) }
+        event.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.ErrorOutline, showLabel = true) }
     }
 }
 
@@ -1628,7 +1670,7 @@ private fun TaskMetadata(
             }
         }
         task.completedAtMillis?.let { DetailLine(stringResource(Res.string.completed_on), it.toDate().toString(), Icons.Default.CheckCircle, showLabel = true) }
-        task.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.WarningAmber, showLabel = true) }
+        task.syncError?.takeIf { it.isNotBlank() }?.let { DetailLine(stringResource(Res.string.sync), it, Icons.Default.ErrorOutline, showLabel = true) }
     }
 }
 
@@ -1722,6 +1764,7 @@ private fun DetailActionButton(icon: ImageVector, description: String, onClick: 
             .size(40.dp)
             .clip(CircleShape)
             .background(editorSectionColor())
+            .desktopTooltip(description)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

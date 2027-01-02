@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import com.kgs.calendar.ui.MorphingDropdown
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarViewMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
@@ -44,19 +46,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import com.kgs.calendar.ui.time.LocalCalendarTimeSnapshot
 import com.kgs.calendar.ui.blendWith
 import com.kgs.calendar.ui.accentContainerContentColor
 import com.kgs.calendar.ui.TodayDateIcon
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
@@ -83,6 +90,7 @@ import com.kgs.calendar.ui.WarmLine
 import com.kgs.calendar.ui.accentContainerColor
 import com.kgs.calendar.ui.isDark
 import com.kgs.calendar.ui.settingsControlColor
+import com.kgs.calendar.ui.settingsIcon
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -90,8 +98,16 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.Res
 
-/** How the calendar is framed: the phone and tablet layout, or the desktop's sidebar and toolbar. */
-enum class CalendarChrome { Mobile, Desktop }
+/**
+ * How the calendar is framed: the phone layout, or the desktop's columns, toolbar and floating windows.
+ * [Tablet] has the desktop's columns, which can be put away there, and its windows around the phone's toolbar.
+ */
+enum class CalendarChrome {
+    Mobile, Tablet, Desktop;
+
+    /** Side columns, and floating windows instead of sheets. */
+    val hasPanes: Boolean get() = this != Mobile
+}
 
 val LocalCalendarChrome = staticCompositionLocalOf { CalendarChrome.Mobile }
 
@@ -132,6 +148,26 @@ internal fun CalendarUiState.visibleDays(yearViewOpen: Boolean): ClosedRange<Loc
     else -> selectedDate..selectedDate.plusDays(visibleDayCount() - 1L)
 }
 
+/** The parts of the toolbar that it can do without, the most useful first, and the room each takes in a narrow one. */
+internal enum class ToolbarItem(val width: Dp) {
+    Create(50.dp), Tasks(46.dp), Search(46.dp), Focus(46.dp), Arrows(56.dp)
+}
+
+/**
+ * What a toolbar has room for besides "today" and the views, or null where it all fits at its usual size.
+ * Between two pinned columns the calendar gets narrower than its toolbar: that moves closer together and
+ * shows the view as an icon, and what still has no room is left out. Each of them has a key as well.
+ */
+internal fun narrowToolbarItems(width: Dp, tasksButton: Boolean, fontScale: Float): Set<ToolbarItem>? {
+    val viewName = 65.dp * fontScale.coerceAtLeast(1f)
+    if (width >= 395.dp + viewName + if (tasksButton) 50.dp else 0.dp) return null
+    var room = width - 100.dp
+    return ToolbarItem.entries.filter { tasksButton || it != ToolbarItem.Tasks }.takeWhile {
+        room -= it.width
+        room >= 0.dp
+    }.toSet()
+}
+
 /**
  * The desktop toolbar: back, today and forward as three round buttons on the left, search in the
  * middle, and the views, "create" and the tasks on the right. The sidebar's month names the shown
@@ -149,49 +185,57 @@ internal fun DesktopToolbar(
     onToday: () -> Unit,
     onViewSelected: (DesktopView) -> Unit,
     onSearch: () -> Unit,
-    onSearchBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onSearchBounds: (androidx.compose.ui.geometry.Rect?) -> Unit,
     onTasks: () -> Unit,
     onCreateEvent: () -> Unit,
     onCreateTask: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(DesktopToolbarHeight)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(DesktopToolbarHeight).testTag(DesktopToolbarTag)) {
         // Narrower windows get narrower view segments and an icon-only create button first.
         val wide = maxWidth >= 1000.dp
         val segmentWidth = if (maxWidth >= 1150.dp) 66.dp else 60.dp
         // Beside a pinned task pane or in a small window the views become a drop-down.
-        val compact = maxWidth < 760.dp
+        val compact = maxWidth < 810.dp
+        val items = narrowToolbarItems(maxWidth, tasksButton = !tasksPinned, LocalDensity.current.fontScale)
+        val narrow = items != null
+        fun shows(item: ToolbarItem) = items == null || item in items
+        val arrowSize = if (narrow) 26.dp else ToolbarControlSize
         DesktopToolbarLayout(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = if (narrow) 6.dp else 18.dp),
+            gap = if (narrow) 6.dp else 16.dp,
             navigation = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundToolbarButton(stringResource(Res.string.desktop_previous), onClick = { onStep(-1) }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (shows(ToolbarItem.Arrows)) RoundToolbarButton(stringResource(Res.string.desktop_previous), onClick = { onStep(-1) }, size = arrowSize) {
                         Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = WarmInk, modifier = Modifier.size(22.dp))
                     }
                     // Like the app's today button: the calendar icon with today's date.
                     RoundToolbarButton(stringResource(Res.string.today), onClick = onToday) {
                         TodayDateIcon(day = LocalCalendarTimeSnapshot.current.today.dayOfMonth, modifier = Modifier.size(22.dp))
                     }
-                    RoundToolbarButton(stringResource(Res.string.desktop_next), onClick = { onStep(1) }) {
+                    if (shows(ToolbarItem.Arrows)) RoundToolbarButton(stringResource(Res.string.desktop_next), onClick = { onStep(1) }, size = arrowSize) {
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = WarmInk, modifier = Modifier.size(22.dp))
                     }
                 }
             },
             search = {
-                Box(
+                val currentOnSearchBounds by rememberUpdatedState(onSearchBounds)
+                if (shows(ToolbarItem.Search)) Box(
                     Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { onSearchBounds(it.boundsInRoot()) }
                         .graphicsLayer { alpha = if (searchOpen) 0f else 1f },
                 ) {
+                    DisposableEffect(Unit) { onDispose { currentOnSearchBounds(null) } }
                     SearchField(onClick = onSearch)
                 }
             },
             actions = {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (shows(ToolbarItem.Focus)) com.kgs.calendar.ui.FocusButton()
                     val weekLabel = stringResource(if (state.weekViewEnabled) Res.string.week else Res.string.desktop_days, state.multiDayCount)
                     if (compact) {
-                        CompactViewSwitcher(selected = state.desktopView(yearViewOpen), weekLabel = weekLabel, onSelected = onViewSelected)
+                        CompactViewSwitcher(selected = state.desktopView(yearViewOpen), weekLabel = weekLabel, iconOnly = narrow, onSelected = onViewSelected)
                     } else {
                         DesktopViewSwitcher(
                             segmentWidth = segmentWidth,
@@ -200,9 +244,9 @@ internal fun DesktopToolbar(
                             onSelected = onViewSelected,
                         )
                     }
-                    CreateButton(onCreateEvent = onCreateEvent, onCreateTask = onCreateTask, showLabel = wide)
+                    if (shows(ToolbarItem.Create)) CreateButton(onCreateEvent = onCreateEvent, onCreateTask = onCreateTask, showLabel = wide)
                     // A pinned task pane is open already; its own pin closes it.
-                    if (!tasksPinned) Box {
+                    if (!tasksPinned && shows(ToolbarItem.Tasks)) Box {
                         RoundToolbarButton(stringResource(Res.string.tasks), onClick = onTasks, background = Color.Transparent) {
                             Icon(Icons.Default.TaskAlt, contentDescription = null, tint = WarmInk, modifier = Modifier.size(22.dp))
                         }
@@ -234,46 +278,43 @@ private fun DesktopToolbarLayout(
     search: @Composable () -> Unit,
     actions: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    gap: Dp = 16.dp,
 ) {
     Layout(contents = listOf(navigation, search, actions), modifier = modifier) { measurables, constraints ->
         val (navigationM, searchM, actionsM) = measurables
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val gap = 16.dp.roundToPx()
+        val gap = gap.roundToPx()
         val loose = Constraints(maxHeight = height)
         val nav = navigationM.first().measure(loose)
         val acts = actionsM.first().measure(loose)
         val start = nav.width + gap
         val actionsStart = width - acts.width
         val center = width / 2
-        val centeredHalf = minOf(center - start, actionsStart - gap - center)
         val searchMax = SearchMaxWidth.roundToPx()
         val searchMin = SearchMinWidth.roundToPx()
-        val searchWidth: Int
-        val searchX: Int
-        if (centeredHalf * 2 >= searchMin) {
-            searchWidth = minOf(searchMax, centeredHalf * 2)
-            searchX = center - searchWidth / 2
-        } else {
-            val free = actionsStart - gap - start
-            searchWidth = if (free >= searchMin) minOf(searchMax, free) else SearchButtonSize.roundToPx()
-            searchX = (actionsStart - gap - searchWidth).coerceAtLeast(start)
-        }
-        val searchPlaceable = searchM.first().measure(Constraints.fixed(searchWidth, SearchHeight.roundToPx()))
+        // As wide as the free space allows, centred while that fits and otherwise shifted towards
+        // the start: the field does not have to stay in the window's middle.
+        val free = actionsStart - gap - start
+        val searchWidth = if (free >= searchMin) minOf(searchMax, free) else ToolbarControlSize.roundToPx()
+        val searchX = (center - searchWidth / 2)
+            .coerceAtMost(actionsStart - gap - searchWidth)
+            .coerceAtLeast(start)
+        val searchPlaceable = searchM.firstOrNull()?.measure(Constraints.fixed(searchWidth, ToolbarControlSize.roundToPx()))
         layout(width, height) {
             nav.placeRelative(0, (height - nav.height) / 2)
-            searchPlaceable.placeRelative(searchX, (height - searchPlaceable.height) / 2)
+            searchPlaceable?.placeRelative(searchX, (height - searchPlaceable.height) / 2)
             acts.placeRelative(actionsStart, (height - acts.height) / 2)
         }
     }
 }
 
-private val SearchMaxWidth = 420.dp
+private val SearchMaxWidth = 480.dp
 internal val SearchMinWidth = 160.dp
-private val SearchHeight = 40.dp
-private val SearchButtonSize = 40.dp
 
 internal val DesktopToolbarHeight: Dp = 68.dp
+internal const val DesktopToolbarTag = "desktop-toolbar"
+private val ToolbarControlSize = 40.dp
 
 /** A round toolbar button with [content] centered, darker while hovered. */
 @Composable
@@ -281,7 +322,7 @@ private fun RoundToolbarButton(
     description: String,
     onClick: () -> Unit,
     background: Color = settingsControlColor(),
-    size: Dp = 40.dp,
+    size: Dp = ToolbarControlSize,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -297,6 +338,7 @@ private fun RoundToolbarButton(
             .clip(CircleShape)
             .background(fill)
             .hoverable(interaction)
+            .desktopTooltip(description)
             .clickable(interactionSource = interaction, indication = null, onClickLabel = description, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -326,9 +368,9 @@ private fun DesktopViewSwitcher(
     )
     Box(
         modifier = Modifier
-            .height(40.dp)
+            .height(ToolbarControlSize)
             .width(segmentWidth * options.size + 8.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(ToolbarControlSize / 2))
             .background(settingsControlColor())
             .padding(4.dp),
     ) {
@@ -356,6 +398,7 @@ private fun DesktopViewSwitcher(
                         .width(segmentWidth)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(16.dp))
+                        .desktopTooltip(label)
                         .clickable { select(option) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -382,21 +425,33 @@ private fun DesktopView.label(weekLabel: String): String = when (this) {
     DesktopView.Agenda -> stringResource(Res.string.agenda)
 }
 
+private val DesktopView.icon: ImageVector
+    get() = when (this) {
+        DesktopView.Day -> CalendarViewMode.Day.settingsIcon()
+        DesktopView.Week -> CalendarViewMode.ThreeDay.settingsIcon()
+        DesktopView.Month -> CalendarViewMode.Month.settingsIcon()
+        DesktopView.Year -> Icons.Default.CalendarViewMonth
+        DesktopView.Agenda -> CalendarViewMode.Agenda.settingsIcon()
+    }
+
 /** The views as a drop-down showing the selected one, where the segmented switch has no room. */
 @Composable
-private fun CompactViewSwitcher(selected: DesktopView, weekLabel: String, onSelected: (DesktopView) -> Unit) {
+private fun CompactViewSwitcher(selected: DesktopView, weekLabel: String, iconOnly: Boolean, onSelected: (DesktopView) -> Unit) {
     var open by remember { mutableStateOf(false) }
     MorphingDropdown(
         expanded = open,
         onDismissRequest = { open = false },
-        buttonShape = RoundedCornerShape(20.dp),
+        buttonShape = RoundedCornerShape(ToolbarControlSize / 2),
         buttonColor = settingsControlColor(),
         alignEnd = true,
         onClick = { open = true },
+        onClickLabel = stringResource(Res.string.settings_views),
         menuMinWidth = 160.dp,
         button = {
-            Row(
-                modifier = Modifier.height(40.dp).padding(start = 16.dp, end = 10.dp),
+            if (iconOnly) Box(Modifier.size(ToolbarControlSize), contentAlignment = Alignment.Center) {
+                Icon(selected.icon, contentDescription = selected.label(weekLabel), tint = WarmInk, modifier = Modifier.size(22.dp))
+            } else Row(
+                modifier = Modifier.height(ToolbarControlSize).padding(start = 16.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -436,20 +491,25 @@ private fun CreateButton(onCreateEvent: () -> Unit, onCreateTask: () -> Unit, sh
     MorphingDropdown(
         expanded = open,
         onDismissRequest = { open = false },
-        buttonShape = RoundedCornerShape(20.dp),
+        buttonShape = RoundedCornerShape(ToolbarControlSize / 2),
         buttonColor = WarmBrown,
         alignEnd = true,
         onClick = { open = true },
-        onClickLabel = stringResource(Res.string.create),
+        onClickLabel = stringResource(Res.string.settings_new_items),
         role = androidx.compose.ui.semantics.Role.Button,
         menuMinWidth = 180.dp,
         button = {
             Row(
-                modifier = Modifier.height(40.dp).padding(start = 12.dp, end = if (showLabel) 16.dp else 12.dp),
+                modifier = Modifier.height(ToolbarControlSize).padding(start = 12.dp, end = if (showLabel) 16.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = onAccent, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = if (showLabel) null else stringResource(Res.string.create),
+                    tint = onAccent,
+                    modifier = Modifier.size(20.dp),
+                )
                 if (showLabel) {
                     Text(
                         stringResource(Res.string.create),
@@ -504,9 +564,10 @@ private fun SearchField(onClick: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(ToolbarControlSize / 2))
                 .background(if (hovered) settingsControlColor().blendWith(WarmInk, 0.05f) else settingsControlColor())
                 .hoverable(interaction)
+                .desktopTooltip(stringResource(Res.string.search))
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

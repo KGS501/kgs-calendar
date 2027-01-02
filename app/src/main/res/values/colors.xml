@@ -1,4 +1,10 @@
 <resources>
     <color name="launcher_bg">#F8FAFD</color>
     <color name="launcher_fg">#2F5AEA</color>
+
+    <!-- Background of the start window: that of the loading screen in the KGS Blue theme. -->
+    <color name="startup_bg_light">#EDF6FF</color>
+    <color name="startup_bg_dark">#101923</color>
+    <color name="startup_bg">@color/startup_bg_light</color>
+    <bool name="startup_light">true</bool>
 </resources>

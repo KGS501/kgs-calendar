@@ -8,6 +8,7 @@ import com.kgs.calendar.data.settings.WidgetWeekSpan
 import com.kgs.calendar.widget.model.MonthCommand
 import com.kgs.calendar.widget.render.WidgetPendingIntents
 import com.kgs.calendar.widget.state.WidgetStateStore
+import java.time.Clock
 import org.robolectric.Shadows.shadowOf
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -19,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Widget state written by earlier app versions must survive the move to [WidgetStateStore]. */
+/** What a widget was paged to, and what is left of the state that earlier app versions wrote. */
 @RunWith(RobolectricTestRunner::class)
 class WidgetStateStoreTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
@@ -31,9 +32,10 @@ class WidgetStateStoreTest {
     }
 
     @Test
-    fun readsMonthNavigationStateWrittenUnderLegacyKeys() {
+    fun aMonthStoredByAnOlderVersionIsForgottenButItsRevisionAndPageGoOn() {
         legacyPreferences.edit()
             .putString("month_11", "2026-03")
+            .putString("month_week_anchor_11", "2026-03-14")
             .putInt("month_page_11", 1)
             .putInt("month_direction_11", -1)
             .putLong("month_revision_11", 42L)
@@ -41,22 +43,60 @@ class WidgetStateStoreTest {
 
         val state = WidgetStateStore(context)
 
-        assertEquals(YearMonth.of(2026, 3), state.month.month(11, fallback = YearMonth.of(2030, 1)))
+        assertEquals(YearMonth.of(2030, 1), state.month.month(11, fallback = YearMonth.of(2030, 1)))
+        assertEquals(null, state.month.snapshot(11)?.weekAnchor)
+        assertEquals(1, state.month.snapshot(11)?.page)
         assertEquals(42L, state.month.revision(11))
-        assertEquals(YearMonth.of(2030, 1), state.month.month(12, fallback = YearMonth.of(2030, 1)))
+        assertEquals(emptySet<Int>(), state.month.away())
 
-        val next = state.month.apply(11, MonthCommand.Next)
-        assertEquals(YearMonth.of(2026, 4), next.month)
+        val next = state.month.apply(11, MonthCommand.Next, at("2026-12-31"))
+        assertEquals(YearMonth.of(2027, 1), next.month)
         assertEquals(43L, next.revision)
-        assertEquals("2026-04", legacyPreferences.getString("month_11", null))
-        assertEquals(43L, legacyPreferences.getLong("month_revision_11", 0L))
+        assertEquals(0, next.page)
+        assertEquals(setOf(11), state.month.away())
+        assertEquals(YearMonth.of(2027, 1), WidgetStateStore(context).month.month(11, fallback = YearMonth.of(2030, 1)))
 
         state.month.clear(11)
-        assertFalse(legacyPreferences.contains("month_11"))
-        assertFalse(legacyPreferences.contains("month_page_11"))
-        assertFalse(legacyPreferences.contains("month_direction_11"))
-        assertFalse(legacyPreferences.contains("month_revision_11"))
+        assertEquals(emptyMap<String, Any>(), legacyPreferences.all)
     }
+
+    @Test
+    fun todayGoesOnWithTheMonth() {
+        val state = WidgetStateStore(context)
+        val december = at("2026-12-31")
+        val spans = listOf(WidgetWeekSpan.FullMonth, WidgetWeekSpan.Two, WidgetWeekSpan.Three, WidgetWeekSpan.Four)
+        for ((id, span) in spans.withIndex()) {
+            fun followsTheClock(how: String) {
+                assertEquals("$span: $how", null, state.month.snapshot(id)?.month)
+                assertEquals("$span: $how", null, state.month.snapshot(id)?.weekAnchor)
+                assertEquals("$span: $how", YearMonth(2027, 1), state.month.month(id, fallback = YearMonth(2027, 1)))
+                assertFalse("$span: $how", id in state.month.away())
+            }
+            state.month.apply(id, MonthCommand.Today, december, span)
+            followsTheClock("today")
+            state.month.apply(id, MonthCommand.Next, december, span)
+            assertTrue("$span", id in state.month.away())
+            state.month.apply(id, MonthCommand.Previous, december, span)
+            followsTheClock("next, previous")
+            state.month.apply(id, MonthCommand.Previous, december, span)
+            state.month.apply(id, MonthCommand.Next, december, span)
+            followsTheClock("previous, next")
+            state.month.apply(id, MonthCommand.Next, december, span)
+            state.month.apply(id, MonthCommand.Today, december, span)
+            followsTheClock("next, today")
+            assertEquals(7L, state.month.revision(id))
+        }
+    }
+
+    @Test
+    fun pagingBackAfterMidnightStillEndsAtTheCurrentWeek() {
+        val state = WidgetStateStore(context)
+        state.month.apply(11, MonthCommand.Next, at("2026-12-31"), WidgetWeekSpan.Two)
+        state.month.apply(11, MonthCommand.Previous, at("2027-01-01"), WidgetWeekSpan.Two)
+        assertEquals(null, state.month.snapshot(11)?.weekAnchor)
+    }
+
+    private fun at(date: String): Clock = Clock.fixed(java.time.Instant.parse("${date}T12:00:00Z"), java.time.ZoneOffset.UTC)
 
     @Test
     fun navigationIntentsKeepDifferentPageSizesIndependent() {
@@ -75,7 +115,7 @@ class WidgetStateStoreTest {
 
     @Test
     fun compactNavigationSurvivesRecreationAndTodayResumesFollowingTheCurrentWeek() {
-        val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-31T12:00:00Z"), java.time.ZoneOffset.UTC)
+        val clock = at("2026-12-31")
         val state = WidgetStateStore(context)
         val first = state.month.apply(11, MonthCommand.Next, clock, WidgetWeekSpan.Two)
         assertEquals(LocalDate(2027, 1, 14), first.weekAnchor)
@@ -93,15 +133,14 @@ class WidgetStateStoreTest {
         restored.month.apply(11, MonthCommand.Next, clock, WidgetWeekSpan.Three)
         val today = restored.month.apply(11, MonthCommand.Today, clock)
         assertEquals(null, today.weekAnchor)
-        assertEquals(YearMonth(2026, 12), today.month)
-        assertFalse(legacyPreferences.contains("month_week_anchor_11"))
+        assertEquals(null, today.month)
         restored.month.apply(11, MonthCommand.Previous, clock, WidgetWeekSpan.Four)
         restored.month.clear(11)
-        assertFalse(legacyPreferences.contains("month_week_anchor_11"))
+        assertEquals(emptyMap<String, Any>(), legacyPreferences.all)
     }
 
     @Test
-    fun readsDayWidgetStateWrittenUnderLegacyKeys() {
+    fun aDayStoredByAnOlderVersionIsForgottenButTheRestIsKept() {
         legacyPreferences.edit()
             .putString("day_7", "2026-10-05")
             .putString("day_initial_scroll_v10_ordered_7", "8")
@@ -111,20 +150,37 @@ class WidgetStateStoreTest {
 
         val state = WidgetStateStore(context)
 
-        assertEquals(LocalDate.of(2026, 10, 5), state.day.day(7, fallback = LocalDate.of(2030, 1, 1)))
+        assertEquals(LocalDate.of(2030, 1, 1), state.day.day(7, fallback = LocalDate.of(2030, 1, 1)))
+        assertEquals(emptySet<Int>(), state.day.away())
         assertTrue(state.day.isInitialized(7))
         assertTrue(state.day.isAllDayExpanded(7))
         assertFalse(state.day.needsInitialScroll(7, startHour = 8))
         assertTrue(state.day.needsInitialScroll(7, startHour = 9))
 
-        state.day.offset(7, 1)
-        assertEquals("2026-10-06", legacyPreferences.getString("day_7", null))
-
         state.day.clear(7)
-        assertFalse(legacyPreferences.contains("day_7"))
-        assertFalse(legacyPreferences.contains("day_initial_scroll_v10_ordered_7"))
-        assertFalse(legacyPreferences.contains("day_initialized_v14_ordered_7"))
-        assertFalse(legacyPreferences.contains("day_all_day_expanded_7"))
+        assertEquals(emptyMap<String, Any>(), legacyPreferences.all)
+    }
+
+    @Test
+    fun todayGoesOnWithTheDay() {
+        val state = WidgetStateStore(context)
+        val old = LocalDate.of(2026, 12, 31)
+        val new = LocalDate.of(2027, 1, 1)
+
+        state.day.offset(7, 1, today = old)
+        assertEquals(new, WidgetStateStore(context).day.day(7, fallback = old))
+        assertEquals(setOf(7), state.day.away())
+        state.day.offset(7, -1, today = old)
+        assertEquals("next, previous", new, state.day.day(7, fallback = new))
+        assertEquals(emptySet<Int>(), state.day.away())
+
+        state.day.offset(7, -3, today = old)
+        assertFalse(state.day.startsAtTop(7))
+        state.day.resetToToday(7)
+        assertEquals("today", new, state.day.day(7, fallback = new))
+        assertTrue(state.day.startsAtTop(7))
+        state.day.markAtTop(7)
+        assertFalse(state.day.startsAtTop(7))
     }
 
     @Test

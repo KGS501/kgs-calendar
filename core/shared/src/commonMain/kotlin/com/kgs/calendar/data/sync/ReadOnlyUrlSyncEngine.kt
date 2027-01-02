@@ -10,6 +10,7 @@ import com.kgs.calendar.data.account.SourceImageKeys
 import com.kgs.calendar.data.account.SourceImageStore
 import com.kgs.calendar.data.ical.IcalCodec
 import com.kgs.calendar.data.ical.IcsCalendarProperties
+import com.kgs.calendar.data.ical.ParsedCalendarComponent
 import com.kgs.calendar.data.local.KgsDatabase
 import com.kgs.calendar.data.local.entity.AccountEntity
 import com.kgs.calendar.data.local.entity.CollectionEntity
@@ -172,9 +173,23 @@ class ReadOnlyUrlSyncEngine internal constructor(
                     .put(FEED_KEY_VERSION_KEY, FEED_KEY_VERSION)
                     .toString(),
             )
-            val components = parsed.mapNotNull { component ->
+            // A feed comes as a whole, however little of it is new. What is here already stays untouched:
+            // writing thousands of items takes long, and everything on the screen would be built again.
+            val states = database.resourceDao().statesIn(collectionHref).associateBy { it.href }
+            val events = database.eventDao().forCollection(collectionHref).associateBy { it.resourceHref }
+            val tasks = database.taskDao().forCollection(collectionHref).associateBy { it.resourceHref }
+            fun isHere(component: ParsedCalendarComponent, href: String): Boolean {
+                val event = events[href]
+                val task = tasks[href]
+                return states[href]?.let { it.syncError == null } == true &&
+                    component.event?.copy(manualColor = event?.manualColor) == event &&
+                    component.task?.copy(manualColor = task?.manualColor) == task
+            }
+            val refreshedResourceHrefs = parsed.mapNotNullTo(mutableSetOf()) { it.event?.resourceHref ?: it.task?.resourceHref }
+            val changed = parsed.mapNotNull { component ->
                 job?.ensureActive()
                 val resourceHref = component.event?.resourceHref ?: component.task?.resourceHref ?: return@mapNotNull null
+                if (isHere(component, resourceHref)) return@mapNotNull null
                 val rawComponent = when {
                     component.event != null -> icalCodec.serializeEvent(component.event)
                     component.task != null -> icalCodec.serializeTask(component.task)
@@ -183,10 +198,8 @@ class ReadOnlyUrlSyncEngine internal constructor(
                 Triple(resourceHref, component, rawComponent)
             }
             localWrites.writeTransaction {
-                database.collectionDao().upsertAll(listOf(collection))
-                val refreshedResourceHrefs = mutableSetOf<String>()
-                components.forEach { (resourceHref, component, rawComponent) ->
-                    refreshedResourceHrefs += resourceHref
+                if (collection != existing) database.collectionDao().upsertAll(listOf(collection))
+                changed.forEach { (resourceHref, component, rawComponent) ->
                     localWrites.upsertLocalResource(collection.href, resourceHref, null, component.componentType, component.uid, rawComponent)
                     component.event?.let {
                         val current = database.eventDao().byResource(resourceHref)
@@ -199,7 +212,7 @@ class ReadOnlyUrlSyncEngine internal constructor(
                         database.taskDao().upsert(it.copy(manualColor = current?.manualColor))
                     }
                 }
-                database.resourceDao().forCollection(collection.href)
+                database.resourceDao().statesIn(collection.href)
                     .filterNot { it.href in refreshedResourceHrefs }
                     .forEach { stale ->
                         database.eventDao().deleteByResource(stale.href)

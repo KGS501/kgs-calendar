@@ -138,6 +138,26 @@ class CalDavSyncRepositoryTest {
     }
 
     @Test
+    fun syncWithoutNewsWritesNothingTheAppShows() = runTest {
+        seedRemote()
+        harness.addSyncedCalDavAccount()
+        // The first sync after that one settles the calendars' details.
+        repository.syncNow()
+
+        assertEquals(0, harness.writesDuring("collections", "events", "tasks", "calendar_resources") { repository.syncNow() })
+    }
+
+    @Test
+    fun manyNewItemsAllArrive() = runTest {
+        repeat(230) { server.putRemote(server.eventsHref, "event-$it.ics", SampleIcs.event("event-$it", "Event $it")) }
+
+        harness.addSyncedCalDavAccount()
+
+        assertEquals((0 until 230).map { "Event $it" }.toSet(), harness.eventsIn(server.eventsHref).map { it.title }.toSet())
+        assertEquals(5, server.requests("REPORT").count { "calendar-multiget" in it.body && it.path == server.eventsHref })
+    }
+
+    @Test
     fun incrementalSyncBatchesLargeChangesWithoutDroppingTheTail() = runTest {
         harness.addSyncedCalDavAccount()
         server.clearRequests()
@@ -149,7 +169,8 @@ class CalDavSyncRepositoryTest {
         val batches = server.requests("REPORT").filter { "calendar-multiget" in it.body }
         val href = Regex("<d:href>(.*?)</d:href>")
         val requested = batches.map { batch -> href.findAll(batch.body).map { it.groupValues[1] }.toList() }
-        assertEquals(listOf(50, 50, 50, 50, 50, 50, 1), requested.map { it.size })
+        // Several are on their way at once, so they can arrive in any order.
+        assertEquals(listOf(50, 50, 50, 50, 50, 50, 1), requested.map { it.size }.sortedDescending())
         assertEquals(uids.map { "${server.eventsHref}$it.ics" }.sorted(), requested.flatten().sorted())
         assertEquals(uids.sorted(), harness.database.eventDao().forCollection(server.eventsHref).map { it.uid }.sorted())
     }

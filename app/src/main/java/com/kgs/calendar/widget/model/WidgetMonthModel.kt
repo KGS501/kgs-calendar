@@ -148,6 +148,7 @@ internal object WidgetMonthModel {
                             fadesFromPrevious = fadesFromPrevious,
                             fadesToNext = fadesToNext,
                             completed = segment.candidate.completed,
+                            eventStatus = segment.candidate.eventStatus,
                         )
                         day = day.plusDays(1)
                     }
@@ -234,6 +235,8 @@ internal data class WidgetMonthCandidate(
     val start: LocalDate,
     val end: LocalDate,
     val completed: Boolean,
+    /** iCalendar STATUS of an event, null for tasks. */
+    val eventStatus: String? = null,
 ) {
     val spanDays: Long = ChronoUnit.DAYS.between(start, end).coerceAtLeast(0) + 1
 }
@@ -249,6 +252,7 @@ internal data class WidgetMonthItem(
     val fadesFromPrevious: Boolean,
     val fadesToNext: Boolean,
     val completed: Boolean,
+    val eventStatus: String? = null,
 )
 
 internal data class WidgetMonthWeekSegment(

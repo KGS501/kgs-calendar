@@ -46,7 +46,7 @@ internal data class PreparedMultiWidgetRender(
 ) {
     fun atSize(target: WidgetSize): PreparedMultiWidgetRender {
         val available = (target.heightDp - com.kgs.calendar.widget.WIDGET_MULTI_CONTENT_PADDING_DP).coerceAtLeast(2)
-        val percent = com.kgs.calendar.data.settings.SettingsStore.normalizeMultiWidgetMonthPercent(settings.multiWidgetMonthPercent)
+        val percent = settings.multiMonthPercent()
         val height = ((available * percent + 50) / 100).coerceIn(1, available - 1)
         return copy(
             size = target,

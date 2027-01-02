@@ -54,7 +54,7 @@ class CalendarShellUiState(
         private set
     var overdueTasksExpanded by mutableStateOf(false)
 
-    /** The desktop's year view, shown instead of the selected view; Android has none. */
+    /** The desktop's year view, shown instead of the selected view; phones and tablets have none. */
     var yearViewOpen by mutableStateOf(false)
 
     /**
@@ -62,6 +62,9 @@ class CalendarShellUiState(
      * a new one starts with today's month in the middle.
      */
     var yearViewScroll: YearViewScroll? = null
+
+    /** Where the calendar's search button is, in the root: on tablets the search grows out of it. */
+    var searchButtonBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
 
     /** A date the shown view should move to, from outside it (the desktop toolbar and keys). */
     var dateRequest by mutableStateOf<DateRequest?>(null)
@@ -80,6 +83,15 @@ class CalendarShellUiState(
     }
     private var creationSheetState by mutableStateOf<CreationSheet?>(null)
 
+    /** The time the open editor started with, and whether it took over input from another one. */
+    private var openedSchedule: EditorScheduleState? = null
+    private var carriesInput = false
+
+    /** Whether the open editor holds anything the user entered that isn't saved yet. */
+    val editorHasInput: Boolean
+        get() = creationSheet != null &&
+            (carriesInput || editorSchedule != openedSchedule || editorDraftId?.let(editorDrafts::hasInput) == true)
+
     /** Every editor that opens starts a new draft in [editorDrafts]; closing one ends its draft. */
     var creationSheet: CreationSheet?
         get() = creationSheetState
@@ -87,6 +99,9 @@ class CalendarShellUiState(
             if (value == creationSheetState) return
             editorDraftId?.let(editorDrafts::discard)
             editorDraftId = value?.let { editorDrafts.newDraft() }
+            openedSchedule = editorSchedule
+            carriesInput = false
+            pageOpenedOverEditor = false
             creationSheetState = value
         }
 
@@ -145,7 +160,7 @@ class CalendarShellUiState(
         get() = transferDraftState
         private set(value) {
             transferDraftState = value
-            editorDraftId?.let { editorDrafts.put(it, TransferDraftKey, value?.toSaveable()) }
+            editorDraftId?.let { editorDrafts.putInitial(it, TransferDraftKey, value?.toSaveable()) }
         }
     var creationCollapseRequest by mutableStateOf(0)
         private set
@@ -171,6 +186,25 @@ class CalendarShellUiState(
         get() = createMenuOpen || searchOpen || drawerOpen || taskDrawerOpen ||
             completedTasksOpen || settingsOpen || problemsOpen || trashOpen || editingCollection != null ||
             detailSheet != null || creationSheet != null
+
+    /**
+     * Whether something covers the calendar, so that its keys rest. The floating windows of an item and
+     * of an editor stand beside it.
+     */
+    val calendarCovered: Boolean
+        get() = createMenuOpen || searchOpen || drawerOpen || taskDrawerOpen || completedTasksOpen || settingsOpen ||
+            problemsOpen || trashOpen || editingCollection != null || editingGroupKey != null ||
+            recurringSaveRequest != null || hiddenSaveNotice != null
+
+    /** Whether the settings have finished growing in and cover the window. */
+    var settingsSettled by mutableStateOf(false)
+
+    /**
+     * Whether a page hides every part of the calendar, so that the calendar need not be drawn. It
+     * is false from the moment the page starts to leave.
+     */
+    val calendarHidden: Boolean
+        get() = problemsOpen || trashOpen || completedTasksOpen || settingsOpen && settingsSettled
 
     val canNavigateBack: Boolean
         get() = anyOverlayOpen || viewHistory.isNotEmpty()
@@ -229,7 +263,12 @@ class CalendarShellUiState(
         drawerOpen = false
     }
 
+    /** Whether the search or the task list was opened while an editor was open, and is what back closes first. */
+    var pageOpenedOverEditor by mutableStateOf(false)
+        private set
+
     fun openSearch() {
+        pageOpenedOverEditor = creationSheet != null
         drawerOpen = false
         taskDrawerOpen = false
         createMenuOpen = false
@@ -239,17 +278,20 @@ class CalendarShellUiState(
     /** Only hides the overlay; clearing the query is left to the caller. */
     fun closeSearch() {
         searchOpen = false
+        pageOpenedOverEditor = false
     }
 
     fun openTaskDrawer() {
         drawerOpen = false
         searchOpen = false
         createMenuOpen = false
+        pageOpenedOverEditor = creationSheet != null
         taskDrawerOpen = true
     }
 
     fun closeTaskDrawer() {
         taskDrawerOpen = false
+        pageOpenedOverEditor = false
     }
 
     fun openCompletedTasks() {
@@ -349,7 +391,10 @@ class CalendarShellUiState(
         if (prefill != null) creationSheet = null
         openCreation(CreationSheet.EventFull, schedule, wireframeColor)
         // Set once the sheet (and with it the draft that stores the prefill) exists.
-        if (prefill != null) editorTransferDraft = prefill
+        if (prefill != null) {
+            editorTransferDraft = prefill
+            carriesInput = true
+        }
     }
 
     /** [origin] is where "new task" was tapped: the create button or the task sidebar. */
@@ -386,12 +431,14 @@ class CalendarShellUiState(
         // Only reachable with a detail open in the tabletop posture, where the calendar below stays usable.
         detailSheet = null
         detailTaskStack.clear()
+        val untouched = !editorHasInput
         editorWireframeMode = true
         if (creationSheet != null) creationCollapseRequest++
         editorSchedule = editorSchedule.applyTimelineChange(preview)
         draftWireframeColor = wireframeColor
         editorTransferDraft = null
         creationSheet = CreationSheet.EventLow
+        if (untouched) openedSchedule = editorSchedule
         creationBookPane = bookPaneFor(SheetOrigin.Calendar)
     }
 
@@ -444,9 +491,12 @@ class CalendarShellUiState(
         conversion: ConversionSource?,
         today: LocalDate,
     ) {
+        val hadInput = editorHasInput
         creationSheet = target
         editorTransferDraft = transfer
         editorSchedule = transfer.transferredSchedule(editorSchedule, today)
+        openedSchedule = editorSchedule
+        carriesInput = hadInput
         conversionSource = conversion
     }
 

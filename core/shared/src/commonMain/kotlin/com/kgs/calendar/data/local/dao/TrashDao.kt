@@ -31,6 +31,18 @@ interface TrashDao {
     @Upsert
     suspend fun upsert(item: TrashedItemEntity): Long
 
+    /**
+     * Points the parts deleted from the series at [oldResourceHref] to where the user moved or restored
+     * it. Their own calendar stays as it is: a part that can't rejoin the series goes back there.
+     */
+    @Query(
+        """
+        UPDATE trashed_items SET uid = :uid, resourceHref = :resourceHref
+        WHERE resourceHref = :oldResourceHref AND scope != 'all'
+        """,
+    )
+    suspend fun relinkSeriesParts(oldResourceHref: String, uid: String, resourceHref: String)
+
     @Query("DELETE FROM trashed_items WHERE id = :id")
     suspend fun delete(id: Long)
 

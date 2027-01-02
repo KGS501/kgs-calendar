@@ -24,7 +24,16 @@ import com.kgs.calendar.widget.model.WidgetMonthWeekSegment
 import com.kgs.calendar.widget.model.WidgetRenderSettings
 import com.kgs.calendar.widget.model.monthBottomFadeSegments
 import com.kgs.calendar.widget.model.monthWeekSegments
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_GREY
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_TEXT_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_COMPLETED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WidgetEventLook
 import com.kgs.calendar.widget.theme.WidgetPalette
+import com.kgs.calendar.widget.theme.greyedOut
+import com.kgs.calendar.widget.theme.monthChipDashedRes
+import com.kgs.calendar.widget.theme.struckThrough
+import com.kgs.calendar.widget.theme.withAlpha
 import com.kgs.calendar.widget.theme.cellBottomFadeRes
 import com.kgs.calendar.widget.theme.monthBottomFadeSpanLayout
 import com.kgs.calendar.widget.theme.monthChipMaskRes
@@ -42,6 +51,7 @@ internal class WidgetMonthPageBinder(
 ) {
     private val packageName = context.packageName
     private val intents = WidgetPendingIntents(context)
+    private val fontScale = context.resources.configuration.fontScale
 
     fun bindMonthPage(
         views: RemoteViews,
@@ -131,13 +141,36 @@ internal class WidgetMonthPageBinder(
                 val span = segment.columnSpan.coerceIn(1, 7)
                 val chip = RemoteViews(packageName, monthSpanChipLayout(span))
                 val style = segment.item.color.monthChipStyle()
+                // Match MonthPillChip: tentative is a dashed outline, cancelled and completed are
+                // faint and grey, and cancelled text is struck through.
+                val look = WidgetEventLook.of(segment.item.eventStatus)
+                val faded = look == WidgetEventLook.Cancelled || segment.item.completed
                 chip.setImageViewResource(
                     R.id.widget_month_span_chip_background,
-                    segment.item.monthChipMaskRes(),
+                    if (look == WidgetEventLook.Tentative) segment.item.monthChipDashedRes() else segment.item.monthChipMaskRes(),
                 )
-                chip.setInt(R.id.widget_month_span_chip_background, "setColorFilter", style.fillColor)
-                chip.setTextViewText(R.id.widget_month_span_chip_text, segment.title)
-                chip.setTextColor(R.id.widget_month_span_chip_text, style.textColor)
+                chip.setInt(
+                    R.id.widget_month_span_chip_background, "setColorFilter",
+                    if (faded) style.fillColor.greyedOut(WIDGET_CANCELLED_GREY) else style.fillColor,
+                )
+                if (faded) {
+                    chip.setInt(
+                        R.id.widget_month_span_chip_background, "setImageAlpha",
+                        if (look == WidgetEventLook.Cancelled) WIDGET_CANCELLED_IMAGE_ALPHA else WIDGET_COMPLETED_IMAGE_ALPHA,
+                    )
+                }
+                chip.setTextViewText(
+                    R.id.widget_month_span_chip_text,
+                    segment.title.struckThrough(look == WidgetEventLook.Cancelled),
+                )
+                when {
+                    look == WidgetEventLook.Cancelled -> chip.widgetDerivedColor(
+                        R.id.widget_month_span_chip_text, "setTextColor", palette,
+                    ) { it.text.withAlpha(WIDGET_CANCELLED_TEXT_ALPHA) }
+                    look == WidgetEventLook.Tentative || faded ->
+                        chip.widgetTextColor(R.id.widget_month_span_chip_text, palette, palette.text)
+                    else -> chip.setTextColor(R.id.widget_month_span_chip_text, style.textColor)
+                }
                 chip.setTextViewTextSize(
                     R.id.widget_month_span_chip_text,
                     TypedValue.COMPLEX_UNIT_SP,
@@ -289,6 +322,8 @@ internal class WidgetMonthPageBinder(
             views.setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$textOverflowCount", isToday))
             views.widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
+        // The same padding on every day keeps the numbers aligned.
+        if (!renderSpec.usesDotCells) views.setDayRowPadding(renderSpec.dayRowPaddingDp(textOverflowCount, fontScale))
         val dayPendingIntent = intents.openAppPendingIntent(KgsWidgetKind.Day, dayPendingIntentRequestCode(appWidgetId, cell.date), cell.date, clearTask = true)
         views.setOnClickPendingIntent(R.id.widget_month_day_root, dayPendingIntent)
         views.setOnClickPendingIntent(R.id.widget_month_day_text, dayPendingIntent)
@@ -336,7 +371,9 @@ internal class WidgetMonthPageBinder(
             R.id.widget_month_dot_10,
         )
         val sortedItems = cell.items.sortedBy { it.lane }
-        val rowCounts = renderSpec.miniDotRowCountsFor(cell.totalItemCount)
+        // Cells too narrow for "23 +4" show the count on its own line instead of over the day number.
+        val overflowBelow = renderSpec.showsOverflowBelow(cell.totalItemCount, fontScale)
+        val rowCounts = renderSpec.miniDotRowCountsFor(cell.totalItemCount, overflowBelow)
         val visibleCount = minOf(sortedItems.size, rowCounts.first + rowCounts.second)
         val rowBreak = minOf(rowCounts.first, visibleCount)
         val secondRowVisibleCount = (visibleCount - rowBreak).coerceAtLeast(0)
@@ -344,14 +381,14 @@ internal class WidgetMonthPageBinder(
             val id = dotIds[index]
             val item = sortedItems[index]
             setViewVisibility(id, View.VISIBLE)
-            setImageViewBitmap(id, monthDotBitmap(context, item.color))
+            setImageViewBitmap(id, monthDotBitmap(context, item.color, WidgetEventLook.of(item.eventStatus), item.completed))
         }
         for (index in 0 until secondRowVisibleCount) {
             val id = dotIds[WIDGET_MONTH_DOTS_PER_ROW + index]
             val itemIndex = rowBreak + index
             val item = sortedItems[itemIndex]
             setViewVisibility(id, View.VISIBLE)
-            setImageViewBitmap(id, monthDotBitmap(context, item.color))
+            setImageViewBitmap(id, monthDotBitmap(context, item.color, WidgetEventLook.of(item.eventStatus), item.completed))
         }
         val hidden = (cell.totalItemCount - visibleCount).coerceAtLeast(0)
         if (rowBreak > 0) {
@@ -361,10 +398,18 @@ internal class WidgetMonthPageBinder(
             setViewVisibility(R.id.widget_month_dot_row_2, View.VISIBLE)
         }
         if (renderSpec.showMiniOverflow(hidden)) {
-            setViewVisibility(R.id.widget_month_overflow_text, View.VISIBLE)
-            setTextViewText(R.id.widget_month_overflow_text, monthTodayLabel("+$hidden", isToday))
-            widgetTextColor(R.id.widget_month_overflow_text, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
+            val overflowId = if (overflowBelow) R.id.widget_month_overflow_below else R.id.widget_month_overflow_text
+            setViewVisibility(overflowId, View.VISIBLE)
+            setTextViewText(overflowId, monthTodayLabel("+$hidden", isToday))
+            widgetTextColor(overflowId, palette, if (isToday) palette.monthTodayTextColor else palette.muted)
         }
+    }
+
+    private fun RemoteViews.setDayRowPadding(paddingDp: Float) {
+        val outer = context.dpToPx(paddingDp).roundToInt()
+        val inner = context.dpToPx(1)
+        setViewPadding(R.id.widget_month_day_text, outer, 0, inner, 0)
+        setViewPadding(R.id.widget_month_overflow_text, inner, 0, outer, 0)
     }
 
     private fun RemoteViews.bindTextMonthCell(

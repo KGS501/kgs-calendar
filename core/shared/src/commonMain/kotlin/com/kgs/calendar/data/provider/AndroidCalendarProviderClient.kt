@@ -34,6 +34,17 @@ interface AndroidCalendarProviderClient {
         allDay: Boolean,
     )
 
+    /**
+     * Takes back the deletion of the date at [occurrenceStartMillis] of the series [eventId].
+     * [occurrence] is that date as an event, for calendars that only take it back as a changed date.
+     */
+    suspend fun restoreRecurringInstance(
+        eventId: Long,
+        calendarId: Long,
+        occurrenceStartMillis: Long,
+        occurrence: EventEntity,
+    ): RestoredInstance = RestoredInstance.Unsupported
+
     fun toEntity(event: AndroidProviderEvent, collectionHref: String, color: Int, manualColor: Int? = null): EventEntity
 
     fun calendarHref(calendarId: Long): String = "$ANDROID_CALENDAR_PREFIX$calendarId"
@@ -68,6 +79,18 @@ interface AndroidCalendarProviderClient {
         override fun toEntity(event: AndroidProviderEvent, collectionHref: String, color: Int, manualColor: Int?): EventEntity =
             error("No device calendars on this platform.")
     }
+}
+
+/** Outcome of [AndroidCalendarProviderClient.restoreRecurringInstance]. */
+sealed interface RestoredInstance {
+    /** The date is one of the series again. */
+    data object InSeries : RestoredInstance
+
+    /** The date is back as the series' changed date [eventId], which is listed as an event of its own. */
+    data class AsChangedDate(val eventId: Long) : RestoredInstance
+
+    /** The system calendar can't take a deletion back. */
+    data object Unsupported : RestoredInstance
 }
 
 /** CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR */

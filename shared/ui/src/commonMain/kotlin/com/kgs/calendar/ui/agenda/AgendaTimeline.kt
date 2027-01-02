@@ -1,9 +1,14 @@
 package com.kgs.calendar.ui.agenda
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.kgs.calendar.ui.scrollEdges
+import com.kgs.calendar.ui.MotionMedium
+import com.kgs.calendar.ui.MotionStandard
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.time.ZoneId
-import com.kgs.calendar.ui.model.isOngoingOn
+import com.kgs.calendar.ui.model.agendaTasks
+import com.kgs.calendar.ui.model.agendaDisplayMillis
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.overscroll
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.foundation.withoutVisualEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,19 +59,19 @@ import com.kgs.calendar.ui.AgendaVisibleHeaderItem
 import com.kgs.calendar.ui.CalendarSearchResult
 import com.kgs.calendar.ui.CalendarSearchResultRow
 import com.kgs.calendar.ui.DetailSheet
+import com.kgs.calendar.ui.LocalAgendaMeasures
 import com.kgs.calendar.ui.SearchPastFutureDivider
 import com.kgs.calendar.ui.agendaStickyHeaderViewport
 import com.kgs.calendar.ui.buildAgendaEventResults
+import com.kgs.calendar.ui.rememberAgendaMeasures
 import com.kgs.calendar.ui.rememberTaskHierarchyPresentation
 import com.kgs.calendar.ui.resolvedAgendaDateStackHeight
 import com.kgs.calendar.ui.resolvedAgendaDatePushDistance
 import com.kgs.calendar.ui.stableKey
-import com.kgs.calendar.ui.layout.ListContentMaxWidth
+import com.kgs.calendar.ui.layout.agendaMaxWidth
 import com.kgs.calendar.ui.layout.centeredContentPadding
 import com.kgs.calendar.ui.layout.centeredMaxWidth
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
-import com.kgs.calendar.ui.layout.largeScreenMaxWidth
-import com.kgs.calendar.ui.model.agendaSortMillis
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -94,11 +102,15 @@ fun AgendaTimeline(
     onLoadLater: () -> Unit,
     modifier: Modifier = Modifier,
     headerTopSpacing: Dp = 0.dp,
+    scheduledTasks: List<TaskEntity> = emptyList(),
+    missedOccurrences: List<TaskEntity> = emptyList(),
 ) {
     val snapshot by produceState<AgendaTimelineSnapshot?>(
         initialValue = null,
         events,
         tasks,
+        scheduledTasks,
+        missedOccurrences,
         loadedRange,
         navigationRequest.date,
         today,
@@ -107,20 +119,23 @@ fun AgendaTimeline(
     ) {
         val range = loadedRange ?: return@produceState
         value = withContext(Dispatchers.Default) {
+            val zone = ZoneId.systemDefault()
+            val inRange = range.contains(today)
+            val visibleTasks = if (inRange) {
+                agendaTasks(tasks, scheduledTasks, missedOccurrences, today, zone)
+            } else tasks
             val results = buildList<CalendarSearchResult> {
-                addAll(buildAgendaEventResults(events, tasks))
-                tasks.asSequence()
-                    .filter { it.agendaSortMillis() != null }
-                    .map { CalendarSearchResult.TaskItem(it) }
-                    .forEach(::add)
+                addAll(buildAgendaEventResults(events, visibleTasks, today.takeIf { inRange }))
+                for (task in visibleTasks) {
+                    val time = if (inRange) task.agendaDisplayMillis(today, zone) else task.startAtMillis ?: task.dueAtMillis
+                    if (time != null) add(CalendarSearchResult.TaskItem(task, time))
+                }
             }
             val entries = results.map { result ->
-                // An open task that began earlier and is still running is today's work, not the past's.
-                val ongoingSince = (result as? CalendarSearchResult.TaskItem)?.task?.takeIf { it.isOngoingOn(today) }
                 AgendaTimelineEntry(
                     key = result.stableKey(),
-                    date = if (ongoingSince != null) today else result.date,
-                    sortMillis = if (ongoingSince != null) today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() else result.sortMillis,
+                    date = result.date,
+                    sortMillis = result.sortMillis,
                     value = result,
                 )
             }
@@ -241,10 +256,12 @@ fun AgendaTimeline(
             }
     }
 
+    val measures = rememberAgendaMeasures()
     val headerViewport: State<AgendaStickyHeaderViewport?> = remember(
         listState,
         plan?.headerSignals,
         density,
+        measures,
     ) {
         derivedStateOf {
             val signals = plan?.headerSignals ?: return@derivedStateOf null
@@ -257,33 +274,41 @@ fun AgendaTimeline(
                 },
                 firstVisibleItemIndex = layout.visibleItemsInfo.firstOrNull()?.index ?: 0,
                 viewportStartOffset = layout.viewportStartOffset,
+                dayPinInset = (-layout.viewportStartOffset).coerceAtLeast(0),
                 informationContentTopInset = with(density) { 5.dp.roundToPx() },
                 dayElementHeight = with(density) {
                     resolvedAgendaDatePushDistance(density.fontScale).roundToPx()
                 },
-                informationElementHeight = with(density) { 22.dp.roundToPx() },
+                informationElementHeight = with(density) { measures.headerLineHeight.roundToPx() },
             )
         }
     }
     val taskHierarchy = rememberTaskHierarchyPresentation(emptyList(), expandedByDefault = false)
 
-    val listMaxWidth = largeScreenMaxWidth(ListContentMaxWidth)
+    val listMaxWidth = agendaMaxWidth()
     // The list spans its pane so it scrolls from anywhere; its content stays centred on wide screens.
     // The pane can be narrower than the window (the desktop's sidebars), so it measures itself.
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // One stretch layer for the scrolling rows and their floating date header.
+    val stretch = rememberOverscrollEffect()
+    val scrollInput = remember(stretch) { stretch?.withoutVisualEffect() }
+    CompositionLocalProvider(LocalAgendaMeasures provides measures) {
+    BoxWithConstraints(modifier.fillMaxSize().overscroll(stretch)) {
     val listSidePadding = centeredContentPadding(
         availableWidth = maxWidth,
         maxWidth = listMaxWidth,
         basePadding = 18.dp,
     )
         LazyColumn(
+            overscrollEffect = scrollInput,
             state = listState,
-            modifier = Modifier
+            modifier = Modifier.scrollEdges(listState)
                 .fillMaxSize()
                 .testTag("agenda-timeline-list"),
             contentPadding = PaddingValues(
                 start = listSidePadding,
-                top = agendaDateStackHeight + 16.dp + headerTopSpacing,
+                // scrollToItem places the target after this padding. Keep the
+                // previous divider entirely behind the opaque month band.
+                top = measures.headerHeight + 6.dp + headerTopSpacing,
                 end = listSidePadding,
                 bottom = 20.dp,
             ),
@@ -297,6 +322,7 @@ fun AgendaTimeline(
             ) { row ->
                 Box(
                     modifier = Modifier
+                        .animateItem(placementSpec = tween(MotionMedium, easing = MotionStandard))
                         .fillMaxWidth()
                         .testTag("agenda-row-${row.stableKey}"),
                 ) {
@@ -314,7 +340,8 @@ fun AgendaTimeline(
                                     .fillMaxWidth()
                                     // As tall as the date beside it, so the next day starts below it.
                                     .heightIn(min = agendaDateStackHeight)
-                                    .padding(start = 62.dp, top = 18.dp),
+                                    // In line with the text on the cards.
+                                    .padding(start = measures.dateWidth + 24.dp, top = 18.dp),
                                 style = androidx.compose.ui.text.TextStyle(
                                     fontFamily = LocalAppFontFamily.current,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -352,6 +379,7 @@ fun AgendaTimeline(
                 .align(Alignment.TopCenter)
                 .centeredMaxWidth(listMaxWidth),
         )
+    }
     }
 }
 

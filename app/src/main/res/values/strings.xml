@@ -502,8 +502,8 @@
     <string name="times_count">%1$s times</string>
     <string name="until">until %1$s</string>
     <string name="truly_delete">Really delete?</string>
-    <string name="only_this_deleted">Only this event will be deleted. This action cannot be undone.</string>
-    <string name="this_and_following_deleted">This and all following events will be deleted. This action cannot be undone.</string>
+    <string name="only_this_deleted">Only this event will be deleted. You can restore it from Recently deleted in the settings for %1$d days.</string>
+    <string name="this_and_following_deleted">This and all following events will be deleted. You can restore them from Recently deleted in the settings for %1$d days.</string>
     <string name="event_belongs_to_series_delete">This event belongs to a series. What do you want to delete?</string>
     <string name="edit_series_body">%1$s belongs to a series. Which occurrences should be changed?</string>
     <string name="source_remove">Remove source</string>
@@ -589,6 +589,8 @@
     <string name="widget_day_description">Today view from KGS Calendar.</string>
     <string name="widgets">Widgets</string>
     <string name="widget_settings_summary">Home screen widgets</string>
+    <string name="tasks_widget_planned">Planned</string>
+    <string name="tasks_widget_unplanned">Unplanned</string>
     <string name="tasks_widget_display">Displayed tasks</string>
     <string name="tasks_widget_sort">Sort order</string>
     <string name="tasks_widget_plus_action">Plus button</string>
@@ -633,7 +635,7 @@
     <string name="recently_deleted">Recently deleted</string>
     <string name="recently_deleted_empty_title">Nothing here</string>
     <string name="recently_deleted_empty_body">Deleted events and tasks stay here for %1$d days, or as long as your Nextcloud server keeps them.</string>
-    <string name="recently_deleted_help">Items are removed for good after %1$d days, or when the retention of your Nextcloud server runs out. Single deleted occurrences of a series are not kept.</string>
+    <string name="recently_deleted_help">Items are removed for good after %1$d days, or when the retention of your Nextcloud server runs out.</string>
     <string name="trash_deleted_on">Deleted %1$s</string>
     <string name="restore">Restore</string>
     <string name="delete_permanently">Delete permanently</string>
@@ -672,6 +674,8 @@
     </plurals>
     <string name="trash_expires_today">Removed for good today</string>
     <string name="trash_in_nextcloud_trash_bin">Nextcloud trash bin</string>
+    <string name="trash_single_date">A single date of a repeating event</string>
+    <string name="trash_following_dates">This and all following dates of a repeating event</string>
     <string name="trash_from_calendar">From %1$s</string>
     <string name="delete_permanently_failed_title">Can’t delete permanently</string>
     <string name="delete_permanently_failed_server_refused">The server refused to delete “%1$s” permanently (HTTP %2$d). Its calendar may be shared with you read-only. It stays in Recently deleted.</string>

@@ -35,9 +35,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.LayoutDirection
 import com.kgs.calendar.ui.*
+import com.kgs.calendar.ui.dismissArea
+import com.kgs.calendar.ui.layout.sideCutout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,6 +56,7 @@ import kotlin.random.Random
 fun SharedDrawerSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    expanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val drawerProgress by animateFloatAsState(
@@ -59,8 +64,10 @@ fun SharedDrawerSheet(
         animationSpec = tween(if (visible) 135 else 115, easing = if (visible) MotionStandard else MotionStandardAccelerate),
         label = "drawerProgress",
     )
-    val quietInteraction = remember { MutableInteractionSource() }
-    val drawerWidth = 292.dp
+    val contentWidth by androidx.compose.animation.core.animateDpAsState(
+        if (expanded) 460.dp else 292.dp, label = "sidebarWidth",
+    )
+    val drawerWidth = contentWidth + WindowInsets.sideCutout.asPaddingValues().calculateLeftPadding(LayoutDirection.Ltr)
     val drawerWidthPx = with(LocalDensity.current) { drawerWidth.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     val effectiveProgress = (drawerProgress + dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)
@@ -72,7 +79,7 @@ fun SharedDrawerSheet(
         if (effectiveProgress > 0.01f) {
             Box(
                 Modifier.fillMaxSize().alpha(effectiveProgress).background(Color.Black.copy(alpha = 0.58f))
-                    .clickable(interactionSource = quietInteraction, indication = null, onClick = onDismiss),
+                    .dismissArea(onDismiss = onDismiss),
             )
         }
         // Stays composed while closed, so opening it doesn't build its whole content again (calendar
@@ -104,22 +111,16 @@ fun SharedDrawerSheet(
             shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp),
             color = MaterialTheme.colorScheme.background,
             shadowElevation = 0.dp,
-            content = content,
-        )
+        ) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.sideCutout.only(WindowInsetsSides.Left))) { content() }
+        }
     }
 }
 
-/** Logo and app name at the top of the drawer. */
+/** The app's name at the top of the drawer. */
 @Composable
-fun SharedDrawerHeader(appName: String) {
-    Row(
-        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        KgsLogoBurstButton(contentDescription = appName)
-        Text(appName, fontSize = 22.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, color = WarmInk)
-    }
+fun SharedDrawerHeader() {
+    KgsWordmarkButton(Modifier.padding(horizontal = 32.dp, vertical = 20.dp), height = 20.dp)
 }
 
 @Composable
@@ -177,9 +178,9 @@ fun SharedDrawerActionRow(label: String, icon: ImageVector, onClick: () -> Unit,
 
 private data class LogoParticleSpec(val angle: Float, val distance: Float, val radius: Float, val delay: Float, val colorSlot: Int)
 
-/** The app logo; a tap sets off a short burst of particles. */
+/** The app's name, up to [height] tall or as wide as there is room; a tap sets off a short burst of particles around the K. */
 @Composable
-fun KgsLogoBurstButton(contentDescription: String?) {
+internal fun KgsWordmarkButton(modifier: Modifier = Modifier, height: Dp) {
     val scope = rememberCoroutineScope()
     val burstProgress = remember { Animatable(1f) }
     var burstJob by remember { mutableStateOf<Job?>(null) }
@@ -197,13 +198,11 @@ fun KgsLogoBurstButton(contentDescription: String?) {
     }
     val progress = burstProgress.value
     val pop = sin(progress.toDouble() * PI).toFloat().coerceAtLeast(0f)
-    val logoScale = 1f + pop * 0.18f
-    val logoRotation = sin(progress.toDouble() * PI * 2.2).toFloat() * 9f * (1f - progress)
+    val logoScale = 1f + pop * 0.08f
     val particleColors = listOf(WarmBrown, WarmPeach, Color(0xFFFFD166), Color(0xFF7BDFF2))
     val ringColor = WarmBrown
     Box(
-        modifier = Modifier
-            .size(58.dp)
+        modifier = modifier
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 burstJob?.cancel()
                 burstJob = scope.launch {
@@ -216,7 +215,8 @@ fun KgsLogoBurstButton(contentDescription: String?) {
     ) {
         Canvas(Modifier.matchParentSize()) {
             if (progress < 1f) {
-                val center = Offset(size.width / 2f, size.height / 2f)
+                // The middle of the K.
+                val center = Offset(size.height / 2f, size.height / 2f)
                 drawCircle(
                     color = ringColor.copy(alpha = (1f - progress) * 0.34f),
                     radius = 15.dp.toPx() + 17.dp.toPx() * progress,
@@ -239,13 +239,10 @@ fun KgsLogoBurstButton(contentDescription: String?) {
                 }
             }
         }
-        // The app icon's look: solid white shapes in the blue calendar.
-        com.kgs.calendar.ui.KgsAppLogo(
-            contentDescription = contentDescription,
-            modifier = Modifier.size(42.dp).graphicsLayer {
+        KgsWordmark(
+            Modifier.heightIn(max = height).graphicsLayer {
                 scaleX = logoScale
                 scaleY = logoScale
-                rotationZ = logoRotation
             },
         )
     }

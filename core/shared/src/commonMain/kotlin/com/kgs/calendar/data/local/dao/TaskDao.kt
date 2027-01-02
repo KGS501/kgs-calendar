@@ -256,6 +256,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE resourceHref = :resourceHref")
     suspend fun byResource(resourceHref: String): TaskEntity?
 
+    @Query("SELECT * FROM tasks WHERE collectionHref = :collectionHref")
+    suspend fun forCollection(collectionHref: String): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE collectionHref = :collectionHref AND uid = :uid LIMIT 1")
     suspend fun byUidInCollection(collectionHref: String, uid: String): TaskEntity?
 
@@ -282,6 +285,7 @@ interface TaskDao {
     @Query("DELETE FROM tasks WHERE resourceHref = :resourceHref")
     suspend fun deleteByResource(resourceHref: String)
 
-    @Query("UPDATE tasks SET color = :color WHERE collectionHref = :collectionHref")
+    /** Only writes rows that change: any other write would have every list of the app read and built again. */
+    @Query("UPDATE tasks SET color = :color WHERE collectionHref = :collectionHref AND color != :color")
     suspend fun updateColorForCollection(collectionHref: String, color: Int)
 }

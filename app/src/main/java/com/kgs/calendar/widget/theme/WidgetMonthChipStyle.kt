@@ -206,6 +206,22 @@ internal fun WidgetMonthItem.monthChipMaskRes(): Int {
     }
 }
 
+/** Dashed outline of a tentative chip. Faded ends have no fill to fade, so they end square. */
+internal fun WidgetMonthItem.monthChipDashedRes(): Int {
+    val edges = monthChipEdges(
+        continuesFromPrevious = continuesFromPrevious,
+        continuesToNext = continuesToNext,
+        fadesFromPrevious = fadesFromPrevious,
+        fadesToNext = fadesToNext,
+    )
+    return when (monthChipMask(edges)) {
+        WidgetMonthChipMask.RoundRound -> R.drawable.widget_month_chip_dashed_round_round
+        WidgetMonthChipMask.RoundSquare, WidgetMonthChipMask.RoundFade -> R.drawable.widget_month_chip_dashed_round_square
+        WidgetMonthChipMask.SquareRound, WidgetMonthChipMask.FadeRound -> R.drawable.widget_month_chip_dashed_square_round
+        else -> R.drawable.widget_month_chip_dashed_square_square
+    }
+}
+
 internal fun cellBottomFadeRes(cellBackgroundRes: Int): Int =
     when (cellBackgroundRes) {
         R.drawable.widget_month_cell_compact -> R.drawable.widget_month_cell_bottom_fade_compact

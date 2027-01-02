@@ -6,6 +6,7 @@ import kotlinx.datetime.*
 import java.time.Clock
 import kotlinx.datetime.YearMonth
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 internal enum class MonthCommand {
     Previous,
@@ -13,9 +14,13 @@ internal enum class MonthCommand {
     Today,
 }
 
+/**
+ * What a month widget was paged to. Without a [month] it follows the clock: the current month or week is never kept
+ * as a date, because it would still be there when the next one begins.
+ */
 internal data class MonthNavSnapshot(
     val widgetId: Int,
-    val month: YearMonth,
+    val month: YearMonth?,
     val page: Int,
     val direction: Int,
     val revision: Long,
@@ -65,29 +70,30 @@ internal class WidgetMonthNavigation(
     ): MonthNavSnapshot =
         storage.update(widgetId) { current ->
             val today = java.time.LocalDate.now(clock).toKotlinLocalDate()
-            val currentMonth = current?.month ?: YearMonth.from(today)
+            val thisMonth = YearMonth.from(today)
             val currentPage = current?.page?.coerceIn(0, 1) ?: 0
             val direction = when (command) {
                 MonthCommand.Previous -> -1
                 MonthCommand.Next -> 1
                 MonthCommand.Today -> 0
             }
-            // A date keeps paging continuous at month boundaries. Returning to the live
-            // page clears the anchor so future week rollovers follow today again.
-            val target = span.weeks?.takeIf { direction != 0 }?.let { weeks ->
-                (current?.weekAnchor ?: today).plusWeeks(direction * weeks)
+            // A date keeps paging continuous at month boundaries. Pages are at least two weeks apart,
+            // so one less than a week from today is where the paging began, maybe a day ago.
+            val target = span.weeks?.takeIf { direction != 0 }
+                ?.let { weeks -> (current?.weekAnchor ?: today).plusWeeks(direction * weeks) }
+                ?.takeUnless { abs(it.toEpochDay() - today.toEpochDay()) < 7 }
+            val month = when {
+                direction == 0 -> null
+                span.weeks != null -> target?.let { YearMonth.from(it) }
+                else -> (current?.month ?: thisMonth).plusMonths(direction.toLong()).takeUnless { it == thisMonth }
             }
             MonthNavSnapshot(
                 widgetId = widgetId,
-                month = target?.let { YearMonth.from(it) } ?: when (command) {
-                    MonthCommand.Previous -> currentMonth.minusMonths(1)
-                    MonthCommand.Next -> currentMonth.plusMonths(1)
-                    MonthCommand.Today -> YearMonth.from(today)
-                },
+                month = month,
                 page = if (command == MonthCommand.Today) currentPage else 1 - currentPage,
                 direction = direction,
                 revision = (current?.revision ?: 0L) + 1L,
-                weekAnchor = target?.takeUnless { it == today },
+                weekAnchor = target,
             )
         }
 

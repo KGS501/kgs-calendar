@@ -18,9 +18,7 @@ import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
 import com.kgs.calendar.ui.time.CalendarTimeSnapshot
 import com.kgs.calendar.ui.time.LocalCalendarTimeSnapshot
-import kotlin.time.Instant
-import com.kgs.calendar.time.DateTimeFormatter
-import com.kgs.calendar.time.FormatStyle
+import com.kgs.calendar.domain.time.toDateTimeText
 import java.util.Locale
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onNodeWithTag
@@ -125,8 +123,7 @@ class RecentlyDeletedPageInstrumentedTest {
                 )
             }
         }
-        val timestamp = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(Locale.getDefault()).format(Instant.ofEpochMilli(deletedAt).atZone(zone))
+        val timestamp = deletedAt.toDateTimeText(Locale.getDefault(), zone)
         composeRule.onNodeWithText(timestamp, substring = true).assertExists()
     }
 

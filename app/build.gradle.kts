@@ -39,8 +39,8 @@ android {
         applicationId = "com.kgs501.kgscalendar"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = 36
-        versionCode = 52
-        versionName = "V.2.1.0-1"
+        versionCode = 64
+        versionName = providers.gradleProperty("kgsAppVersion").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Scope the CI filter to this APK. :core:data runs its own migration suite
@@ -50,6 +50,7 @@ android {
                 "com.kgs.calendar.MainActivityIntentFilterInstrumentedTest",
                 "com.kgs.calendar.reminder.ReminderLaunchInstrumentedTest",
                 "com.kgs.calendar.ui.EditorRecreationInstrumentedTest",
+                "com.kgs.calendar.widget.DayWidgetScrollInstrumentedTest",
             ).joinToString(",")
         }
         vectorDrawables.useSupportLibrary = true

@@ -83,7 +83,7 @@ class WidgetKindRenderingTest {
         widgets = WidgetDependencies(context, settingsStore, harness.components.queries)
         runBlocking {
             // Keep the baseline row counts independent of the actual day of the test run.
-            settingsStore.dismissChristmasSupport()
+            settingsStore.dismissChristmasSupport(today.year)
             harness.repository.ensureLocalCalendar()
             harness.repository.createEvent(eventPayload("Standup", today, LocalTime.of(9, 0), LocalTime.of(9, 30)))
             harness.repository.createEvent(eventPayload("Offsite", today, start = null, end = null, allDay = true))
@@ -106,6 +106,22 @@ class WidgetKindRenderingTest {
     }
 
     @Test
+    fun agendaSectionsFollowTheCalendarWeekPreference() = runBlocking {
+        val later = today.plusDays(10)
+        harness.repository.createTask(taskPayload("Later", dueDate = later))
+        widgets.settingsStore.setShowCalendarWeeks(true)
+        val renderer = widgets.renderer()
+        for (kind in listOf(KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            val rows = requireNotNull(renderer.collectionSnapshot(kind, appWidgetId)).rows
+            val headings = rows.filter { it.type == WidgetListRowType.Section }
+            assertEquals(listOf(today, later), headings.map { it.date })
+            assertTrue(headings.all { it.title.contains(it.date.year.toString()) })
+            assertEquals(2, headings.map { it.stableId }.distinct().size)
+            assertEquals(2, rows.count { it.type != WidgetListRowType.Section && it.showAgendaDate })
+        }
+    }
+
+    @Test
     fun agendaWidgetListsTodaysEventsAndTasks() = runBlocking {
         val renderer = widgets.renderer()
         val snapshot = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Agenda, appWidgetId))
@@ -125,6 +141,34 @@ class WidgetKindRenderingTest {
     }
 
     @Test
+    fun agendaAndMultiCarryOpenOverdueTasksAndPreserveOccurrenceTargets() = runBlocking {
+        val repository = harness.repository
+        repository.createTask(taskPayload("Very old", dueDate = today.minusDays(400)))
+        repository.createTask(taskPayload("Daily", dueDate = today.minusDays(2)).copy(recurrenceRule = "FREQ=DAILY"))
+        widgets.settingsStore.setTasksWidgetIncludeOverdue(false)
+        val renderer = widgets.renderer()
+        suspend fun todayRows(kind: KgsWidgetKind) =
+            requireNotNull(renderer.collectionSnapshot(kind, appWidgetId)).rows.filter { it.date == today }
+        val agenda = todayRows(KgsWidgetKind.Agenda)
+        val old = agenda.single { it.title == "Very old" }
+        val daily = agenda.filter { it.title == "Daily" }
+        assertEquals(3, daily.size)
+        assertEquals(3, daily.map { it.stableId }.distinct().size)
+        assertEquals(3, daily.mapNotNull { it.taskOccurrenceMillis }.distinct().size)
+        assertEquals(agenda.map { it.stableId }, todayRows(KgsWidgetKind.Multi).map { it.stableId })
+        repository.setTaskStatus(requireNotNull(old.taskResourceHref), "COMPLETED")
+        val missed = daily.minBy { requireNotNull(it.taskOccurrenceMillis) }
+        repository.setTaskOccurrenceStatus(
+            requireNotNull(missed.taskResourceHref), requireNotNull(missed.taskOccurrenceMillis), "COMPLETED",
+        )
+        for (kind in listOf(KgsWidgetKind.Agenda, KgsWidgetKind.Multi)) {
+            val after = todayRows(kind)
+            assertFalse(after.any { it.title == "Very old" || it.stableId == missed.stableId })
+            assertEquals(2, after.count { it.title == "Daily" })
+        }
+    }
+
+    @Test
     fun tasksWidgetListsPlannedTasks() = runBlocking {
         val renderer = widgets.renderer()
         val snapshot = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId))
@@ -137,6 +181,32 @@ class WidgetKindRenderingTest {
 
         val items = collectionItems(snapshot)
         assertTrue(texts(items.single()).contains("Write report"))
+    }
+
+    @Test
+    fun theTasksWidgetHeaderFitsInEveryWidth() = runBlocking {
+        val density = context.resources.displayMetrics.density
+        for ((widthDp, labelled) in listOf(110 to false, 130 to false, 220 to true, 320 to true)) {
+            val options = Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 200)
+            }
+            val root = widgets.renderer().render(KgsWidgetKind.Tasks, appWidgetId, options).apply(context, FrameLayout(context))
+            val width = (widthDp * density).toInt()
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec((200 * density).toInt(), View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            val sort = root.findViewById<View>(R.id.widget_sort)
+            val add = root.findViewById<View>(R.id.widget_badge)
+            assertEquals("$widthDp dp", if (labelled) View.VISIBLE else View.GONE, root.findViewById<View>(R.id.widget_sort_label_flipper).visibility)
+            assertEquals("Date", sort.contentDescription)
+            assertTrue("$widthDp dp: sort starts at ${sort.left}", sort.left >= 0)
+            assertTrue("$widthDp dp: the buttons overlap", sort.right <= add.left)
+            assertTrue("$widthDp dp: + ends at ${add.right}", add.right <= width - (12 * density).toInt())
+            assertEquals("$widthDp dp: + is squeezed", (34 * density).toInt(), add.width)
+        }
     }
 
     @Test
@@ -257,8 +327,12 @@ class WidgetKindRenderingTest {
         val repository = harness.repository
         repository.createTask(taskPayload("Water plants", dueDate = today.minusDays(3)).copy(recurrenceRule = "FREQ=DAILY"))
         val renderer = widgets.renderer()
-        val row = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows.single { it.title == "Water plants" }
-        assertEquals(today, row.date)
+        val waterRows = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
+            .filter { it.title == "Water plants" }
+        // Like the app's planned list, each missed occurrence is listed beside the current one.
+        assertEquals(listOf(3L, 2L, 1L, 0L).map { today.minusDays(it) }, waterRows.map { it.date }.sorted())
+        assertEquals(waterRows.size, waterRows.map { it.stableId }.toSet().size)
+        val row = waterRows.single { it.date == today }
         val resourceHref = requireNotNull(row.taskResourceHref)
         val occurrenceMillis = requireNotNull(row.taskOccurrenceMillis)
 
@@ -287,8 +361,11 @@ class WidgetKindRenderingTest {
 
         assertEquals(listOf(CalendarOccurrenceId.Task(resourceHref, occurrenceMillis)), statusWrites)
         assertFalse(requireNotNull(harness.task(resourceHref)).isCompleted)
-        val next = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows.single { it.title == "Water plants" }
-        assertEquals(today.plusDays(1), next.date)
+        val after = requireNotNull(renderer.collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
+            .filter { it.title == "Water plants" }
+        // The series moves to its next occurrence; the missed ones stay listed until completed.
+        assertEquals(listOf(-3L, -2L, -1L, 1L).map { today.plusDays(it) }, after.map { it.date }.sorted())
+        val next = after.single { it.date == today.plusDays(1) }
         assertFalse(next.completed)
     }
 
@@ -325,7 +402,7 @@ class WidgetKindRenderingTest {
     }
 
     @Test
-    fun tasksWidgetLeavesOutCompletedSubtasksAndTheExpanderOfParentsWithOnlyCompletedOnes() = runBlocking {
+    fun tasksWidgetShowsClosedSubtasksOnlyWhenCompletedTasksAreShown() = runBlocking {
         val repository = harness.repository
         repository.createTask(taskPayload("Trip", dueDate = today))
         repository.createTask(taskPayload("Party", dueDate = today))
@@ -336,6 +413,18 @@ class WidgetKindRenderingTest {
         repository.createTask(taskPayload("Book hotel", parentUid = trip.uid, isCompleted = true))
         repository.createTask(taskPayload("Invite", parentUid = party.uid, isCompleted = true))
 
+        // As in the app, closed subtasks are listed (muted) while completed tasks are shown.
+        widgets.settingsStore.setShowCompletedTasksInCalendar(true)
+        val shown = requireNotNull(widgets.renderer().collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
+        assertEquals(
+            setOf("Party", "Invite", "Trip", "Pack", "Book hotel", "Write report"),
+            shown.map { it.title }.toSet(),
+        )
+        assertTrue(shown.single { it.title == "Book hotel" }.completed)
+        assertEquals(2, shown.single { it.title == "Trip" }.childCount)
+        assertEquals(1, shown.single { it.title == "Party" }.childCount)
+
+        widgets.settingsStore.setShowCompletedTasksInCalendar(false)
         val rows = requireNotNull(widgets.renderer().collectionSnapshot(KgsWidgetKind.Tasks, appWidgetId)).rows
 
         assertEquals(listOf("Party", "Trip", "Pack", "Write report"), rows.map { it.title })
@@ -352,7 +441,7 @@ class WidgetKindRenderingTest {
 
     @Test
     fun widgetReadsRespectTheLocalChristmasWindowAndDismissal() = runBlocking {
-        val day = ChristmasSupport.date
+        val day = LocalDate(2026, 12, 24)
         val from = harness.startOfDay(day)
         val to = harness.startOfDay(day.plusDays(1))
         val settings = newSettings("seasonal")
@@ -362,11 +451,17 @@ class WidgetKindRenderingTest {
         settings.setLanguageMode(com.kgs.calendar.data.settings.AppLanguageMode.German)
         assertEquals("Open-Source-Projekte unterstützen", reads(0).taskListSnapshot(from).single { it.isChristmasSupport }.title)
         assertEquals(1, reads(1).taskListSnapshot(to).count { it.isChristmasSupport })
-        assertTrue(reads(1).range(to, to + 1).second.none { it.isChristmasSupport })
-        assertTrue(reads(2).range(from, to).second.none { it.isChristmasSupport })
-        settings.dismissChristmasSupport()
+        assertEquals(1, reads(1).range(to, to + 1).second.count { it.isChristmasSupport })
+        assertTrue(reads(1).range(from, to).second.none { it.isChristmasSupport })
+        assertEquals(1, reads(2).range(from, harness.startOfDay(day.plusDays(3))).second.count { it.isChristmasSupport })
+        assertTrue(reads(3).taskListSnapshot(from).none { it.isChristmasSupport })
+        settings.dismissChristmasSupport(2026)
         assertTrue(reads(0).taskListSnapshot(from).none { it.isChristmasSupport })
         assertTrue(reads(0).range(from, to).second.none { it.isChristmasSupport })
+        val nextYear = WidgetReads(widgets.queries, settings, TEST_ZONE, LocalDate(2027, 12, 26))
+        val card = nextYear.taskListSnapshot(from).single { it.isChristmasSupport }
+        assertEquals(ChristmasSupport.resource(2027), card.resourceHref)
+        assertEquals(harness.startOfDay(LocalDate(2027, 12, 26)), card.dueAtMillis)
     }
 
     @Test
@@ -391,13 +486,17 @@ class WidgetKindRenderingTest {
                     if (scale == 1f && width == 360) {
                         val density = host.resources.displayMetrics.density
                         val meta = view.findViewById<TextView>(R.id.widget_native_meta)
+                        val padding = view.paddingTop + view.paddingBottom
+                        // Keep the compact card budget separate from the space for the animated halo.
+                        val body = view.height - padding
                         assertTrue(
-                            "Row ${view.height}px at density $density, title ${title.height}px, meta ${meta.height}px",
-                            view.height / density <= 46f,
+                            "Body ${body}px at density $density, title ${title.height}px, meta ${meta.height}px",
+                            body / density in 42f..47f,
                         )
-                        assertTrue(view.paddingTop + view.paddingBottom <= 4f * density + 1f)
+                        val gap = padding + host.resources.getDimensionPixelSize(R.dimen.widget_row_overlap)
+                        assertTrue("Card gap $gap", gap / density in 5f..8f)
                     }
-                    assertTrue(view.findViewById<View>(R.id.widget_native_status) is android.widget.CheckBox)
+                    assertTrue(view.findViewById<View>(R.id.widget_task_status) is android.widget.CheckBox)
                 }
             }
         }

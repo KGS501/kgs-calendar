@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import com.kgs.calendar.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgs.calendar.ui.res.Res
@@ -60,32 +66,116 @@ fun monthOverviewSelectionPlan(
 )
 
 data class AgendaChronologyPresentation(
-    val eventGutterWidth: androidx.compose.ui.unit.Dp,
+    /** The least width of the date column; see [rememberAgendaMeasures]. */
+    val eventGutterMinWidth: androidx.compose.ui.unit.Dp,
     val topHeaderHeight: androidx.compose.ui.unit.Dp,
     val dateStackHeight: androidx.compose.ui.unit.Dp,
     val datePushGap: androidx.compose.ui.unit.Dp,
     val dateLineHeightSp: Float,
     val dateHorizontalPadding: androidx.compose.ui.unit.Dp,
     val dateVerticalPadding: androidx.compose.ui.unit.Dp,
+    /** From the start of the month to the year, where there is room. */
     val monthLaneWidth: androidx.compose.ui.unit.Dp,
-    val yearLaneWidth: androidx.compose.ui.unit.Dp,
     val informationFontSizeSp: Float,
     val weekFontSizeSp: Float,
 )
 
 val agendaChronologyPresentation = AgendaChronologyPresentation(
-    eventGutterWidth = 38.dp,
+    eventGutterMinWidth = 38.dp,
     topHeaderHeight = 28.dp,
     dateStackHeight = 44.dp,
     datePushGap = 6.dp,
     dateLineHeightSp = 20f,
-    dateHorizontalPadding = 2.dp,
+    dateHorizontalPadding = 5.dp,
     dateVerticalPadding = 2.dp,
     monthLaneWidth = 120.dp,
-    yearLaneWidth = 64.dp,
     informationFontSizeSp = 18f,
     weekFontSizeSp = 18f,
 )
+
+/** How much room the dates of the agenda and the search results need in this language, font and text size. */
+data class AgendaMeasures(
+    /** The date column beside the cards, with room beside the widest weekday. */
+    val dateWidth: Dp,
+    /** The widest month, year and week number. */
+    val monthWidth: Dp,
+    val yearWidth: Dp,
+    val weekWidth: Dp,
+    /** One line of the header with the month. */
+    val headerLineHeight: Dp,
+) {
+    /** The header, and the gap for it between two months. */
+    val headerHeight: Dp get() = headerLineHeight + agendaChronologyPresentation.topHeaderHeight - AgendaHeaderLineHeight
+}
+
+private val AgendaHeaderLineHeight = 22.dp
+
+val LocalAgendaMeasures = staticCompositionLocalOf {
+    AgendaMeasures(
+        dateWidth = agendaChronologyPresentation.eventGutterMinWidth,
+        monthWidth = 100.dp,
+        yearWidth = 50.dp,
+        weekWidth = 60.dp,
+        headerLineHeight = AgendaHeaderLineHeight,
+    )
+}
+
+@Composable
+fun rememberAgendaMeasures(): AgendaMeasures {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val locale = LocalAppLocale.current
+    val weeks = listOf(38, 44, 50).map { stringResource(Res.string.calendar_week_label, it) }
+    val style = LocalTextStyle.current.copy(
+        fontSize = agendaChronologyPresentation.informationFontSizeSp.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    return remember(measurer, density, locale, style, weeks) {
+        fun widest(texts: List<String>): Dp =
+            with(density) { texts.maxOf { measurer.measure(it, style, maxLines = 1).size.width }.toDp() }
+        val monday = LocalDate(2026, 1, 5)
+        AgendaMeasures(
+            dateWidth = (widest((0L..6L).map { monday.plusDays(it).agendaWeekday(locale) }) + agendaChronologyPresentation.dateHorizontalPadding * 2)
+                .coerceAtLeast(agendaChronologyPresentation.eventGutterMinWidth),
+            monthWidth = widest((0L..11L).map { LocalDate(2026, 1, 1).plusMonths(it).agendaMonth(locale) }),
+            yearWidth = widest(('0'..'9').map { digit -> digit.toString().repeat(4) }),
+            weekWidth = widest(weeks),
+            headerLineHeight = with(density) { AgendaHeaderLineHeight.value.sp.toDp() }.coerceAtLeast(AgendaHeaderLineHeight),
+        )
+    }
+}
+
+/** Where the month, the year and the week number stand above the cards. */
+data class AgendaHeaderColumns(
+    val monthWidth: Dp,
+    val yearWidth: Dp,
+    /** Below 1 where they don't fit side by side otherwise. */
+    val textScale: Float,
+)
+
+/** On a narrow screen the gap after the month shrinks first, and only then the text; nothing is cut. */
+fun agendaHeaderColumns(measures: AgendaMeasures, availableWidth: Dp, showCalendarWeeks: Boolean): AgendaHeaderColumns {
+    val gap = AgendaHeaderColumnGap
+    val week = if (showCalendarWeeks) measures.weekWidth else 0.dp
+    val gaps = if (showCalendarWeeks) gap * 2 else gap
+    val textWidth = measures.monthWidth + measures.yearWidth + week
+    val free = availableWidth - gaps - textWidth
+    if (free < 0.dp) {
+        val scale = ((availableWidth - gaps) / textWidth).coerceAtLeast(0.1f)
+        // The letters get a little less than their columns, as their widths don't shrink evenly.
+        return AgendaHeaderColumns(measures.monthWidth * scale, measures.yearWidth * scale, textScale = scale * 0.98f)
+    }
+    val monthWidth = maxOf(agendaChronologyPresentation.monthLaneWidth, measures.monthWidth + gap)
+    return AgendaHeaderColumns(minOf(monthWidth, measures.monthWidth + free), measures.yearWidth, textScale = 1f)
+}
+
+val AgendaHeaderColumnGap = 5.dp
+
+fun LocalDate.agendaMonth(locale: AppLocale): String =
+    format(DateTimeFormatter.ofPattern("MMMM", locale))
+
+fun LocalDate.agendaWeekday(locale: AppLocale): String =
+    format(DateTimeFormatter.ofPattern("EEE", locale)).replace(".", "")
 
 fun resolvedAgendaDateStackHeight(fontScale: Float): androidx.compose.ui.unit.Dp =
     agendaChronologyPresentation.dateStackHeight +
@@ -204,9 +294,20 @@ private fun agendaStickyFieldViewport(
     viewportStartOffset: Int,
     contentTopInset: Int,
     elementHeight: Int,
+    pinInset: Int = 0,
 ): AgendaStickyFieldViewport {
     if (signals.isEmpty()) {
         return AgendaStickyFieldViewport(emptyList())
+    }
+    // The date sits beside the month band. Pin it as its first card reaches the
+    // bottom of that band, then blend back to the row position over one date stack.
+    fun offsetOf(signal: AgendaHeaderSignal): Int {
+        val y = agendaSignalNaturalOffset(
+            signal, visibleItemsByKey, firstVisibleItemIndex, viewportStartOffset, contentTopInset,
+        )
+        if (pinInset == 0 || y >= pinInset + elementHeight) return y
+        if (y <= pinInset) return 0
+        return y - pinInset * (pinInset + elementHeight - y) / elementHeight
     }
     var low = 0
     var high = signals.size
@@ -226,15 +327,7 @@ private fun agendaStickyFieldViewport(
         signals[visibleSignalEndExclusive].lazyIndex <= lastVisibleItemIndex
     ) {
         val signal = signals[visibleSignalEndExclusive]
-        if (
-            agendaSignalNaturalOffset(
-                signal = signal,
-                visibleItemsByKey = visibleItemsByKey,
-                firstVisibleItemIndex = firstVisibleItemIndex,
-                viewportStartOffset = viewportStartOffset,
-                contentTopInset = contentTopInset,
-            ) <= 0
-        ) {
+        if (offsetOf(signal) <= 0) {
             crossedIndex = visibleSignalEndExclusive
         }
         visibleSignalEndExclusive++
@@ -243,15 +336,7 @@ private fun agendaStickyFieldViewport(
         elements = buildList {
             if (crossedIndex >= 0) {
                 val current = signals[crossedIndex]
-                val incomingOffset = signals.getOrNull(crossedIndex + 1)?.let { signal ->
-                    agendaSignalNaturalOffset(
-                        signal = signal,
-                        visibleItemsByKey = visibleItemsByKey,
-                        firstVisibleItemIndex = firstVisibleItemIndex,
-                        viewportStartOffset = viewportStartOffset,
-                        contentTopInset = contentTopInset,
-                    )
-                } ?: Int.MAX_VALUE
+                val incomingOffset = signals.getOrNull(crossedIndex + 1)?.let(::offsetOf) ?: Int.MAX_VALUE
                 add(
                     AgendaStickyFieldElement(
                         key = current.key,
@@ -266,16 +351,12 @@ private fun agendaStickyFieldViewport(
             val firstNaturalIndex = maxOf(crossedIndex + 1, firstVisibleSignalIndex)
             for (index in firstNaturalIndex until visibleSignalEndExclusive) {
                 val signal = signals[index]
-                val visibleItem = visibleItemsByKey[signal.key] ?: continue
+                if (signal.key !in visibleItemsByKey) continue
                 add(
                     AgendaStickyFieldElement(
                         key = signal.key,
                         date = signal.date,
-                        offset = agendaOverlayNaturalOffset(
-                            lazyItemOffset = visibleItem.offset,
-                            viewportStartOffset = viewportStartOffset,
-                            contentTopInset = contentTopInset,
-                        ),
+                        offset = offsetOf(signal),
                     ),
                 )
             }
@@ -291,6 +372,7 @@ fun agendaStickyHeaderViewport(
     informationContentTopInset: Int,
     dayElementHeight: Int,
     informationElementHeight: Int,
+    dayPinInset: Int = 0,
 ): AgendaStickyHeaderViewport {
     val visibleItemsByKey = visibleItems.associateBy(AgendaVisibleHeaderItem::key)
     val lastVisibleItemIndex = visibleItems.maxOfOrNull(AgendaVisibleHeaderItem::lazyIndex)
@@ -304,6 +386,7 @@ fun agendaStickyHeaderViewport(
             viewportStartOffset = viewportStartOffset,
             contentTopInset = 0,
             elementHeight = dayElementHeight,
+            pinInset = dayPinInset,
         ),
         month = agendaStickyFieldViewport(
             signals = signals.months,

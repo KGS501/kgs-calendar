@@ -22,6 +22,9 @@ import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.ui.haptics.LocalKgsHaptics
 import com.kgs.calendar.ui.haptics.rememberKgsHaptics
 import com.kgs.calendar.ui.layout.FoldPosture
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.desktop.ProvideTabletChrome
 import com.kgs.calendar.ui.layout.LocalFoldPosture
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
 import com.kgs.calendar.ui.layout.forBookCalendarPane
@@ -32,6 +35,7 @@ import com.kgs.calendar.ui.time.rememberCalendarTimeState
 import com.kgs.calendar.time.AppLocale as Locale
 import com.kgs.calendar.ui.platform.systemLocale
 
+/** Cards that are fading out: whole items by their resource, single dates of a series by their selection key. */
 val LocalExitingResourceHrefs = compositionLocalOf<Set<String>> { emptySet() }
 val LocalTaskHierarchyExitProgress = compositionLocalOf { 0f }
 val LocalSheetHeaderDragModifier = compositionLocalOf<Modifier> { Modifier }
@@ -48,7 +52,8 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
         AppColorMode.Dark -> true
     }
     val baseContext = LocalPlatformContext.current
-    LaunchedEffect(calendarTime.today) {
+    // Every refresh, not only a new date: a new time zone on the same date matters too.
+    LaunchedEffect(calendarTime) {
         viewModel.setCurrentDay(calendarTime.today)
     }
     // In the book posture the calendar only has the left pane, so its size class follows that pane.
@@ -59,11 +64,13 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
     }
     // Forgotten when the Activity is recreated, so a new window re-applies the landscape entry view
     // exactly like an orientation change; plain resizes (split screen, freeform) only update the size class.
+    // A desktop window is almost always wider than tall and keeps the view the user picked.
+    val turns = LocalCalendarChrome.current != CalendarChrome.Desktop
     var reportedWindowOrientation by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(windowLayout) {
         val orientationChanged = reportedWindowOrientation != windowLayout.isLandscape
         reportedWindowOrientation = windowLayout.isLandscape
-        viewModel.setWindowLayout(windowLayout, applyOrientationEntryView = orientationChanged)
+        viewModel.setWindowLayout(windowLayout, applyOrientationEntryView = orientationChanged && turns)
     }
     val appLocale = remember(state.languageMode, baseContext) {
         state.languageMode.resolveLocale(baseContext)
@@ -83,11 +90,13 @@ fun KgsCalendarApp(viewModel: CalendarViewModel) {
             priorityAnimationsEnabled = state.priorityAnimationsEnabled,
         ) {
             PlatformSystemBarsEffect(darkPalette = LocalCalendarUiTokens.current.darkPalette)
-            CalendarAppContent(
-                viewModel = viewModel,
-                state = state,
-                today = calendarTime.today,
-            )
+            ProvideTabletChrome(viewModel) {
+                CalendarAppContent(
+                    viewModel = viewModel,
+                    state = state,
+                    today = calendarTime.today,
+                )
+            }
         }
     }
     }

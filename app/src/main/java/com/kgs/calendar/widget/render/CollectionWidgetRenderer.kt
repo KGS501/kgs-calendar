@@ -67,6 +67,7 @@ internal class CollectionWidgetRenderer(
             dataSource.listRows(kind, settings, appWidgetId)
         }
         views.bindDirectCollectionItems(
+            widthDp = size.widthDp,
             context = textContext,
             packageName = packageName,
             palette = palette,
@@ -148,11 +149,13 @@ internal class CollectionWidgetRenderer(
         setTextViewText(R.id.widget_sort_label_priority, WidgetTaskSortMode.Priority.widgetLabel(textContext))
         setTextViewText(R.id.widget_sort_label_status, WidgetTaskSortMode.Status.widgetLabel(textContext))
         if (kind == KgsWidgetKind.Tasks) {
+            val sortWidthDp = settings.tasksWidgetSortMode.widgetButtonWidthDp(textContext)
             bindTasksSortButtonState(
                 context = textContext,
                 appWidgetId = appWidgetId,
                 mode = settings.tasksWidgetSortMode,
-                widthDp = settings.tasksWidgetSortMode.widgetButtonWidthDp(textContext),
+                widthDp = sortWidthDp,
+                iconOnly = size != null && tasksSortNeedsIconOnly(size.widthDp, sortWidthDp),
             )
         }
         setViewVisibility(R.id.widget_sort, if (kind == KgsWidgetKind.Tasks) View.VISIBLE else View.GONE)

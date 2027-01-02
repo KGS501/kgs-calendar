@@ -5,6 +5,7 @@ package com.kgs.calendar.ui
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.StringResource
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateContentSize
@@ -25,17 +26,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CalendarLocale
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerFormatter
+import androidx.compose.material3.DatePickerState
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.runtime.CompositionLocalProvider
 import com.kgs.calendar.ui.components.ClearableOutlinedTextField as OutlinedTextField
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import com.kgs.calendar.time.DateTimeFormatter
@@ -74,7 +91,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.kgs.calendar.ui.theme.MaxAppFontScale
 import androidx.compose.material3.TimePickerLayoutType
+import com.kgs.calendar.ui.platform.ProvidePlatformLocale
 import com.kgs.calendar.ui.platform.bestDateTimePattern
+import com.kgs.calendar.ui.platform.toCalendarLocale
 
 @Composable
 fun ReadOnlyEditorNotice(title: String) {
@@ -306,9 +325,13 @@ fun DatePickerField(
     )
     if (dialogOpen) {
         val initialDate = runCatching { LocalDate.parse(value) }.getOrDefault(LocalCalendarTimeSnapshot.current.today)
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        )
+        val locale = LocalAppLocale.current
+        val pickerState = remember {
+            DatePickerState(
+                locale = locale.toCalendarLocale(),
+                initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            )
+        }
         PickerPopupTheme {
             DatePickerDialog(
                 onDismissRequest = { dialogOpen = false },
@@ -330,10 +353,123 @@ fun DatePickerField(
                     }
                 },
             ) {
-                DatePicker(state = pickerState)
+                DatePickerContent(pickerState)
             }
         }
     }
+}
+
+/**
+ * The date picker in the app's language and with its first day of the week. It leaves out its header where the
+ * window is too low for it. Typing a date is Material's.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DatePickerContent(state: DatePickerState) {
+    val locale = LocalAppLocale.current
+    // A dialog on Android starts over with the system's language.
+    ProvidePlatformLocale(locale) {
+        BoxWithConstraints {
+            // Typing a date takes little room.
+            val header = if (state.displayMode == DisplayMode.Input) DatePickerHeader.Full else datePickerHeader(maxHeight, LocalDensity.current.fontScale)
+            val formatter = remember(locale) { AppDatePickerFormatter(locale) }
+            val title: @Composable () -> Unit = {
+                Text(stringResource(Res.string.choose_date), modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp))
+            }
+            val date: @Composable () -> Unit = {
+                // Large enough as it is: with larger text the year no longer fits beside the button.
+                val style = LocalTextStyle.current
+                val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                ProvideTextStyle(style.copy(fontSize = style.fontSize / fontScale, lineHeight = style.lineHeight / fontScale)) {
+                    DatePickerDefaults.DatePickerHeadline(
+                        selectedDateMillis = state.selectedDateMillis,
+                        displayMode = state.displayMode,
+                        dateFormatter = formatter,
+                        modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = if (header == DatePickerHeader.Full) 0.dp else 12.dp, bottom = 12.dp),
+                    )
+                }
+            }
+            AnimatedContent(state.displayMode, label = "datePickerMode") { mode ->
+                if (mode == DisplayMode.Input) {
+                    DatePicker(
+                        state = state,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        dateFormatter = formatter,
+                        title = title,
+                        headline = date,
+                    )
+                } else {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (header != DatePickerHeader.None) {
+                            DatePickerTop(title.takeIf { header == DatePickerHeader.Full }, date, onType = { state.displayMode = DisplayMode.Input })
+                        }
+                        DatePickerMonths(state, formatter, LocalFirstDayOfWeek.current)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The title, the chosen date and the button to type it instead, like the top of Material's date picker. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DatePickerTop(title: (@Composable () -> Unit)?, date: @Composable () -> Unit, onType: () -> Unit) {
+    val colors = DatePickerDefaults.colors()
+    Column(
+        modifier = Modifier.fillMaxWidth().then(if (title != null) Modifier.heightIn(min = 119.dp) else Modifier),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (title != null) {
+            CompositionLocalProvider(LocalContentColor provides colors.titleContentColor) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge, title)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                CompositionLocalProvider(LocalContentColor provides colors.headlineContentColor) {
+                    ProvideTextStyle(MaterialTheme.typography.headlineLarge, date)
+                }
+            }
+            IconButton(onClick = onType, modifier = Modifier.padding(end = 12.dp, bottom = 12.dp)) {
+                Icon(Icons.Default.Edit, stringResource(Res.string.date_picker_type_date), tint = colors.navigationContentColor)
+            }
+        }
+    }
+    HorizontalDivider(color = colors.dividerColor)
+}
+
+/** What the date picker shows above its month. */
+internal enum class DatePickerHeader { Full, Date, None }
+
+/** The most that fits above the month into [height], which is the dialog's without its buttons. */
+internal fun datePickerHeader(height: Dp, fontScale: Float): DatePickerHeader {
+    // The month's name, the weekdays and six weeks. The full header is at least 120 dp high, less a rounded pixel.
+    val month = 56.dp + 48.dp * 7
+    val date = 40.dp + 12.dp + 1.dp
+    val title = 16.dp + 20.dp * fontScale
+    return when {
+        height >= month + maxOf(title + date, 119.dp) -> DatePickerHeader.Full
+        height >= month + date + 12.dp -> DatePickerHeader.Date
+        else -> DatePickerHeader.None
+    }
+}
+
+/** Dates in the app's language, written as elsewhere in the app; Material takes the system's language on iOS. */
+@OptIn(ExperimentalMaterial3Api::class)
+private class AppDatePickerFormatter(private val appLocale: Locale) : DatePickerFormatter {
+    private val locale = appLocale.toCalendarLocale()
+    private val formatter = DatePickerDefaults.dateFormatter()
+
+    override fun formatMonthYear(monthMillis: Long?, locale: CalendarLocale): String? = formatter.formatMonthYear(monthMillis, this.locale)
+
+    override fun formatDate(dateMillis: Long?, locale: CalendarLocale, forContentDescription: Boolean): String? =
+        if (dateMillis == null || forContentDescription) {
+            formatter.formatDate(dateMillis, this.locale, forContentDescription)
+        } else {
+            Instant.ofEpochMilli(dateMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                .format(DateTimeFormatter.ofPattern(bestDateTimePattern(appLocale, "dMMMy"), appLocale))
+        }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

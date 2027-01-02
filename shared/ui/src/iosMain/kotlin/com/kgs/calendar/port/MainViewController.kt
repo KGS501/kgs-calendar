@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ExperimentalComposeApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +20,7 @@ import kotlin.time.Instant
 import platform.Foundation.NSFileManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kgs.calendar.ios.IosAppGraph
@@ -131,6 +131,7 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
 @Composable
 private fun CalendarRootContent(graph: IosAppGraph) {
     val viewModel: CalendarViewModel = viewModel {
+        val (themeMode, colorMode) = graph.startColors()
         CalendarViewModel(
             repository = graph.repository,
             settingsStore = graph.settingsStore,
@@ -146,6 +147,8 @@ private fun CalendarRootContent(graph: IosAppGraph) {
             calendarFileExporter = graph.calendarFileExporter,
             initialCalendarLaunchTarget = pendingLaunch.also { pendingLaunch = null },
             initialSharedEvent = pendingSharedEvent.also { pendingSharedEvent = null },
+            initialThemeMode = themeMode,
+            initialColorMode = colorMode,
             editorDrafts = graph.newEditorDraftStore(),
         )
     }
@@ -209,7 +212,6 @@ fun onAppLaunch() {
     }
 }
 
-@OptIn(ExperimentalComposeApi::class)
 fun MainViewController(): UIViewController {
     val graph = IosAppGraph.shared
     graph.reminders.requestPermission()
@@ -225,6 +227,8 @@ fun MainViewController(): UIViewController {
     NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, `object` = null, queue = NSOperationQueue.mainQueue) { _ ->
         graph.sync.onBackground()
     }
-    // Drawing is encoded off the main thread, which also keeps gestures smooth on big iPad screens.
-    return ComposeUIViewController(configure = { parallelRendering = true }) { CalendarRootContent(graph) }
+    // The screens make room for the keyboard themselves; by default iOS would push the whole page up on top of that.
+    // parallelRendering stays off: in Compose 1.10 it uses one drawing context from two threads at once, which now
+    // and then crashes the app (CMP-7598). It can go back on with Compose 1.11, once iosX64 isn't needed.
+    return ComposeUIViewController(configure = { onFocusBehavior = OnFocusBehavior.DoNothing }) { CalendarRootContent(graph) }
 }

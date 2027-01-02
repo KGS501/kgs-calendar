@@ -9,19 +9,41 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import com.kgs.calendar.widget.WIDGET_MONTH_DOT_SIZE_DP
 import com.kgs.calendar.widget.dpToPx
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_GREY
+import com.kgs.calendar.widget.theme.WIDGET_CANCELLED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WIDGET_COMPLETED_IMAGE_ALPHA
+import com.kgs.calendar.widget.theme.WidgetEventLook
+import com.kgs.calendar.widget.theme.greyedOut
+import com.kgs.calendar.widget.theme.withAlpha
 import kotlin.math.roundToInt
 
-internal fun monthDotBitmap(context: Context, color: Int): Bitmap {
+/**
+ * A month dot. Like the cards, a tentative event is an outline only, and a cancelled event or a
+ * completed task a faint grey dot.
+ */
+internal fun monthDotBitmap(
+    context: Context,
+    color: Int,
+    look: WidgetEventLook = WidgetEventLook.Normal,
+    completed: Boolean = false,
+): Bitmap {
     val density = context.resources.displayMetrics.density
     val sizePx = (WIDGET_MONTH_DOT_SIZE_DP * density).roundToInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val radius = sizePx / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color
-        style = Paint.Style.FILL
+        this.color = when {
+            look == WidgetEventLook.Cancelled ->
+                color.greyedOut(WIDGET_CANCELLED_GREY).withAlpha(WIDGET_CANCELLED_IMAGE_ALPHA / 255f)
+            completed -> color.greyedOut(WIDGET_CANCELLED_GREY).withAlpha(WIDGET_COMPLETED_IMAGE_ALPHA / 255f)
+            else -> color
+        }
+        style = if (look == WidgetEventLook.Tentative) Paint.Style.STROKE else Paint.Style.FILL
+        strokeWidth = (1.2f * density).coerceAtMost(radius)
     }
-    canvas.drawCircle(radius, radius, radius, paint)
+    val inset = if (look == WidgetEventLook.Tentative) paint.strokeWidth / 2f else 0f
+    canvas.drawCircle(radius, radius, radius - inset, paint)
     return bitmap
 }
 

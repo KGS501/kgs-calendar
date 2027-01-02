@@ -2,13 +2,13 @@
 
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -358,11 +358,7 @@ fun MonthOverview(
             .fillMaxSize()
             .zIndex(25f)
             .background(MaterialTheme.colorScheme.background)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            )
+            .blockTaps()
             .padding(top = 8.dp, bottom = 8.dp),
     ) {
         when (presentation) {
@@ -446,7 +442,7 @@ private fun MonthGrid(
                         val markers = markersByDay[day]
                         MonthDayCell(
                             day = day,
-                            colors = markers?.colors.orEmpty().map(::Color),
+                            colors = remember(markers) { markers?.colors.orEmpty().map(::Color) },
                             hasMore = markers?.hasMore == true,
                             isToday = day == LocalCalendarTimeSnapshot.current.today,
                             isSelectedStart = day == selectedStart,
@@ -610,7 +606,7 @@ private fun MonthStrip(
                 top = 2.dp,
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 2.dp,
             ),
-            modifier = modifier
+            modifier = modifier.scrollEdges(listState)
                 .testTag("month-overview-strip")
                 .padding(start = 6.dp, end = 86.dp),
         ) {

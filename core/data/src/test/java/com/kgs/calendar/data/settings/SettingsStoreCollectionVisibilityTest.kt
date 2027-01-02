@@ -1,8 +1,10 @@
 package com.kgs.calendar.data.settings
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.kgs.calendar.data.local.entity.CollectionEntity
@@ -17,6 +19,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,6 +36,56 @@ class SettingsStoreCollectionVisibilityTest {
     @After
     fun tearDown() {
         scopes.forEach { it.cancel() }
+    }
+
+    @Test
+    fun focusAndSidebarPreferencesSurviveRestartWithoutChangingReminderVisibility() = runBlocking {
+        val file = File(tempFolder.root, "settings.preferences_pb")
+        val (firstScope, firstStore) = store(file)
+        val order = listOf("group:home", "calendar:personal", "calendar:birthdays")
+        firstStore.setCollectionHiddenInViews("work", hidden = true)
+        firstStore.configureFocus(setOf("personal"), activate = true)
+        firstStore.setSidebarOrder(order)
+        firstStore.setPriorityLabels(true)
+        firstStore.setHideCreate(true)
+        firstScope.coroutineContext[Job]!!.cancelAndJoin()
+        scopes.remove(firstScope)
+
+        val (_, reopened) = store(file)
+        val expected = ViewOptions(
+            focusCalendars = setOf("personal"), focused = true,
+            priorityLabels = true, hideCreateOutsideAgenda = true, sidebarOrder = order,
+        )
+        assertEquals(expected, reopened.viewOptions.first())
+        assertEquals(CollectionVisibility(hiddenCollectionHrefs = setOf("work")), reopened.collectionVisibility.first())
+        reopened.toggleFocus()
+        assertEquals(expected.copy(focused = false), reopened.viewOptions.first())
+        reopened.configureFocus(emptySet(), activate = true)
+        reopened.toggleFocus()
+        assertEquals(false, reopened.viewOptions.first().focused)
+    }
+
+    @Test
+    fun tabletColumnsAreKeptPerOrientation() = runBlocking {
+        val file = File(tempFolder.root, "settings.preferences_pb")
+        val (firstScope, firstStore) = store(file)
+        assertEquals(TabletPaneLayouts(), firstStore.tabletPanes.first())
+        val landscape = TabletPanes(sidebarWidthDp = 312.5f, sidebarPinned = true, tasksWidthDp = 360f, tasksPinned = true)
+        firstStore.setTabletPanes(landscape = true, landscape)
+        assertEquals(TabletPaneLayouts(landscape = landscape), firstStore.tabletPanes.first())
+        val portrait = TabletPanes(sidebarWidthDp = 248f, sidebarPinned = false, tasksWidthDp = 300f, tasksPinned = false)
+        firstStore.setTabletPanes(landscape = false, portrait)
+        firstScope.coroutineContext[Job]!!.cancelAndJoin()
+        scopes.remove(firstScope)
+
+        assertEquals(TabletPaneLayouts(portrait, landscape), store(file).second.tabletPanes.first())
+    }
+
+    @Test
+    fun unreadableTabletColumnsFallBackToTheDefaults() {
+        for (value in listOf(null, "", "1;2", "NaN;true;300.0;true", "300.0;yes;300.0;true")) {
+            assertEquals(null, TabletPanes.decode(value))
+        }
     }
 
     @Test
@@ -134,7 +188,12 @@ class SettingsStoreCollectionVisibilityTest {
 
     private fun storeWithDataStore(file: File): Triple<CoroutineScope, SettingsStore, DataStore<Preferences>> {
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also(scopes::add)
-        val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+        // The Android storage backend uses File.renameTo, which cannot replace
+        // existing files on a Windows test host. Okio uses an atomic NIO move.
+        val dataStore = PreferenceDataStoreFactory.create(
+            storage = OkioStorage(FileSystem.SYSTEM, PreferencesSerializer) { file.absolutePath.toPath() },
+            scope = scope,
+        )
         return Triple(scope, SettingsStore(dataStore), dataStore)
     }
 }

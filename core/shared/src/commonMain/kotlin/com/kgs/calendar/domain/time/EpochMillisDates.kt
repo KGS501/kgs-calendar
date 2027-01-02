@@ -12,3 +12,7 @@ fun Long.toDate(zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
 
 fun Long.toTimeText(zoneId: ZoneId = ZoneId.systemDefault()): String =
     Instant.ofEpochMilli(this).atZone(zoneId).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+
+/** Date and time in [locale]'s words, with the 24-hour clock the app uses everywhere ("Dec 27, 2026, 14:35"). */
+fun Long.toDateTimeText(locale: AppLocale, zoneId: ZoneId = ZoneId.systemDefault()): String =
+    "${toDate(zoneId).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))}, ${toTimeText(zoneId)}"

@@ -23,6 +23,7 @@ import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.trash.TrashOrigin
 import com.kgs.calendar.domain.trash.TrashRetention
+import com.kgs.calendar.domain.trash.TrashScope
 import com.kgs.calendar.platform.parseUri
 import com.kgs.calendar.platform.percentDecode
 import kotlin.coroutines.cancellation.CancellationException
@@ -39,7 +40,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * item takes over its original href and its colour. Snapshots whose DELETE is still queued,
  * snapshots of accounts whose server keeps no trash (none, or a retention of 0), and snapshots whose
  * content differs from the server's copy stay local: an edit that was still unsent when the item was
- * deleted exists nowhere else.
+ * deleted exists nowhere else. So do single dates and the rest of a series ([TrashScope]): the
+ * server's trash bin only holds whole objects.
  */
 internal class ServerTrashBin(
     private val database: KgsDatabase,
@@ -212,7 +214,9 @@ internal class ServerTrashBin(
     }
 
     private suspend fun TrashedItemEntity.isUploadedDeleteOf(serverItem: TrashedItemEntity): Boolean =
-        uid == serverItem.uid &&
+        // The server's trash bin only knows whole objects, so a part of a series is never its copy.
+        scope == TrashScope.All &&
+            uid == serverItem.uid &&
             componentType == serverItem.componentType &&
             collectionHref.hrefKey() == serverItem.collectionHref.hrefKey() &&
             rawIcs.normalizedIcsText() == serverItem.rawIcs.normalizedIcsText() &&

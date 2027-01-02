@@ -33,6 +33,9 @@ sealed interface CalendarUiEvent {
 
     data class OpenTask(val task: TaskEntity) : CalendarUiEvent
 
+    /** The task widget's header: shows the task list above the current view. */
+    data object OpenTaskList : CalendarUiEvent
+
     /** The app came back after a long background period and recentred on today. */
     data object ForegroundRecentered : CalendarUiEvent
 }

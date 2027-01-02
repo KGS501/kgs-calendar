@@ -48,6 +48,15 @@ fun timelineEntryDate(
     firstDayOfWeek: DayOfWeek,
 ): LocalDate = timelineAnchorDate(date, viewMode, weekViewEnabled, firstDayOfWeek)
 
+/**
+ * The day that the 1-day view opens after the week from [weekStart] on: [dayBefore], from which the week was
+ * opened, or else [today], as far as the week has them, or else its first day.
+ */
+fun dayAfterWeek(weekStart: LocalDate, dayBefore: LocalDate?, today: LocalDate): LocalDate {
+    val week = weekStart..weekStart.plusDays(WEEK_DAY_COUNT - 1L)
+    return listOfNotNull(dayBefore, today).firstOrNull { it in week } ?: weekStart
+}
+
 fun timelineRestoreDate(
     date: LocalDate,
     viewMode: CalendarViewMode,

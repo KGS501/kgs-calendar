@@ -26,7 +26,6 @@ class CalendarInformationPresentationTest {
         assertEquals(52.dp, resolvedAgendaDateStackHeight(fontScale = 1.2f))
         assertEquals(58.dp, resolvedAgendaDatePushDistance(fontScale = 1.2f))
         assertTrue(agendaChronologyPresentation.monthLaneWidth >= 120.dp)
-        assertTrue(agendaChronologyPresentation.yearLaneWidth >= 60.dp)
     }
 
     @Test
@@ -198,7 +197,7 @@ class CalendarInformationPresentationTest {
 
     @Test
     fun agendaUsesANarrowGutterRegardlessOfWhetherCalendarWeeksAreShown() {
-        assertEquals(38.dp, agendaChronologyPresentation.eventGutterWidth)
+        assertEquals(38.dp, agendaChronologyPresentation.eventGutterMinWidth)
         assertEquals(28.dp, agendaChronologyPresentation.topHeaderHeight)
         assertEquals(44.dp, agendaChronologyPresentation.dateStackHeight)
         assertEquals(18f, agendaChronologyPresentation.informationFontSizeSp)

@@ -42,7 +42,7 @@ class CalendarEditActions constructor(
     private val scope: CoroutineScope,
     private val repository: CalendarRepository,
     private val taskMutationCoordinator: TaskMutationCoordinator,
-    private val dismissChristmasSupport: suspend () -> Unit,
+    private val dismissChristmasSupport: suspend (year: Int) -> Unit,
     private val widgetRefresher: WidgetRefresher,
     private val reminderRescheduler: ReminderRescheduler,
     private val message: MutableStateFlow<String?>,
@@ -171,12 +171,15 @@ class CalendarEditActions constructor(
         }
     }
 
-    private fun dismissSupportCard() {
-        scope.launch { commitLocally(null) { dismissChristmasSupport() } }
+    /** False for every real task. The support card has nothing stored to change: any edit dismisses it. */
+    private fun dismissSupportCard(resourceHref: String): Boolean {
+        val year = ChristmasSupport.yearOf(resourceHref) ?: return false
+        scope.launch { commitLocally(null) { dismissChristmasSupport(year) } }
+        return true
     }
 
     fun setTaskCompleted(resourceHref: String, completed: Boolean) {
-        if (resourceHref == ChristmasSupport.Resource) return dismissSupportCard()
+        if (dismissSupportCard(resourceHref)) return
         runTaskStatusMutation {
             taskMutationCoordinator.setStatus(
                 resourceHref,
@@ -186,7 +189,7 @@ class CalendarEditActions constructor(
     }
 
     fun setTaskStatus(task: TaskEntity, status: String) {
-        if (task.isChristmasSupport) return dismissSupportCard()
+        if (dismissSupportCard(task.resourceHref)) return
         runTaskStatusMutation {
             taskMutationCoordinator.setStatus(task.resourceHref, status, task.occurrenceIdOrNull())
         }
@@ -222,8 +225,52 @@ class CalendarEditActions constructor(
         }
     }
 
+    /** Deletes a selection as [selectionDeletes] planned it. */
+    internal fun deleteSelection(deletes: List<SelectionDelete>, finished: (Set<String>) -> Unit) =
+        runBatch(deletes, { it.keys }, finished) { delete ->
+            val href = delete.resourceHref
+            val occurrence = delete.occurrenceStartMillis
+            when {
+                delete.isTask -> repository.deleteTask(href)
+                delete.scope == EventDeleteScope.This && occurrence != null -> repository.deleteEventOccurrence(href, occurrence)
+                delete.scope == EventDeleteScope.ThisAndFollowing && occurrence != null ->
+                    repository.deleteEventFollowing(href, occurrence)
+                else -> repository.deleteEvent(href)
+            }
+        }
+
+    /** Copies each selected item, and a series once however many of its occurrences are selected. */
+    internal fun copySelection(items: List<DetailSheet>, copyTo: String, finished: (Set<String>) -> Unit) =
+        runBatch(items.groupBy { it.resourceHref }.values.toList(), { copies -> copies.mapTo(mutableSetOf()) { it.selectionKey } }, finished) {
+            when (val item = it.first()) {
+                is DetailSheet.Task -> repository.copyTaskTo(item.task.resourceHref, copyTo)
+                is DetailSheet.Event -> repository.copyEventTo(item.event.resourceHref, copyTo)
+            }
+        }
+
+    /** One sync and reminder pass for the batch. Keep failed items selected for retry. */
+    private fun <T> runBatch(batch: List<T>, keys: (T) -> Set<String>, finished: (Set<String>) -> Unit, write: suspend (T) -> Unit) {
+        var failure: Exception? = null
+        runEdit(rescheduleReminders = true, afterLocalSave = {
+            failure?.let { message.value = it.message ?: "Could not save changes." }
+        }) {
+            val saved = mutableSetOf<String>()
+            for (entry in batch) {
+                try {
+                    write(entry)
+                    saved += keys(entry)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failure = error
+                }
+            }
+            finished(saved)
+        }
+    }
+
     fun deleteTask(uid: String) {
-        if (uid == ChristmasSupport.Resource) return dismissSupportCard()
+        if (dismissSupportCard(uid)) return
         runEdit(rescheduleReminders = true) {
             repository.deleteTask(uid)
         }
@@ -249,25 +296,40 @@ class CalendarEditActions constructor(
 
     /** Settles an upload conflict with this device's version ([keepLocal]) or the server's. */
     fun resolveConflict(resourceHref: String, keepLocal: Boolean) {
+        // A second press while the first is still waiting for a running sync must not start another.
+        if (!resolvingConflicts.add(resourceHref)) return
         scope.launch {
-            runCatching {
-                if (keepLocal) repository.resolveConflictKeepingLocal(resourceHref) else repository.resolveConflictUsingServer(resourceHref)
-            }.onSuccess {
-                message.value = null
-                widgetRefresher.updateAll()
-            }.onFailure {
-                message.value = it.message ?: "Could not save changes."
+            try {
+                runCatching {
+                    if (keepLocal) repository.resolveConflictKeepingLocal(resourceHref) else repository.resolveConflictUsingServer(resourceHref)
+                }.onSuccess {
+                    message.value = null
+                    widgetRefresher.updateAll()
+                }.onFailure {
+                    // A conflict that is still there shows on its own card; a banner would repeat it.
+                    if (!it.isOnlySyncConflicts()) message.value = it.message ?: "Could not save changes."
+                }
+                runCatching { reminderRescheduler.reschedule() }
+            } finally {
+                resolvingConflicts.remove(resourceHref)
             }
-            runCatching { reminderRescheduler.reschedule() }
         }
     }
 
-    private fun runEdit(rescheduleReminders: Boolean = false, block: suspend () -> Unit) {
+    /** Conflicts being settled right now, so their card can show progress instead of its buttons. */
+    val resolvingConflicts = androidx.compose.runtime.mutableStateSetOf<String>()
+
+    private fun runEdit(
+        rescheduleReminders: Boolean = false,
+        afterLocalSave: () -> Unit = {},
+        block: suspend () -> Unit,
+    ) {
         val tracked = takeTrackedSave()
         scope.launch {
             val startedAt = nowMillis()
             val failure = commitLocally(tracked, block)
             if (failure == null) {
+                afterLocalSave()
                 // Saved on this device either way. Offline or in conflict, the change waits on its
                 // item, which shows it among the problems; a notice would only repeat that.
                 try {

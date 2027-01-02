@@ -88,9 +88,16 @@ panel pinned. The dark pair uses dark mode.
 
 ## Later updates
 
-1. Raise `appVersionName` in `desktopApp/build.gradle.kts`, or `windowsRebuild` for a fixed build under
-   the same version name. The Store only takes a higher version.
-   The package's version comes from it, and its last number is always 0.
+1. Increment the preview suffix of `kgsAppVersion` in `gradle.properties` for every
+   testing build. The Store only takes a higher version.
+   The package's version comes from it, and its last number is always 0. Windows only takes
+   plain numbers, so the beta number goes into the third one: V.x.y.z-n is x.y.(z*100+n) and the
+   final V.x.y.z is x.y.(z*100+99), e.g. V.2.1.1-3 is 2.1.103.0 and V.2.1.1 is 2.1.199.0. The 2.1.0
+   betas are one higher (V.2.1.0-5 is 2.1.6.0), because two builds both carried V.2.1.0-1; V.2.1.0
+   itself is 2.1.99.0. The app's About page always shows the real name.
+   `desktopApp/windows-versions.txt` lists every version Windows already has. Packaging stops if a
+   version would be reused for another build or isn't higher; add a line whenever a Windows build is
+   uploaded to the Store or a GitHub release.
 2. Run the workflow and upload the new `.msix` in a new submission.
 
 Store users then get it automatically.
@@ -140,11 +147,15 @@ listed there.
 
 The owner decides when a beta is ready; nobody promotes it without them.
 
-1. Run the workflow with **publish** set to `production`, **package_run** set to the run that built the
-   beta for the flight, and **whats_new** set to the English text for the Store (at most 1500
-   characters, a line end counts as two). That ships the very file the testers have; a new build of the
-   same tag would be another file under the same version. Without **whats_new** the Store keeps showing
-   the last update's text.
+1. Choose the file to ship:
+   - The tested beta itself: set **package_run** to the run that built it for the flight. That ships the
+     very file the testers have; a new build of the same tag would be another file under the same version.
+   - Or a final build from the tested code, with the preview suffix removed: set **source_ref** to its
+     tag, which has to be in `main` already. The final installer uses slot 99 of the patch, so it updates
+     over that patch's previews. For example, V.2.1.0-2 installs as 2.1.3 and V.2.1.0 installs as 2.1.99.
+2. Run the workflow with **publish** set to `production` and **whats_new** set to the English text for the
+   Store (at most 1500 characters, a line end counts as two). Without **whats_new** the Store keeps
+   showing the last update's text.
 
    ```sh
    gh workflow run windows-store.yml --ref main -f publish=production -f package_run=<run ID> \
@@ -158,11 +169,6 @@ The owner decides when a beta is ready; nobody promotes it without them.
    the next try. Don't start a second run on `main` meanwhile, it cancels this one.
    Or, in Partner Center, open **Internal testing 2** and make its package available to everyone
    (Partner Center calls this creating a submission from the flight).
-2. Or ship a final build of its own in a normal update submission (see above). Mind the numbers: a
-   final V.2.0.2 maps to 2.0.200, *below* its betas (V.2.0.2-1 is 2.0.201), so it can't replace a
-   published beta package. Either promote the tested beta's package as in step 1, or give the final
-   build a `windowsRebuild` above the last beta's number (V.2.0.2 with `windowsRebuild = 2` is
-   2.0.202).
 
 After the production update is out, the flight's package is lower than production and the testers get
 production again until the next beta.
@@ -206,7 +212,6 @@ workflow. The flight in the workflow was created that way.
 | Data | The package's folder, deleted when uninstalled | `%LOCALAPPDATA%\KGS501\KGS Calendar`, kept |
 | Open at sign-in | Startup task in the manifest (`WindowsStoreLoginStart`) | Registry `Run` entry (`WindowsLoginStart`) |
 | Notifications | Identity from the package | Announced in the user's registry (`WindowsNotifications`) |
-| Class archive for faster starts | None, as the folder is read-only | Built on the user's computer |
 
 If `%LOCALAPPDATA%\KGS501\KGS Calendar` already exists, for example from the `.msi`, the Store app
 uses that folder directly, so its data isn't deleted with the app. The privacy screen and the policy

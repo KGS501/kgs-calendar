@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
@@ -80,6 +81,7 @@ import com.kgs.calendar.domain.task.TaskParentLookup
 import com.kgs.calendar.domain.task.isInactive
 import com.kgs.calendar.ui.editor.EditorScheduleState
 import com.kgs.calendar.ui.model.taskDate
+import com.kgs.calendar.ui.platform.dialogAboveKeyboard
 import kotlin.math.max
 
 @Composable
@@ -96,9 +98,11 @@ fun TaskScheduleEditor(
         if (scheduled) {
             EditorLine(Icons.Default.AccessTime) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(Res.string.all_day), color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                    val allDayLabel = stringResource(Res.string.all_day)
+                    Text(allDayLabel, color = WarmInk, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                     Switch(
                         checked = schedule.allDay,
+                        modifier = Modifier.semantics { contentDescription = allDayLabel },
                         onCheckedChange = { allDay ->
                             onScheduleChange(
                                 schedule.copy(
@@ -255,13 +259,17 @@ fun TaskParentPickerDialog(
     val hierarchy = rememberTaskHierarchyPresentation(filteredCandidates, expandedByDefault = true)
     Dialog(onDismissRequest = onDismiss, properties = WideDialogProperties) {
         Surface(
-            modifier = Modifier.wideDialogWidth().dialogEntrance(),
+            modifier = Modifier.wideDialogWidth().dialogAboveKeyboard().dialogEntrance(),
             shape = DialogShape,
             color = popupSurfaceColor(),
         ) {
-            ProvidePopupSurface {
+            ProvidePopupSurface { BoxWithConstraints {
+                // In a low window all of it scrolls instead of the list, so that the results can be reached above the keyboard.
+                val low = maxHeight < 320.dp
                 Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                    modifier = Modifier
+                        .then(if (low) Modifier.fadingScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Row(
@@ -277,7 +285,7 @@ fun TaskParentPickerDialog(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).desktopTooltip(stringResource(Res.string.close))) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.close), tint = WarmInk)
                         }
                     }
@@ -314,12 +322,17 @@ fun TaskParentPickerDialog(
                             )
                         }
                     } else {
+                        // Both the scroll fade and animateContentSize clip to the picker bounds.
+                        // Leave the pulse and shake room inside those layers.
+                        val motion = PriorityAnimationsEnabled && hierarchy.entries.any {
+                            it.visible && taskPriorityLayerZ(it.task, animationsEnabled = true) > 0f
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 430.dp)
-                                .verticalScroll(rememberScrollState())
+                                .then(if (low) Modifier else Modifier.heightIn(max = 430.dp).fadingScroll(rememberScrollState()))
                                 .animateContentSize(animationSpec = tween(MotionMedium, easing = MotionStandard))
+                                .then(if (motion) Modifier.padding(horizontal = 14.dp, vertical = 6.dp) else Modifier)
                                 .graphicsLayer { clip = false },
                         ) {
                             hierarchy.entries.forEach { entry ->
@@ -345,7 +358,7 @@ fun TaskParentPickerDialog(
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -571,7 +584,7 @@ fun TaskScheduleRow(
                 }
                 IconButton(
                     onClick = { onHasDateChange(false) },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(36.dp).desktopTooltip(removeLabel),
                 ) {
                     Icon(Icons.Default.Close, contentDescription = removeLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
@@ -654,7 +667,7 @@ fun TagEditor(
             IconButton(
                 onClick = { addTag(query) },
                 enabled = normalizedQuery.isNotBlank(),
-                modifier = Modifier.size(UniversalControlHeight),
+                modifier = Modifier.size(UniversalControlHeight).desktopTooltip(stringResource(Res.string.add_tag)),
             ) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.add_tag), tint = WarmBrown)
             }
@@ -693,7 +706,7 @@ fun TagPill(tag: String, onRemove: (() -> Unit)? = null) {
         ) {
             Text(tag, color = WarmInk, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
             onRemove?.let {
-                IconButton(onClick = it, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = it, modifier = Modifier.size(24.dp).desktopTooltip(stringResource(Res.string.remove_tag, tag))) {
                     Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.remove_tag, tag), tint = WarmInk, modifier = Modifier.size(15.dp))
                 }
             }

@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -23,27 +24,28 @@ fun Modifier.onSecondaryClick(enabled: Boolean = true, onClick: (Offset) -> Unit
         // On a fresh Modifier: a bare `composed` would chain onto `this`, doubling it with `.then(this)`.
         Modifier.composed {
             val currentOnClick by rememberUpdatedState(onClick)
-            Modifier.pointerInput(Unit) {
-                awaitPointerEventScope {
-                    var pressed = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: continue
-                        when (event.type) {
-                            PointerEventType.Press -> {
-                                pressed = event.buttons.isSecondaryPressed && !event.buttons.isPrimaryPressed && !change.isConsumed
-                                if (pressed) change.consume()
-                            }
-                            PointerEventType.Release -> if (pressed) {
-                                pressed = false
-                                if (!change.isConsumed) {
-                                    change.consume()
-                                    currentOnClick(change.position)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Modifier.pointerInput(Unit) { detectSecondaryClicks { currentOnClick(it) } }
         }.then(this)
     }
+
+/** The gesture of [onSecondaryClick]. */
+internal suspend fun PointerInputScope.detectSecondaryClicks(onClick: (Offset) -> Unit) = awaitPointerEventScope {
+    var pressed = false
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull() ?: continue
+        when (event.type) {
+            PointerEventType.Press -> {
+                pressed = event.buttons.isSecondaryPressed && !event.buttons.isPrimaryPressed && !change.isConsumed
+                if (pressed) change.consume()
+            }
+            PointerEventType.Release -> if (pressed) {
+                pressed = false
+                if (!change.isConsumed) {
+                    change.consume()
+                    onClick(change.position)
+                }
+            }
+        }
+    }
+}

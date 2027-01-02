@@ -1,8 +1,14 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
+import com.kgs.calendar.ui.LocalReorderScrollHost
+import com.kgs.calendar.ui.ReorderScrollHost
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.BoxWithConstraints
 import kotlinx.coroutines.flow.Flow
 import com.kgs.calendar.ui.MotionStandard
@@ -42,12 +48,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,10 +77,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgs.calendar.data.local.entity.CollectionEntity
@@ -82,7 +99,8 @@ import com.kgs.calendar.ui.LocalAppLocale
 import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.CalendarSourceList
 import com.kgs.calendar.ui.CalendarUiState
-import com.kgs.calendar.ui.drawer.KgsLogoBurstButton
+import com.kgs.calendar.ui.drawer.KgsWordmarkButton
+import com.kgs.calendar.ui.drawer.SharedDrawerActionRow
 import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionMedium
 import com.kgs.calendar.ui.MotionShort
@@ -100,8 +118,8 @@ import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.Res
 
 /**
- * The desktop's permanent sidebar: the month with the shown days, the calendars with their
- * switches as in the Android app's drawer, and settings.
+ * The sidebar beside the calendar: the month with the shown days (on tablets the views instead), the
+ * calendars with their switches as in the phone's drawer, and settings.
  */
 @Composable
 internal fun DesktopSidebar(
@@ -115,8 +133,15 @@ internal fun DesktopSidebar(
     onGroupSettings: (String) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    pinned: Boolean = true,
+    /** Pins or unpins the sidebar; null where it always stays (the desktop) or has no room to stay. */
+    onPinnedChange: ((Boolean) -> Unit)? = null,
+    /** A tablet has the first rows of the phone's drawer here instead of the month, which its toolbar opens. */
+    drawerRows: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier = modifier.fillMaxHeight()) {
+    val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Column(modifier = modifier.fillMaxHeight().padding(top = statusTop, bottom = navBottom)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,50 +150,83 @@ internal fun DesktopSidebar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            KgsLogoBurstButton(contentDescription = null)
-            Text(
-                "KGS Calendar",
-                fontSize = 20.sp,
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = com.kgs.calendar.ui.theme.LocalAppFontFamily.current ?: FontFamily.SansSerif,
-                color = WarmInk,
-                maxLines = 1,
-                softWrap = false,
-            )
+            // Beside the pin or in a narrow sidebar the name shrinks rather than being cut off.
+            Box(Modifier.weight(1f)) { KgsWordmarkButton(Modifier.padding(start = 6.dp), height = 18.dp) }
+            if (onPinnedChange != null) {
+                IconButton(onClick = { onPinnedChange(!pinned) }, modifier = Modifier.offset(x = 6.dp).size(44.dp)) {
+                    Icon(
+                        if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = stringResource(if (pinned) Res.string.tablet_unpin_sidebar else Res.string.tablet_pin_sidebar),
+                        tint = if (pinned) WarmBrown else WarmInk,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
-        // The month stays put; only the calendars below it scroll.
-        MiniMonth(
-            selectedDate = state.selectedDate,
-            visibleDays = state.visibleDays(yearViewOpen),
-            firstDayOfWeek = state.firstDayOfWeek,
-            today = today,
-            taskColorMode = state.taskColorMode,
-            observeRange = observeRange,
-            onDateSelected = onDateSelected,
-            modifier = Modifier.padding(horizontal = 14.dp),
-        )
-        Spacer(Modifier.height(22.dp))
-        SidebarHeading(stringResource(Res.string.desktop_calendars))
-        val scroll = rememberScrollState()
-        HorizontalDivider(color = WarmLine.copy(alpha = if (scroll.canScrollBackward) 1f else 0f))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(scroll)
-                .padding(bottom = 12.dp),
-        ) {
-            CalendarSourceList(
-                state = state,
-                onCollectionVisibleInViews = onCollectionVisibleInViews,
-                onCollectionSettings = onCollectionSettings,
-                onGroupSettings = onGroupSettings,
-            )
+        if (drawerRows != null) {
+            val scroll = rememberScrollState()
+            Column(Modifier.weight(1f).fadingScroll(scroll).padding(bottom = 12.dp)) {
+                drawerRows()
+                HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
+                CalendarSourceList(
+                    state = state,
+                    onCollectionVisibleInViews = onCollectionVisibleInViews,
+                    onCollectionSettings = onCollectionSettings,
+                    onGroupSettings = onGroupSettings,
+                )
+            }
+        } else BoxWithConstraints(Modifier.weight(1f)) {
+            val monthScrolls = sidebarMonthScrolls(maxHeight, LocalDensity.current.fontScale)
+            val outerScroll = rememberScrollState()
+            val listScroll = rememberScrollState()
+            // The month stays put and only the calendars below it scroll, unless that leaves them no room.
+            // It keeps its place in the tree either way, so a resized window keeps the month it shows.
+            // The scroll edges fade; no hairlines on top of the fade.
+            Column(if (monthScrolls) Modifier.fadingScroll(outerScroll) else Modifier) {
+                MiniMonth(
+                    selectedDate = state.selectedDate,
+                    visibleDays = state.visibleDays(yearViewOpen),
+                    firstDayOfWeek = state.firstDayOfWeek,
+                    today = today,
+                    taskColorMode = state.taskColorMode,
+                    observeRange = observeRange,
+                    onDateSelected = onDateSelected,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+                Spacer(Modifier.height(22.dp))
+                SidebarHeading(stringResource(Res.string.desktop_calendars))
+                Column(
+                    modifier = (if (monthScrolls) Modifier else Modifier.weight(1f).fadingScroll(listScroll))
+                        .padding(bottom = 12.dp),
+                ) {
+                    CalendarSourceList(
+                        state = state,
+                        onCollectionVisibleInViews = onCollectionVisibleInViews,
+                        onCollectionSettings = onCollectionSettings,
+                        onGroupSettings = onGroupSettings,
+                    )
+                }
+            }
         }
-        HorizontalDivider(color = WarmLine.copy(alpha = if (scroll.canScrollForward) 1f else 0f))
-        SidebarAction(stringResource(Res.string.app_settings), Icons.Default.Settings, onSettings)
+        val settings = stringResource(Res.string.app_settings)
+        if (drawerRows != null) {
+            SharedDrawerActionRow(settings, Icons.Default.Settings, onSettings)
+        } else {
+            SidebarAction(settings, Icons.Default.Settings, onSettings)
+        }
         Spacer(Modifier.height(10.dp))
     }
+}
+
+/**
+ * Whether the month scrolls with the calendars, in a sidebar with [height] between its header and its buttons:
+ * where a month that stays put would leave less room than about three calendars take.
+ */
+internal fun sidebarMonthScrolls(height: Dp, fontScale: Float): Boolean {
+    val scale = fontScale.coerceAtLeast(1f)
+    val month = 344.dp + 50.dp * scale
+    val calendars = 170.dp * scale
+    return height < month + calendars
 }
 
 @Composable
@@ -194,6 +252,7 @@ private fun SidebarAction(label: String, icon: ImageVector, onClick: () -> Unit)
             .clip(RoundedCornerShape(14.dp))
             .background(if (hovered) WarmInk.copy(alpha = 0.06f) else Color.Transparent)
             .hoverable(interaction)
+            .desktopTooltip(label)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -256,24 +315,24 @@ private fun MiniMonth(
             .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AnimatedContent(
-                targetState = month,
-                transitionSpec = {
-                    (slideInVertically(tween(MotionMedium, easing = MotionEmphasized)) { it * direction / 2 } + fadeIn(tween(MotionShort))) togetherWith
-                        (slideOutVertically(tween(MotionShort)) { -it * direction / 2 } + fadeOut(tween(MotionShort)))
-                },
-                label = "miniMonthTitle",
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-            ) { shown ->
-                Text(
-                    shown.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale)).replaceFirstChar { it.titlecase() },
-                    color = WarmInk,
-                    fontSize = 19.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val titleStyle = LocalTextStyle.current.merge(color = WarmInk, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+            BoxWithConstraints(Modifier.weight(1f).padding(start = 8.dp)) {
+                val titlePattern = miniMonthTitlePattern(month.year, titleStyle, constraints.maxWidth, locale)
+                AnimatedContent(
+                    targetState = month,
+                    transitionSpec = {
+                        (slideInVertically(tween(MotionMedium, easing = MotionEmphasized)) { it * direction / 2 } + fadeIn(tween(MotionShort))) togetherWith
+                            (slideOutVertically(tween(MotionShort)) { -it * direction / 2 } + fadeOut(tween(MotionShort)))
+                    },
+                    label = "miniMonthTitle",
+                ) { shown ->
+                    Text(
+                        shown.miniMonthTitle(titlePattern, locale),
+                        style = titleStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             SmallIconButton(Icons.Default.ChevronLeft, stringResource(Res.string.desktop_previous)) {
                 direction = -1
@@ -382,6 +441,20 @@ private fun MiniMonth(
     }
 }
 
+private fun YearMonth.miniMonthTitle(pattern: String, locale: AppLocale): String =
+    format(DateTimeFormatter.ofPattern(pattern, locale)).replaceFirstChar { it.titlecase() }
+
+/** "December 2026", or "Dec 2026" where a month of this year wouldn't fit, so that all of them read alike. */
+@Composable
+private fun miniMonthTitlePattern(year: Int, style: TextStyle, maxWidth: Int, locale: AppLocale): String {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val widest = remember(measurer, density, year, style, locale) {
+        (1..12).maxOf { measurer.measure(YearMonth.of(year, it).miniMonthTitle("LLLL yyyy", locale), style, maxLines = 1).size.width }
+    }
+    return if (widest <= maxWidth) "LLLL yyyy" else "MMM yyyy"
+}
+
 @Composable
 private fun MiniMonthDay(
     date: LocalDate,
@@ -469,6 +542,7 @@ private fun SmallIconButton(icon: ImageVector, description: String, onClick: () 
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
+            .desktopTooltip(description)
             .background(if (hovered) WarmInk.copy(alpha = 0.08f) else Color.Transparent)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

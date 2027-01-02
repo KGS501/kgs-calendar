@@ -32,7 +32,81 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.time.Instant
 
+data class ViewOptions(
+    val focusCalendars: Set<String> = emptySet(),
+    val focused: Boolean = false,
+    val priorityLabels: Boolean = false,
+    val hideCreateOutsideAgenda: Boolean = false,
+    val sidebarOrder: List<String> = emptyList(),
+)
+
+/** The side columns of the tablet layout in one orientation: how wide they are and whether they stay open. */
+data class TabletPanes(
+    val sidebarWidthDp: Float,
+    val sidebarPinned: Boolean,
+    val tasksWidthDp: Float,
+    val tasksPinned: Boolean,
+) {
+    internal fun encode(): String = "$sidebarWidthDp;$sidebarPinned;$tasksWidthDp;$tasksPinned"
+
+    companion object {
+        fun decode(value: String?): TabletPanes? {
+            val parts = value?.split(';')?.takeIf { it.size == 4 } ?: return null
+            return TabletPanes(
+                sidebarWidthDp = parts[0].toFloatOrNull()?.takeIf(Float::isFinite) ?: return null,
+                sidebarPinned = parts[1].toBooleanStrictOrNull() ?: return null,
+                tasksWidthDp = parts[2].toFloatOrNull()?.takeIf(Float::isFinite) ?: return null,
+                tasksPinned = parts[3].toBooleanStrictOrNull() ?: return null,
+            )
+        }
+    }
+}
+
+/** What the user set per orientation; null where nothing was changed yet. */
+data class TabletPaneLayouts(val portrait: TabletPanes? = null, val landscape: TabletPanes? = null)
+
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
+
+    private val focus = stringSetPreferencesKey("focus_calendars")
+    private val focusing = booleanPreferencesKey("focus_active")
+    private val labels = booleanPreferencesKey("task_priority_labels")
+    private val hideCreate = booleanPreferencesKey("hide_create_outside_agenda")
+    private val sidebar = stringPreferencesKey("sidebar_order")
+    private val portraitPanes = stringPreferencesKey("tablet_panes_portrait")
+    private val landscapePanes = stringPreferencesKey("tablet_panes_landscape")
+
+    val tabletPanes: Flow<TabletPaneLayouts> = dataStore.data.map { prefs ->
+        TabletPaneLayouts(TabletPanes.decode(prefs[portraitPanes]), TabletPanes.decode(prefs[landscapePanes]))
+    }.distinctUntilChanged()
+
+    suspend fun setTabletPanes(landscape: Boolean, panes: TabletPanes) {
+        dataStore.edit { it[if (landscape) landscapePanes else portraitPanes] = panes.encode() }
+    }
+
+    val viewOptions = dataStore.data.map { prefs ->
+        ViewOptions(
+            focusCalendars = prefs[focus].orEmpty(),
+            focused = prefs[focusing] == true && !prefs[focus].isNullOrEmpty(),
+            priorityLabels = prefs[labels] == true,
+            hideCreateOutsideAgenda = prefs[hideCreate] == true,
+            sidebarOrder = prefs[sidebar]?.lines().orEmpty(),
+        )
+    }.distinctUntilChanged()
+
+    suspend fun configureFocus(hrefs: Set<String>, activate: Boolean) {
+        dataStore.edit {
+            it[focus] = hrefs
+            it[focusing] = activate && hrefs.isNotEmpty()
+        }
+    }
+
+    suspend fun toggleFocus() {
+        dataStore.edit { it[focusing] = it[focusing] != true && !it[focus].isNullOrEmpty() }
+    }
+
+    suspend fun setPriorityLabels(enabled: Boolean) { dataStore.edit { it[labels] = enabled } }
+    suspend fun setHideCreate(enabled: Boolean) { dataStore.edit { it[hideCreate] = enabled } }
+    suspend fun setSidebarOrder(keys: List<String>) { dataStore.edit { it[sidebar] = keys.joinToString("\n") } }
 
     /** One committed preference version for the entire widget pass, including its observers. */
     val widgetPreferences: Flow<WidgetPreferences> = dataStore.data.map { prefs ->
@@ -47,6 +121,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             dayWidgetStartHour = dayWidgetStartHour(prefs),
             dayWidgetThemeMode = dayWidgetThemeMode(prefs),
             firstDayOfWeek = firstDayOfWeek(prefs),
+            showCalendarWeeks = prefs[KEY_SHOW_CALENDAR_WEEKS] ?: DEFAULT_SHOW_CALENDAR_WEEKS,
             languageMode = languageMode(prefs),
             maxVisibleAllDayItems = maxVisibleAllDayItems(prefs),
             monthWidgetColorMode = monthWidgetColorMode(prefs),
@@ -100,7 +175,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     val selectedView: Flow<CalendarViewMode> = dataStore.data.map { prefs ->
-        if (prefs[KEY_VIEW] == "Week") return@map CalendarViewMode.ThreeDay
+        // Week was replaced by ThreeDay. Tasks was stored by task widget taps but has no view picker entry.
+        if (prefs[KEY_VIEW] == "Week" || prefs[KEY_VIEW] == CalendarViewMode.Tasks.name) return@map CalendarViewMode.ThreeDay
         runCatching {
             CalendarViewMode.valueOf(prefs[KEY_VIEW] ?: CalendarViewMode.ThreeDay.name)
         }.getOrDefault(CalendarViewMode.ThreeDay)
@@ -286,13 +362,18 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_SPONSORS_OPENED] = true }
     }
 
-    /** The seasonal card is never a database task. Only its dismissal survives a restart. */
-    val christmasSupportDismissed: Flow<Boolean> = dataStore.data.map {
-        it[KEY_CHRISTMAS_SUPPORT_DISMISSED] == true
+    /**
+     * The seasonal card is never a database task. Only the years it was dismissed in survive a restart,
+     * one key each: 2026's is the one from when the card was meant for that year only.
+     */
+    val christmasSupportDismissedYears: Flow<Set<Int>> = dataStore.data.map { prefs ->
+        prefs.asMap().entries.mapNotNullTo(mutableSetOf()) { (key, value) ->
+            CHRISTMAS_SUPPORT_DISMISSED.matchEntire(key.name)?.groupValues?.get(1)?.toInt()?.takeIf { value == true }
+        }
     }.distinctUntilChanged()
 
-    suspend fun dismissChristmasSupport() {
-        dataStore.edit { it[KEY_CHRISTMAS_SUPPORT_DISMISSED] = true }
+    suspend fun dismissChristmasSupport(year: Int) {
+        dataStore.edit { it[booleanPreferencesKey("christmas_support_${year}_dismissed")] = true }
     }
 
     /** Subtle haptic cues for drags and task toggles; the system touch-feedback setting still applies. */
@@ -436,6 +517,15 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setLocalCalendarRemoved(removed: Boolean) {
         dataStore.edit { it[KEY_LOCAL_CALENDAR_REMOVED] = removed }
+    }
+
+    // Evaluate both keys from the same snapshot so onboarding can never flash release notes.
+    val whatsNewPending: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_WELCOME_COMPLETED] == true && prefs[KEY_LAST_WHATS_NEW] != WHATS_NEW_MARKER
+    }
+
+    suspend fun dismissWhatsNew() {
+        dataStore.edit { it[KEY_LAST_WHATS_NEW] = WHATS_NEW_MARKER }
     }
 
     val welcomeCompleted: Flow<Boolean> = dataStore.data.map { prefs ->
@@ -798,7 +888,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun setWelcomeCompleted(completed: Boolean) {
-        dataStore.edit { it[KEY_WELCOME_COMPLETED] = completed }
+        dataStore.edit {
+            it[KEY_WELCOME_COMPLETED] = completed
+            if (completed) it[KEY_LAST_WHATS_NEW] = WHATS_NEW_MARKER
+        }
     }
 
     suspend fun setShowDisabledAndroidProviderCalendars(show: Boolean) {
@@ -965,6 +1058,16 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_EVENT_END_NOTIFICATIONS = booleanPreferencesKey("event_end_notifications_enabled")
         private val KEY_EVENT_FIELD_ORDER = stringPreferencesKey("event_field_order")
         private val KEY_TASK_FIELD_ORDER = stringPreferencesKey("task_field_order")
+        // One set of highlights per feature release, shared by its preview and patch builds.
+        /**
+         * The release "What's new" describes. While it stays the same, every shipped build adds its news to
+         * the page and raises [WHATS_NEW_EDITION], so the page shows up again; a new release starts a new page.
+         * Only what matters to people belongs there: new abilities and clear improvements, not fixes.
+         */
+        const val WHATS_NEW_RELEASE = "V.2.1.1"
+        private const val WHATS_NEW_EDITION = 2
+        private const val WHATS_NEW_MARKER = "$WHATS_NEW_RELEASE/$WHATS_NEW_EDITION"
+        private val KEY_LAST_WHATS_NEW = stringPreferencesKey("last_whats_new")
         private val KEY_WELCOME_COMPLETED = booleanPreferencesKey("welcome_completed")
         private val KEY_SHOW_DISABLED_ANDROID_PROVIDER_CALENDARS = booleanPreferencesKey("show_disabled_android_provider_calendars")
         private val KEY_HIDDEN_COLLECTION_HREFS = stringSetPreferencesKey("hidden_collection_hrefs")
@@ -976,7 +1079,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         private val KEY_PARSER_REPARSE_VERSION = intPreferencesKey("parser_reparse_version")
         private val KEY_PARSED_ZONE_ID = stringPreferencesKey("parsed_zone_id")
         private val KEY_SPONSORS_OPENED = booleanPreferencesKey("github_sponsors_opened")
-        private val KEY_CHRISTMAS_SUPPORT_DISMISSED = booleanPreferencesKey("christmas_support_2026_dismissed")
+        private val CHRISTMAS_SUPPORT_DISMISSED = Regex("christmas_support_(\\d{4})_dismissed")
         private val KEY_EXACT_ALARM_PROMPT_SHOWN = booleanPreferencesKey("exact_alarm_prompt_shown")
         private val KEY_DEFAULT_EVENT_COLLECTION = stringPreferencesKey("default_event_collection_href")
         private val KEY_DEFAULT_TASK_COLLECTION = stringPreferencesKey("default_task_collection_href")

@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui.desktop
 
+import com.kgs.calendar.ui.desktopTooltip
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -30,13 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -48,7 +48,10 @@ import com.kgs.calendar.ui.DetailSheet
 import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionLong
 import com.kgs.calendar.ui.MotionMedium
-import com.kgs.calendar.ui.MotionStandardAccelerate
+import com.kgs.calendar.ui.MotionStandard
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.geometry.lerp
 import com.kgs.calendar.ui.SearchOptionsBar
 import com.kgs.calendar.ui.SearchQueryField
 import com.kgs.calendar.ui.SearchResultsList
@@ -62,13 +65,14 @@ import com.kgs.calendar.ui.res.Res
 
 /**
  * The desktop's search, over the calendar's column only: the sidebars stay. The toolbar's search
- * field ([anchor], in root coordinates) grows into the search's own field at the top, the
+ * field ([anchor], relative to the calendar pane) grows into the search's own field at the top, the
  * options and results fade in below it, and closing reverses it into the toolbar.
  */
 @Composable
 internal fun DesktopSearchPanel(
     visible: Boolean,
     anchor: Rect?,
+    onShownChange: (Boolean) -> Unit,
     viewModel: CalendarViewModel,
     state: CalendarUiState,
     shell: CalendarShellUiState,
@@ -80,30 +84,30 @@ internal fun DesktopSearchPanel(
     LaunchedEffect(visible) {
         if (visible) {
             shown = true
+            onShownChange(true)
             progress.animateTo(1f, tween(MotionLong, easing = MotionEmphasized))
         } else {
-            progress.animateTo(0f, tween(MotionMedium, easing = MotionStandardAccelerate))
+            progress.animateTo(0f, tween(MotionMedium, easing = MotionStandard))
             shown = false
+            onShownChange(false)
         }
     }
-    if (!shown) return
+    if (!shown && !visible) return
     val density = LocalDensity.current
-    var origin by remember { mutableStateOf(Offset.Zero) }
     var optionsHeightPx by remember { mutableIntStateOf(0) }
     val quiet = remember { MutableInteractionSource() }
     val background = MaterialTheme.colorScheme.background
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .onGloballyPositioned { origin = it.positionInRoot() },
+        modifier = modifier.fillMaxSize(),
     ) {
-        val p = progress.value
         // Content (results, options) follows the field once it is mostly in place.
-        val contentAlpha = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+        fun contentAlpha() = ((progress.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = p }
+                // Clear the view switcher before the pill crosses it and keep the
+                // calendar header covered until the filter chips have disappeared.
+                .graphicsLayer { alpha = (progress.value * 5f).coerceIn(0f, 1f) }
                 .background(background)
                 .clickable(interactionSource = quiet, indication = null, onClick = {}),
         )
@@ -117,8 +121,8 @@ internal fun DesktopSearchPanel(
                 .fillMaxSize()
                 .padding(top = headerHeight)
                 .graphicsLayer {
-                    alpha = contentAlpha
-                    translationY = (1f - contentAlpha) * 24.dp.toPx()
+                    alpha = contentAlpha()
+                    translationY = (1f - contentAlpha()) * 24.dp.toPx()
                 },
         ) {
             SearchResultsList(
@@ -150,14 +154,14 @@ internal fun DesktopSearchPanel(
                 .offset(x = fieldStart - 18.dp, y = DesktopToolbarHeight)
                 .width(fieldWidth + 36.dp)
                 .onSizeChanged { optionsHeightPx = it.height }
-                .graphicsLayer { alpha = contentAlpha },
+                .graphicsLayer { alpha = contentAlpha() },
         )
         // Back to the calendar, where the toolbar's arrows were.
         Box(
             Modifier
                 .padding(start = 18.dp)
                 .size(40.dp, DesktopToolbarHeight)
-                .graphicsLayer { alpha = contentAlpha },
+                .graphicsLayer { alpha = contentAlpha() },
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -165,6 +169,7 @@ internal fun DesktopSearchPanel(
                     .size(40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(settingsControlColor())
+                    .desktopTooltip(stringResource(Res.string.back))
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
@@ -178,15 +183,29 @@ internal fun DesktopSearchPanel(
                 size = androidx.compose.ui.geometry.Size(fieldWidth.toPx(), SearchFieldHeight.toPx()),
             )
         }
-        val start = anchor?.translate(-origin.x, -origin.y) ?: target.deflate(with(density) { 24.dp.toPx() })
-        val frame = androidx.compose.ui.geometry.lerp(start, target, p)
-        val radius = with(density) { (frame.height / 2f).toDp() }
+        val start = anchor ?: target
+        val compact = start.width < with(density) { SearchMinWidth.toPx() }
+        val endColor = MaterialTheme.colorScheme.surface
+        // A tablet's search button has no circle around it.
+        val startColor = if (LocalCalendarChrome.current == CalendarChrome.Tablet) endColor.copy(alpha = 0f) else settingsControlColor()
+        // Animate the pill's bounds. The field keeps its final line layout behind
+        // that clip, and the icon and type scale uniformly around their own centres.
         Row(
             modifier = Modifier
-                .offset { IntOffset(frame.left.roundToInt(), frame.top.roundToInt()) }
-                .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
-                .clip(RoundedCornerShape(radius))
-                .background(lerp(settingsControlColor(), MaterialTheme.colorScheme.surface, p))
+                .offset {
+                    val bounds = lerp(start, target, progress.value)
+                    IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt())
+                }
+                .clip(RoundedCornerShape(50))
+                .drawBehind { drawRect(lerp(startColor, endColor, progress.value)) }
+                .layout { measurable, constraints ->
+                    val child = measurable.measure(constraints)
+                    val bounds = lerp(start, target, progress.value)
+                    layout(bounds.width.roundToInt(), bounds.height.roundToInt()) {
+                        child.place(0, (bounds.height.roundToInt() - child.height) / 2)
+                    }
+                }
+                .size(fieldWidth, SearchFieldHeight)
                 .padding(start = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -194,15 +213,26 @@ internal fun DesktopSearchPanel(
                 Icons.Default.Search,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp + 3.dp * p).padding(end = 0.dp),
+                modifier = Modifier.size(22.dp).graphicsLayer {
+                    val remaining = 1f - progress.value
+                    scaleX = if (compact) 1f else 1f - remaining * (3f / 22f)
+                    scaleY = scaleX
+                    translationX = (if (compact) -5.dp else -1.5.dp).toPx() * remaining
+                },
             )
             SearchQueryField(
                 query = state.searchQuery,
                 onQueryChange = viewModel.search::setSearchQuery,
-                fontSize = (14f + 3f * p).sp,
+                fontSize = 17.sp,
                 clearButtonSize = 34.dp,
                 placeholderWhileFocused = true,
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp).graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    scaleX = 1f - (1f - progress.value) * (3f / 17f)
+                    scaleY = scaleX
+                    translationX = -5.dp.toPx() * (1f - progress.value)
+                    if (compact) alpha = progress.value
+                },
             )
         }
     }

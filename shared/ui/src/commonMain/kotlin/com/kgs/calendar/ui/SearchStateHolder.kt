@@ -7,19 +7,28 @@ import com.kgs.calendar.data.CalendarRepository
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.search.CalendarSearchMode
+import com.kgs.calendar.data.search.SearchableItems
 import com.kgs.calendar.domain.model.CalendarRange
 import com.kgs.calendar.domain.source.CollectionVisibility
 import kotlinx.datetime.LocalDate
 import com.kgs.calendar.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class SearchUiState(
     val query: String,
@@ -49,34 +58,58 @@ class SearchStateHolder constructor(
 
     private val searchRequest = combine(searchQuery, searchMode, searchOccurrenceRange, ::SearchRequest)
         .distinctUntilChanged()
-    // Keep the request and its two result lists together. Changing the query cancels
-    // both searches before any rows can be presented under the new search text.
-    val state: Flow<SearchUiState> = searchRequest.flatMapLatest { request ->
-        val trimmed = request.query.trim()
-        val empty = emptyList<EventEntity>() to emptyList<TaskEntity>()
-        val rows = if (trimmed.isEmpty()) {
-            flowOf(empty)
-        } else {
-            val start = request.range.startMillis(zoneId)
-            val end = request.range.endMillis(zoneId)
-            combine(
-                repository.searchEvents(trimmed, request.mode, start, end),
-                repository.searchTasks(trimmed, request.mode, start, end),
-                collectionVisibility,
-            ) { events, tasks, visibility ->
-                visibility.visibleEvents(events) to visibility.visibleTasks(tasks)
-            }.onStart { emit(empty) }
-        }
-        combine(rows, searchCalendars) { (events, tasks), calendars ->
+    private val searching = searchQuery.map { it.isNotBlank() }.distinctUntilChanged()
+
+    /** Everything there is to search, kept from the first letter on until the search is emptied; null while it is read. */
+    private val searched: Flow<Searched?> = combine(
+        repository.searchableEvents(),
+        repository.searchableTasks(),
+        collectionVisibility,
+        ::Searched,
+    ).onStart<Searched?> { emit(null) }
+
+    // A request and its two result lists stay together: rows are never shown under another search text.
+    val state: Flow<SearchUiState> = searching.flatMapLatest { active ->
+        val answers = if (active) answers() else searchRequest.map { Answer(it) }
+        combine(answers, searchCalendars) { answer, calendars ->
             SearchUiState(
-                query = request.query,
-                mode = request.mode,
-                occurrenceRange = request.range,
-                results = if (calendars == null) events else events.filter { it.collectionHref in calendars },
-                taskResults = if (calendars == null) tasks else tasks.filter { it.collectionHref in calendars },
+                query = answer.request.query,
+                mode = answer.request.mode,
+                occurrenceRange = answer.request.range,
+                results = if (calendars == null) answer.events else answer.events.filter { it.collectionHref in calendars },
+                taskResults = if (calendars == null) answer.tasks else answer.tasks.filter { it.collectionHref in calendars },
                 calendars = calendars,
             )
         }
+    }
+
+    private fun answers(): Flow<Answer> = flow {
+        var answered: SearchRequest? = null
+        emitAll(
+            combine(searchRequest, searched, ::Pair).transformLatest { (request, items) ->
+                coroutineScope {
+                    val rows = items?.let { async(Dispatchers.Default) { it.search(request) { ensureActive() } } }
+                    // The rows of the last search make way for new ones at once. Only a search that takes longer empties
+                    // the page first, unless it is the same one again because a calendar was hidden or an item saved.
+                    val soon = rows?.let { withTimeoutOrNull(QUICK_ANSWER_MILLIS) { it.await() } }
+                    if (soon == null && request != answered) emit(Answer(request))
+                    if (rows != null) {
+                        emit(soon ?: rows.await())
+                        answered = request
+                    }
+                }
+            },
+        )
+    }
+
+    private fun Searched.search(request: SearchRequest, cancellationCheck: () -> Unit): Answer {
+        val start = request.range.startMillis(zoneId)
+        val end = request.range.endMillis(zoneId)
+        return Answer(
+            request = request,
+            events = visibility.visibleEvents(events.search(request.query, request.mode, start, end, cancellationCheck)),
+            tasks = visibility.visibleTasks(tasks.search(request.query, request.mode, start, end, cancellationCheck)),
+        )
     }
 
     fun setSearchQuery(query: String) {
@@ -109,6 +142,20 @@ private data class SearchRequest(
     val mode: CalendarSearchMode,
     val range: CalendarRange,
 )
+
+private class Searched(
+    val events: SearchableItems<EventEntity>,
+    val tasks: SearchableItems<TaskEntity>,
+    val visibility: CollectionVisibility,
+)
+
+private class Answer(
+    val request: SearchRequest,
+    val events: List<EventEntity> = emptyList(),
+    val tasks: List<TaskEntity> = emptyList(),
+)
+
+private const val QUICK_ANSWER_MILLIS = 120L
 
 private fun initialSearchOccurrenceRange(today: LocalDate): CalendarRange =
     SearchOccurrenceLoadingPolicy.initialRange(today)

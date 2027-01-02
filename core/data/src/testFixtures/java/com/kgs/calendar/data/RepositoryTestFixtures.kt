@@ -138,6 +138,22 @@ class RepositoryHarness(
             .filter { it.componentType == ComponentType.Task }
             .mapNotNull { database.taskDao().byResource(it.href) }
 
+    /** How many rows of these tables [block] writes. Every list the app shows is read again after any of them. */
+    suspend fun writesDuring(vararg tables: String, block: suspend () -> Unit): Int {
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TABLE test_writes (name TEXT)")
+        for (table in tables) for (kind in listOf("INSERT", "UPDATE", "DELETE")) {
+            sql.execSQL("CREATE TRIGGER test_${table}_$kind AFTER $kind ON $table BEGIN INSERT INTO test_writes VALUES ('$table'); END")
+        }
+        try {
+            block()
+            return sql.query("SELECT COUNT(*) FROM test_writes").use { it.moveToFirst(); it.getInt(0) }
+        } finally {
+            for (table in tables) for (kind in listOf("INSERT", "UPDATE", "DELETE")) sql.execSQL("DROP TRIGGER test_${table}_$kind")
+            sql.execSQL("DROP TABLE test_writes")
+        }
+    }
+
     fun millis(date: LocalDate, time: LocalTime): Long =
         date.atTime(time).atZone(zone).toInstant().toEpochMilli()
 

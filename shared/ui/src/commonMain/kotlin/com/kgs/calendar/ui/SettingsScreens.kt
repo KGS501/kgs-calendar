@@ -1,11 +1,12 @@
 package com.kgs.calendar.ui
 
 import com.kgs.calendar.data.settings.WidgetWeekSpan
-import com.kgs.calendar.ui.platform.deviceCalendarsName
 import com.kgs.calendar.ui.platform.PlatformFeatures
+import androidx.compose.material.icons.filled.AutoAwesome
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.kgs.calendar.data.settings.ReminderPresets
@@ -41,6 +42,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,7 +54,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
@@ -79,7 +83,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ViewWeek
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -188,6 +192,8 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lightbulb
 import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import com.kgs.calendar.ui.desktop.PaneSeam
+import com.kgs.calendar.ui.desktop.settingsListWidth
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun SettingsPage(
@@ -328,7 +334,7 @@ fun SettingsPage(
             addPassword = ""
         }
     }
-    val twoPane = currentCalendarWindowLayout().usesTwoPaneSettings
+    val twoPane = currentCalendarWindowLayout().usesTwoPaneSettings(LocalDensity.current.fontScale)
     val shortcutBindings = com.kgs.calendar.ui.platform.LocalShortcutBindings.current
     val paneDestination = currentDestination.takeUnless { it == SettingsDestination.Main } ?: SettingsDestination.Accounts
     // The section shown beside the main page, highlighted there.
@@ -367,6 +373,8 @@ fun SettingsPage(
         navigateTo(SettingsDestination.AccountDetail)
     }
     val context = LocalPlatformContext.current
+    var showWhatsNew by rememberSaveable { mutableStateOf(false) }
+    if (showWhatsNew) WhatsNewDialog { showWhatsNew = false }
     var exportAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberCreateDocumentLauncher("text/calendar") { uri ->
         val accountId = exportAccountId
@@ -465,6 +473,13 @@ fun SettingsPage(
                 }
                 SettingsGroup {
                     SettingsNavRow(
+                        title = stringResource(Res.string.settings_general),
+                        subtitle = explanation(Res.string.settings_general_summary),
+                        icon = Icons.Default.Tune,
+                        iconColor = SettingsColors.General,
+                        selected = twoPane && openSectionDestination == SettingsDestination.General,
+                    ) { openSection(SettingsDestination.General) }
+                    SettingsNavRow(
                         title = stringResource(Res.string.settings_views),
                         subtitle = explanation(Res.string.settings_views_summary),
                         icon = Icons.Default.ViewWeek,
@@ -485,13 +500,6 @@ fun SettingsPage(
                         iconColor = SettingsColors.Appearance,
                         selected = twoPane && openSectionDestination == SettingsDestination.Appearance,
                     ) { openSection(SettingsDestination.Appearance) }
-                    SettingsNavRow(
-                        title = stringResource(Res.string.settings_general),
-                        subtitle = explanation(Res.string.settings_general_summary),
-                        icon = Icons.Default.Tune,
-                        iconColor = SettingsColors.General,
-                        selected = twoPane && openSectionDestination == SettingsDestination.General,
-                    ) { openSection(SettingsDestination.General) }
                     if (shortcutBindings != null) SettingsNavRow(
                         title = stringResource(Res.string.settings_shortcuts),
                         subtitle = explanation(Res.string.settings_shortcuts_summary),
@@ -531,6 +539,12 @@ fun SettingsPage(
                     )
                 }
                 SettingsGroup(title = stringResource(Res.string.settings_project)) {
+                    SettingsNavRow(
+                        title = stringResource(Res.string.whats_new),
+                        icon = Icons.Default.AutoAwesome,
+                        iconColor = SettingsColors.GoodToKnow,
+                        selected = false,
+                    ) { showWhatsNew = true }
                     SettingsNavRow(
                         title = stringResource(Res.string.about_kgs_calendar),
                         subtitle = stringResource(Res.string.version_value, appVersionName()),
@@ -659,7 +673,13 @@ fun SettingsPage(
                 // Only calendars from elsewhere sync; the local calendar alone has nothing to sync.
                 if (externalAccounts.isNotEmpty()) SettingsGroup(
                     title = stringResource(Res.string.sync),
-                    footer = stringResource(if (PlatformFeatures.isIos) Res.string.sync_interval_help_ios else Res.string.sync_interval_help),
+                    footer = stringResource(
+                        when {
+                            PlatformFeatures.isIos -> Res.string.sync_interval_help_ios
+                            PlatformFeatures.isWindows -> Res.string.sync_interval_help_windows
+                            else -> Res.string.sync_interval_help
+                        },
+                    ),
                 ) {
                     SettingsRow(
                         title = stringResource(Res.string.sync_now),
@@ -675,18 +695,12 @@ fun SettingsPage(
                         onSelected = onSyncIntervalChanged,
                     )
                 }
-                SettingsListSection(
-                    title = stringResource(Res.string.calendar_order),
-                    footer = stringResource(Res.string.calendar_order_help),
-                ) {
-                    CollectionReorderList(
-                        collections = state.collections,
-                        accounts = accounts,
-                        calendarGroups = state.calendarGroups,
-                        hiddenCollectionHrefs = state.hiddenCollectionHrefs,
-                        onReordered = onCollectionsReordered,
-                        onCollectionClick = onCollectionSettings,
-                    )
+                // One order for groups and calendars: the sidebar shows it, calendar pickers follow it.
+                SettingsGroup {
+                    SettingsNavRow(
+                        title = stringResource(Res.string.calendar_order),
+                        subtitle = explanation(Res.string.sidebar_order_summary),
+                    ) { navigateTo(SettingsDestination.SidebarOrder) }
                 }
             }
             SettingsDestination.AddSource -> {
@@ -710,7 +724,7 @@ fun SettingsPage(
                         navigateTo(SettingsDestination.AddAccount)
                     }
                     if (PlatformFeatures.deviceCalendars) SourceOptionCard(
-                        title = stringResource(deviceCalendarsName),
+                        title = stringResource(PlatformFeatures.deviceCalendarsName),
                         leadingIcon = if (PlatformFeatures.isIos) Icons.Default.PhoneIphone else Icons.Default.PhoneAndroid,
                         color = SettingsColors.NewItems,
                         chips = listOf(stringResource(Res.string.events) to SourceChipColors.Events, stringResource(Res.string.source_full_sync) to SourceChipColors.FullSync),
@@ -1301,6 +1315,12 @@ fun SettingsPage(
                         },
                         onSelected = onTaskColorModeSelected,
                     )
+                    val controls = LocalViewControls.current
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.priority_labels),
+                        checked = LocalViewOptions.current.priorityLabels,
+                        onCheckedChange = { controls?.settings?.setPriorityLabels(it) },
+                    )
                     SettingsSwitchRow(
                         title = stringResource(Res.string.priority_animations),
                         subtitle = explanation(Res.string.priority_animations_help),
@@ -1317,6 +1337,20 @@ fun SettingsPage(
             }
             SettingsDestination.General -> {
                 SettingsGroup {
+                    val controls = LocalViewControls.current
+                    SettingsRow(
+                        title = stringResource(Res.string.focus_mode),
+                        subtitle = explanation(Res.string.focus_choose),
+                        onClick = { controls?.configure(false) },
+                    )
+                    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current != com.kgs.calendar.ui.desktop.CalendarChrome.Desktop) {
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.hide_create),
+                            subtitle = explanation(Res.string.hide_create_help),
+                            checked = LocalViewOptions.current.hideCreateOutsideAgenda,
+                            onCheckedChange = { controls?.settings?.setHideCreate(it) },
+                        )
+                    }
                     SettingsDropdownRow(
                         title = stringResource(Res.string.app_language),
                         options = listOf(AppLanguageMode.System, AppLanguageMode.English, AppLanguageMode.German),
@@ -1414,7 +1448,14 @@ fun SettingsPage(
                         title = stringResource(Res.string.tasks_widget_display),
                         options = listOf(WidgetTaskDisplayMode.Planned, WidgetTaskDisplayMode.Unplanned, WidgetTaskDisplayMode.Today),
                         selected = state.widgetSettings.tasksWidgetDisplayMode,
-                        label = { it.localizedLabel() },
+                        singleLineValue = true,
+                        label = {
+                            stringResource(when (it) {
+                                WidgetTaskDisplayMode.Planned -> Res.string.tasks_widget_planned
+                                WidgetTaskDisplayMode.Unplanned -> Res.string.tasks_widget_unplanned
+                                WidgetTaskDisplayMode.Today -> Res.string.today
+                            })
+                        },
                         onSelected = onTasksWidgetDisplayModeSelected,
                     )
                     SettingsReveal(visible = state.widgetSettings.tasksWidgetDisplayMode == WidgetTaskDisplayMode.Today) {
@@ -1506,6 +1547,16 @@ fun SettingsPage(
                     )
                 }
             }
+            SettingsDestination.SidebarOrder -> {
+                SettingsListSection(footer = stringResource(Res.string.sidebar_order_help)) {
+                    SidebarOrderEditor(
+                        state = state,
+                        accounts = accounts,
+                        onCollectionsReordered = onCollectionsReordered,
+                        onCollectionClick = onCollectionSettings,
+                    )
+                }
+            }
             SettingsDestination.TaskFieldOrder -> {
                 SettingsListSection(footer = stringResource(Res.string.field_order_help)) {
                     FieldOrderList(
@@ -1528,8 +1579,14 @@ fun SettingsPage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Fields stay above the keyboard. The page already ends above the navigation bar, and the main
+                    // list has no fields, so it stays put while one beside it is typed in.
+                    .then(
+                        if (page == SettingsDestination.Main) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
+                    )
                     .onGloballyPositioned { scrollHost.viewport = it.boundsInWindow() }
-                    .verticalScroll(scrollState)
+                    .fadingScroll(scrollState)
                     .padding(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
@@ -1576,7 +1633,7 @@ fun SettingsPage(
                 val totalWidth = maxWidth
                 Row(Modifier.fillMaxSize()) {
                     // The seam between the columns can be dragged to share the width differently.
-                    Column(Modifier.width(totalWidth * panes.settingsListFraction)) {
+                    Column(Modifier.settingsListWidth(panes, totalWidth)) {
                         SettingsTopBar(
                             title = SettingsDestination.Main.localizedTitle(),
                             onBack = onClose,
@@ -1601,6 +1658,7 @@ fun SettingsPage(
         } else {
             Column(
                 modifier = Modifier
+                    .sideCutoutPadding()
                     .centeredMaxWidth(largeScreenMaxWidth(SettingsContentMaxWidth))
                     .padding(top = statusTop + 8.dp, bottom = navBottom),
             ) {
@@ -1772,7 +1830,7 @@ private const val CustomDurationOption = -1
 @Composable
 private fun AccountEntity.sourceDescription(collections: List<CollectionEntity>, single: Boolean): String = when {
     id == UiLocalAccountId -> stringResource(Res.string.local_source)
-    isAndroidProviderAccount() -> stringResource(deviceCalendarsName)
+    isAndroidProviderAccount() -> stringResource(PlatformFeatures.deviceCalendarsName)
     sourceType == SourceType.ReadOnlyUrl || username == "Read-only URL" ->
         collections.firstOrNull { it.accountId == id }
             ?.let { readOnlyFeedStatus(this, it) }
@@ -1963,6 +2021,7 @@ fun ProblemsPage(
     onTaskClick: (TaskEntity) -> Unit,
     onClose: () -> Unit,
     onResolveConflict: (resourceHref: String, keepLocal: Boolean) -> Unit = { _, _ -> },
+    resolvingConflicts: Set<String> = emptySet(),
 ) {
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1974,6 +2033,7 @@ fun ProblemsPage(
     ) {
         Column(
             modifier = Modifier
+                .sideCutoutPadding()
                 .centeredMaxWidth(largeScreenMaxWidth(SettingsContentMaxWidth))
                 .fillMaxSize()
                 .padding(top = statusTop + 8.dp, bottom = navBottom),
@@ -1985,7 +2045,7 @@ fun ProblemsPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onClose, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.back))) {
                     Icon(Icons.Default.ArrowBack, contentDescription = stringResource(Res.string.back), tint = WarmInk, modifier = Modifier.size(25.dp))
                 }
                 Text(
@@ -1999,7 +2059,7 @@ fun ProblemsPage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .fadingScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -2008,7 +2068,7 @@ fun ProblemsPage(
                         SettingsInfoRow(stringResource(Res.string.no_problems), stringResource(Res.string.all_synced))
                     }
                 } else {
-                    problems.forEach { problem ->
+                    problems.forEach { problem -> key(problem.id) {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2032,7 +2092,7 @@ fun ProblemsPage(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Icon(
-                                    Icons.Default.WarningAmber,
+                                    Icons.Default.ErrorOutline,
                                     contentDescription = null,
                                     tint = SyncPendingOrange,
                                     modifier = Modifier.size(22.dp),
@@ -2052,13 +2112,21 @@ fun ProblemsPage(
                                         lineHeight = 16.sp,
                                     )
                                     problem.conflictResourceHref?.let { href ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { onResolveConflict(href, true) }) {
+                                        // Feedback right away: settling can wait for a running sync.
+                                        val resolving = href in resolvingConflicts
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            TextButton(enabled = !resolving, onClick = { onResolveConflict(href, true) }) {
                                                 Text(stringResource(Res.string.sync_conflict_keep_mine))
                                             }
-                                            TextButton(onClick = { onResolveConflict(href, false) }) {
+                                            TextButton(enabled = !resolving, onClick = { onResolveConflict(href, false) }) {
                                                 Text(stringResource(Res.string.sync_conflict_use_server))
                                             }
+                                            if (resolving) CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp), color = WarmBrown, strokeWidth = 2.dp,
+                                            )
                                         }
                                     }
                                 }
@@ -2067,7 +2135,7 @@ fun ProblemsPage(
                                 }
                             }
                         }
-                    }
+                    } }
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -2090,7 +2158,7 @@ private fun SettingsTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp).desktopTooltip(stringResource(Res.string.back))) {
                 Icon(
                     Icons.Default.ArrowBack,
                     contentDescription = stringResource(Res.string.back),
@@ -2143,6 +2211,7 @@ private fun SettingsDestination.localizedTitle(): String = when (this) {
     SettingsDestination.About -> stringResource(Res.string.about_kgs_calendar)
     SettingsDestination.EventFieldOrder -> stringResource(Res.string.event_fields)
     SettingsDestination.TaskFieldOrder -> stringResource(Res.string.task_fields)
+    SettingsDestination.SidebarOrder -> stringResource(Res.string.calendar_order)
     SettingsDestination.RecentlyDeleted -> stringResource(Res.string.recently_deleted)
     SettingsDestination.KeyboardShortcuts -> stringResource(Res.string.settings_shortcuts)
     SettingsDestination.GoodToKnow -> stringResource(Res.string.settings_good_to_know)
@@ -2215,12 +2284,16 @@ private object SettingsColors {
     val GoodToKnow = Color(0xFFB8892E)
 }
 
-/** The installed version name, e.g. "V.1.4.5-2". */
+/** The installed version, e.g. "V.1.4.5" (see [releaseVersion]). */
 @Composable
 private fun appVersionName(): String {
     val context = LocalPlatformContext.current
-    return remember(context) { context.platformAppVersionName() }
+    return remember(context) { releaseVersion(context.platformAppVersionName()) }
 }
+
+/** The version people see: "V.2.1.1" for the test build "V.2.1.1-3" and for Apple's plain "2.1.1". */
+internal fun releaseVersion(installed: String): String =
+    Regex("""\d+(\.\d+)*""").find(installed)?.let { "V." + it.value } ?: installed
 
 /** The app's mark, name and version at the top of the about page. */
 @Composable
@@ -2280,7 +2353,7 @@ private fun AndroidProviderDiagnosticsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    Icons.Default.WarningAmber,
+                    Icons.Default.ErrorOutline,
                     contentDescription = null,
                     tint = SyncPendingOrange,
                     modifier = Modifier.size(22.dp),
@@ -2427,7 +2500,7 @@ fun CollectionSettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(scrollState),
+                .fadingScroll(scrollState),
         ) {
           Column(
             modifier = Modifier

@@ -75,6 +75,7 @@ import com.kgs.calendar.ui.isDark
 import com.kgs.calendar.ui.platform.ShortcutAction
 import com.kgs.calendar.ui.platform.ShortcutBindings
 import com.kgs.calendar.ui.platform.desktopShortcutLabel
+import com.kgs.calendar.ui.platform.focusContent
 import com.kgs.calendar.ui.popupSurfaceColor
 import com.kgs.calendar.ui.theme.KgsCalendarTheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -85,6 +86,7 @@ import java.awt.Toolkit
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import kotlinx.datetime.LocalDate
+import com.kgs.calendar.domain.time.toTimeText
 import com.kgs.calendar.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.flow.flowOf
@@ -186,7 +188,7 @@ fun KgsTrayMenu(
                 return@LaunchedEffect
             }
             window.toFront()
-            window.requestFocus()
+            window.focusContent()
             reveal.snapTo(0f)
             reveal.animateTo(1f, tween(RevealMs, easing = MotionEmphasized))
         }
@@ -311,6 +313,7 @@ private fun AgendaRow(color: Color?, time: String, title: String, muted: Boolean
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.width(TimeColumnWidth),
             )
         }
@@ -375,7 +378,7 @@ private fun EventEntity.timeLabel(today: LocalDate, zone: ZoneId): String {
         day == today.plusDays(1) -> stringResource(Res.string.tray_tomorrow)
         else -> day.format(DateTimeFormatter.ofPattern("EEE", locale))
     }
-    val time = if (allDay) stringResource(Res.string.all_day) else start.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+    val time = if (allDay) stringResource(Res.string.all_day) else startsAtMillis.toTimeText(zone)
     return if (dayLabel != null) "$dayLabel $time" else time
 }
 
@@ -406,7 +409,8 @@ private val DividerHeight = 9.dp
 private val LabelHeight = 24.dp
 private val RowHeight = 32.dp
 private val ActionHeight = 36.dp
-private val TimeColumnWidth = 92.dp
+/** Fits "Tomorrow 09:00". */
+private val TimeColumnWidth = 104.dp
 private const val ScreenMargin = 8
 private const val MaxUpcoming = 4
 private const val RevealMs = 160

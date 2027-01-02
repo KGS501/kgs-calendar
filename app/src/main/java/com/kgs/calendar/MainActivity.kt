@@ -35,6 +35,7 @@ import com.kgs.calendar.ui.KgsCalendarApp
 import com.kgs.calendar.ui.layout.ProvideFoldPosture
 import com.kgs.calendar.ui.layout.rememberWindowFoldFeatures
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -76,6 +77,9 @@ class MainActivity : ComponentActivity() {
         maybeRequestNotificationPermission()
         if (savedInstanceState == null) {
             maybeRequestExactAlarmPermission()
+        }
+        lifecycleScope.launch {
+            graph.settingsStore.colorMode.distinctUntilChanged().collect(::followInStartWindow)
         }
         setContent {
             // Jetpack WindowManager reports the fold; the tabletop and book layouts read it as LocalFoldPosture.
@@ -150,6 +154,7 @@ class MainActivity : ComponentActivity() {
             openEventUid = target.openEventUid,
             openTaskUid = target.openTaskUid,
             openOccurrenceMillis = target.openOccurrenceMillis,
+            openTaskList = target.openTaskList,
         )
     }
 
@@ -181,15 +186,18 @@ class MainActivity : ComponentActivity() {
             ?.getStringExtra(EXTRA_WIDGET_DATE)
             ?.let { raw -> runCatching { LocalDate.parse(raw).inSafeRange() }.getOrNull() }
             ?: return null
+        val action = getStringExtra(EXTRA_WIDGET_ACTION)
         val viewMode = when (getStringExtra(EXTRA_WIDGET_KIND)) {
             "Month" -> CalendarViewMode.Month
-            "Tasks" -> CalendarViewMode.Tasks
+            // Tasks open above the current view. The Tasks view mode is not selectable in the app.
+            "Tasks" -> null
             "Agenda", "Multi" -> CalendarViewMode.Agenda
             else -> CalendarViewMode.Day
         }
         return CalendarWidgetLaunchTarget(
             date = date,
             viewMode = viewMode,
+            openTaskList = viewMode == null && action == null,
             createEvent = getStringExtra(EXTRA_WIDGET_ACTION) == WIDGET_ACTION_CREATE_EVENT,
             createTaskScheduled = when {
                 getStringExtra(EXTRA_WIDGET_ACTION) != WIDGET_ACTION_CREATE_TASK -> null

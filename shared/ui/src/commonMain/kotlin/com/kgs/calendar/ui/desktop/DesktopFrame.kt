@@ -1,6 +1,15 @@
 package com.kgs.calendar.ui.desktop
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.key
+import com.kgs.calendar.ui.MotionLong
+import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
+import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -14,6 +23,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,6 +42,8 @@ import com.kgs.calendar.ui.MotionEmphasized
 import com.kgs.calendar.ui.MotionMedium
 import com.kgs.calendar.ui.MotionShort
 import com.kgs.calendar.ui.SettingsDestination
+import com.kgs.calendar.ui.DrawerRefreshItem
+import com.kgs.calendar.ui.DrawerViewItems
 import com.kgs.calendar.ui.TaskPane
 import com.kgs.calendar.ui.shell.CalendarShellUiState
 import kotlinx.datetime.LocalDate
@@ -39,8 +53,56 @@ import kotlinx.datetime.*
 /** Below this window width the desktop uses the phone layout: the sidebar would leave the calendar too little room. */
 internal const val DesktopFrameMinWidthDp = 760
 
+/** The sidebar as a tablet can also show it over the calendar, and the actions it needs there. */
+@Composable
+internal fun FrameSidebar(
+    viewModel: CalendarViewModel,
+    state: CalendarUiState,
+    shell: CalendarShellUiState,
+    today: LocalDate,
+    onViewSelected: (CalendarViewMode) -> Unit,
+    pinned: Boolean,
+    onPinnedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val tablet = LocalCalendarChrome.current == CalendarChrome.Tablet
+    DesktopSidebar(
+        state = state,
+        yearViewOpen = !tablet && shell.yearViewOpen,
+        today = today,
+        observeRange = viewModel::observeRange,
+        onDateSelected = { date ->
+            shell.yearViewOpen = false
+            viewModel.selectDate(date)
+            shell.requestDate(date)
+            shell.closeDrawer()
+        },
+        onCollectionVisibleInViews = viewModel.settings::setCollectionVisibleInViews,
+        onCollectionSettings = shell::editCollection,
+        onGroupSettings = shell::editGroup,
+        onSettings = { shell.openSettings(SettingsDestination.Main) },
+        modifier = modifier,
+        pinned = pinned,
+        onPinnedChange = onPinnedChange,
+        drawerRows = if (tablet) {
+            {
+                DrawerViewItems(state, onViewSelected = { view ->
+                    onViewSelected(view)
+                    shell.closeDrawer()
+                })
+                DrawerRefreshItem(onClick = {
+                    viewModel.sources.syncNow()
+                    shell.closeDrawer()
+                })
+            }
+        } else {
+            null
+        },
+    )
+}
+
 /**
- * The desktop window: the permanent sidebar on the left, the toolbar above the calendar
+ * The desktop window, and with touch a tablet's: the sidebar on the left, the toolbar above the calendar
  * ([content], which shows the year view as well), and the task pane on the right while it is
  * pinned. The seams between them can be dragged. Sheets and overlays stay above it as on Android.
  */
@@ -59,37 +121,46 @@ internal fun DesktopFrame(
     content: @Composable () -> Unit,
 ) {
     val panes = LocalPaneLayout.current
-    val yearViewOpen = shell.yearViewOpen
+    val tablet = LocalCalendarChrome.current == CalendarChrome.Tablet
+    val windowWidth = currentCalendarWindowLayout().widthDp.toFloat()
+    val fitted = panes.fitted(windowWidth)
+    val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
+    // A tablet's columns open and close in step with the drawer that becomes one; they slide, and don't fade.
+    val columnMillis = if (tablet) MotionLong else MotionMedium
+    val yearViewOpen = !tablet && shell.yearViewOpen
+    var searchOverlayShown by remember { mutableStateOf(false) }
+    var paneOrigin by remember { mutableStateOf(Offset.Zero) }
     var searchAnchor by remember { mutableStateOf<Rect?>(null) }
     fun showDate(date: LocalDate) {
         viewModel.selectDate(date)
         shell.requestDate(date)
     }
     Row(Modifier.fillMaxSize()) {
-        DesktopSidebar(
-            state = state,
-            yearViewOpen = yearViewOpen,
-            today = today,
-            observeRange = viewModel::observeRange,
-            onDateSelected = { date ->
-                shell.yearViewOpen = false
-                showDate(date)
-            },
-            onCollectionVisibleInViews = viewModel.settings::setCollectionVisibleInViews,
-            onCollectionSettings = shell::editCollection,
-            onGroupSettings = shell::editGroup,
-            onSettings = { shell.openSettings(SettingsDestination.Main) },
-            modifier = Modifier.width(panes.sidebarWidthDp.dp),
-        )
-        PaneSeam(onDrag = panes::dragSidebar, onDragEnd = panes::commit)
+        // Another orientation has its own columns; they are there at once instead of sliding in.
+        key(panes) { AnimatedVisibility(
+            visible = fitted.sidebarWidthDp != null,
+            enter = expandHorizontally(tween(columnMillis, easing = MotionEmphasized), expandFrom = Alignment.End),
+            exit = shrinkHorizontally(tween(columnMillis, easing = MotionEmphasized), shrinkTowards = Alignment.End),
+        ) {
+            Row(Modifier.fillMaxHeight()) {
+                FrameSidebar(
+                    viewModel, state, shell, today, onViewSelected,
+                    pinned = true,
+                    onPinnedChange = if (tablet) { pinned -> panes.pinSidebar(pinned, windowWidth) } else null,
+                    modifier = Modifier.width((fitted.sidebarWidthDp ?: panes.sidebarWidthDp).dp),
+                )
+                PaneSeam(onDrag = { panes.dragSidebar(it, windowWidth) }, onDragEnd = panes::commit)
+            }
+        } }
         Box(Modifier.weight(1f)) {
-        Column(Modifier.fillMaxSize()) {
-            DesktopToolbar(
+        // A tablet's content brings its own toolbar, which leaves room for the status bar itself.
+        Column(Modifier.fillMaxSize().padding(top = if (tablet) 0.dp else statusTop)) {
+            if (!tablet) DesktopToolbar(
                 state = state,
                 yearViewOpen = yearViewOpen,
                 tasksNeedAttention = tasksNeedAttention,
-                tasksPinned = panes.tasksPanePinned,
-                searchOpen = shell.searchOpen,
+                tasksPinned = fitted.tasksWidthDp != null,
+                searchOpen = shell.searchOpen || searchOverlayShown,
                 onSearchBounds = { searchAnchor = it },
                 onStep = { direction -> showDate(state.steppedDate(direction, yearViewOpen)) },
                 onToday = {
@@ -108,29 +179,34 @@ internal fun DesktopFrame(
                 },
                 onSearch = shell::openSearch,
                 // A pinned task pane is already there: the button puts it away again.
-                onTasks = { if (panes.tasksPanePinned) panes.pinTasksPane(false) else shell.openTaskDrawer() },
+                onTasks = { if (fitted.tasksWidthDp != null) panes.pinTasksPane(false) else shell.openTaskDrawer() },
                 onCreateEvent = onCreateEvent,
                 onCreateTask = onCreateTask,
             )
             content()
         }
             // The search covers the calendar's column; the sidebars stay usable beside it.
-            DesktopSearchPanel(
-                visible = shell.searchOpen,
-                anchor = searchAnchor,
-                viewModel = viewModel,
-                state = state,
-                shell = shell,
-                onClose = onCloseSearch,
-            )
+            Box(Modifier.fillMaxSize().padding(top = statusTop).onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
+                DesktopSearchPanel(
+                    visible = shell.searchOpen,
+                    anchor = (if (tablet) shell.searchButtonBounds else searchAnchor)?.translate(-paneOrigin.x, -paneOrigin.y),
+                    onShownChange = { searchOverlayShown = it },
+                    viewModel = viewModel,
+                    state = state,
+                    shell = shell,
+                    onClose = onCloseSearch,
+                )
+            }
         }
-        AnimatedVisibility(
-            visible = panes.tasksPanePinned,
-            enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized), expandFrom = Alignment.Start) + fadeIn(tween(MotionMedium)),
-            exit = shrinkHorizontally(tween(MotionMedium, easing = MotionEmphasized), shrinkTowards = Alignment.Start) + fadeOut(tween(MotionShort)),
+        key(panes) { AnimatedVisibility(
+            visible = fitted.tasksWidthDp != null,
+            enter = expandHorizontally(tween(columnMillis, easing = MotionEmphasized), expandFrom = Alignment.Start) +
+                if (tablet) EnterTransition.None else fadeIn(tween(MotionMedium)),
+            exit = shrinkHorizontally(tween(columnMillis, easing = MotionEmphasized), shrinkTowards = Alignment.Start) +
+                if (tablet) ExitTransition.None else fadeOut(tween(MotionShort)),
         ) {
             Row(Modifier.fillMaxHeight()) {
-                PaneSeam(onDrag = panes::dragTasksPane, onDragEnd = panes::commit)
+                PaneSeam(onDrag = { panes.dragTasksPane(it, windowWidth) }, onDragEnd = panes::commit)
                 TaskPane(
                     state = state,
                     onTaskStatusChanged = viewModel.edits::setTaskStatus,
@@ -141,10 +217,10 @@ internal fun DesktopFrame(
                     pinned = true,
                     onPinnedChange = panes::pinTasksPane,
                     completedInline = true,
-                    modifier = Modifier.width(panes.tasksPaneWidthDp.dp),
+                    modifier = Modifier.width((fitted.tasksWidthDp ?: panes.tasksPaneWidthDp).dp),
                 )
             }
-        }
+        } }
     }
 }
 
@@ -175,96 +251,4 @@ internal fun DesktopYearPane(
         remembered = shell.yearViewScroll,
         onRemember = { shell.yearViewScroll = it },
     )
-}
-
-/**
- * The views [IdleWarmUp] renders once after the start: all the views the toolbar switches between, so
- * that the first visit to each is as smooth as later ones. They only look: none of them changes the
- * selection or the loaded range.
- */
-internal fun desktopWarmUpViews(
-    viewModel: CalendarViewModel,
-    state: CalendarUiState,
-    today: LocalDate,
-): List<@Composable () -> Unit> = listOf(
-    { WarmUpTimeline(state, CalendarViewMode.ThreeDay) },
-    { WarmUpTimeline(state, CalendarViewMode.Day) },
-    {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            com.kgs.calendar.ui.AgendaList(
-                state = state,
-                onTaskStatusChanged = { _, _ -> },
-                onDetail = {},
-                navigationRequest = remember { com.kgs.calendar.ui.agenda.AgendaNavigationRequest(0L, state.selectedDate) },
-                onLoadEarlier = {},
-                onLoadLater = {},
-            )
-        }
-    },
-    {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            com.kgs.calendar.ui.MonthView(
-                state = state,
-                onMonthChanged = {},
-                onOpenDay = {},
-                morphDay = state.selectedDate,
-                jumpRequest = null,
-                onJumpConsumed = {},
-                onDetail = {},
-            )
-        }
-    },
-    {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            DesktopYearView(
-                selectedDate = state.selectedDate,
-                firstDayOfWeek = state.firstDayOfWeek,
-                today = today,
-                taskColorMode = state.taskColorMode,
-                morphDay = state.selectedDate,
-                dateRequest = null,
-                scrollStep = null,
-                observeRange = viewModel::observeRange,
-                onYearShown = {},
-                onOpenDay = {},
-                remembered = null,
-                onRemember = {},
-            )
-        }
-    },
-)
-
-@Composable
-private fun WarmUpTimeline(state: CalendarUiState, view: CalendarViewMode) {
-    val windowLayout = com.kgs.calendar.ui.layout.currentCalendarWindowLayout()
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        com.kgs.calendar.ui.TimelineView(
-            state = state.copy(selectedView = view),
-            selectedView = view,
-            onDateSelected = {},
-            onViewSelected = {},
-            onMultiDayCountChanged = {},
-            onTaskStatusChanged = { _, _ -> },
-            onEventMoved = { _, _, _, _, _ -> },
-            onTaskMoved = { _, _, _, _, _ -> },
-            onEventMovedAllDay = { _, _, _ -> },
-            onTaskMovedAllDay = { _, _, _ -> },
-            onSlotSelected = { _, _ -> },
-            onAllDaySlotSelected = {},
-            draftEvent = null,
-            onDraftEventChanged = {},
-            onDraftInteraction = {},
-            onDraftTap = {},
-            timelineBottomInset = 0.dp,
-            onDetail = {},
-            timeScroll = androidx.compose.foundation.rememberScrollState(),
-            hourHeightDp = if (windowLayout.isLandscape) state.landscapeTimelineHourHeightDp else state.portraitTimelineHourHeightDp,
-            onHourHeightChange = {},
-            initialTimeScrollApplied = false,
-            onInitialTimeScrollApplied = {},
-            monthMorphDay = state.selectedDate,
-            isLandscape = windowLayout.isLandscape,
-            landscapeCompactRequested = state.landscapeTimelineCompact,
-        )
-    }
 }

@@ -10,10 +10,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -105,6 +103,7 @@ import com.kgs.calendar.ui.desktop.LocalPaneLayout
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.PointerEventType
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 data class SheetInsetPolicy(
     val respectsImeBottomInset: Boolean,
@@ -135,6 +134,15 @@ fun KgsModalBottomSheet(
     bookPane: BookPane = BookPane.Right,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes) {
+        DesktopCalendarPopup(
+            modifier, containerColor, onDismissRequest, onBackRequest, dismissOnOutsideTap,
+            editor = anchorMode == SheetAnchorMode.Editor,
+            preferredHeight = initialContentHeight,
+            content = content,
+        )
+        return
+    }
     val foldPosture = if (followFoldPosture) LocalFoldPosture.current else FoldPosture.Normal
     // In the tabletop posture the detail and editor sheets become a panel covering the top half, above
     // the hinge, so the calendar below stays visible and usable and the keyboard opens below the panel.
@@ -144,7 +152,6 @@ fun KgsModalBottomSheet(
     val bookPosture = foldPosture as? FoldPosture.Book
     val panelSlot = foldPanelSlot(foldPosture, bookPane)
     val scope = rememberCoroutineScope()
-    val quietInteraction = remember { MutableInteractionSource() }
     TransparentNavigationBarEffect()
 
     BoxWithConstraints(
@@ -585,11 +592,7 @@ fun KgsModalBottomSheet(
                         .then(if (dimBackground) Modifier.background(Color.Black.copy(alpha = 0.38f)) else Modifier)
                         .then(
                             if (dismissOnOutsideTap) {
-                                Modifier.clickable(
-                                    interactionSource = quietInteraction,
-                                    indication = null,
-                                    onClick = ::closeSheet,
-                                )
+                                Modifier.dismissArea(onDismiss = ::closeSheet)
                             } else {
                                 Modifier
                             },
@@ -788,7 +791,7 @@ fun KgsModalBottomSheet(
                         // switch rows take the popup's colors to stand out from it (see popupFieldColor).
                         LocalOnPopupSurface provides (
                             LocalOnPopupSurface.current ||
-                                com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
+                                com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes
                             ),
                     ) {
                     Column(
@@ -854,6 +857,7 @@ fun KgsModalBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .sideCutoutPadding()
                                 .then(
                                     if (inPanel) {
                                         Modifier.graphicsLayer { alpha = panelContentAlpha.value }
@@ -878,7 +882,7 @@ fun KgsModalBottomSheet(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .clickable(interactionSource = quietInteraction, indication = null, onClick = {}),
+                            .blockTaps(),
                     )
                 }
             }
@@ -887,7 +891,7 @@ fun KgsModalBottomSheet(
 
 const val KgsModalBottomSheetSurfaceTag = "kgs-modal-bottom-sheet"
 
-private val SheetHandleHeight = 18.dp
+internal val SheetHandleHeight = 18.dp
 
 /**
  * The sheet's shadow, drawn from gradients: a band above it, one on each side, and a quarter ring

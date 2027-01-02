@@ -52,6 +52,7 @@ class KgsCalendarApplication : Application() {
     private val processLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             _processForegroundedAt.tryEmit(nowMillis())
+            appGraph.widgets.scheduler.launch { appGraph.widgets.returnToToday.now(evenWhilePaging = true) }
             foregroundSyncJob?.cancel()
             foregroundSyncJob = scope.launch {
                 while (isActive) {
@@ -103,6 +104,9 @@ class KgsCalendarApplication : Application() {
         registerWidgetRefreshHooks()
         scope.launch {
             if (KgsWidgetKind.entries.any(appGraph.widgets.scheduler::installed)) WidgetDayRollover.schedule(this@KgsCalendarApplication)
+            appGraph.widgets.returnToToday.onProcessStart()
+            // Some launchers keep showing an empty widget after an update until the app pushes new views.
+            appGraph.widgets.scheduler.upgrade.renderIfBuildChanged()
         }
         registerAndroidCalendarObserverIfPermitted()
         scope.launch {
@@ -175,7 +179,7 @@ class KgsCalendarApplication : Application() {
         val refresh = appGraph.widgets.scheduler.refresh
         // This card never touches Room. Expire cached month pages on dismissal as well.
         scope.launch {
-            appGraph.settingsStore.christmasSupportDismissed.drop(1).collect { refresh.invalidate() }
+            appGraph.settingsStore.christmasSupportDismissedYears.drop(1).collect { refresh.invalidate() }
         }
         scope.launch {
             var previous: Map<KgsWidgetKind, WidgetRenderSettings>? = null

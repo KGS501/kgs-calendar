@@ -228,6 +228,48 @@ class IcalCodec(
         return foldIcal(preserveUnsupportedData(originalRawIcs, generated, ComponentType.Event))
     }
 
+    /**
+     * One date of a series as an event of its own. [seriesRawIcs] is the series' resource: what its
+     * component for [recurrenceIdMillis], or else the series itself, holds and the app doesn't model
+     * goes along.
+     */
+    internal fun serializeDetachedOccurrence(occurrence: EventEntity, recurrenceIdMillis: Long, seriesRawIcs: String?): String {
+        val source = seriesRawIcs?.let { raw ->
+            val zones = TimeZoneResolver.forCalendar(raw)
+            val blocks = extractComponentBlocks(raw, ComponentType.Event.value).associateBy { componentIdentity(it, zones) }
+            val block = blocks["override:$recurrenceIdMillis"] ?: blocks["master"] ?: return@let null
+            val own = topLevelItems(block).filterNot { it.size == 1 && propertyName(it[0]) in RECURRENCE_PROPERTIES }.flatten()
+            val zoneBlocks = extractComponentBlocks(raw, "VTIMEZONE").flatten()
+            val header = unfold(raw).takeWhile { !it.uppercase().startsWith("BEGIN:") || it.equals("BEGIN:VCALENDAR", true) }
+            (header + zoneBlocks + block.first() + own + block.last() + "END:VCALENDAR").joinToString("\r\n", postfix = "\r\n")
+        }
+        return serializeEvent(occurrence, source)
+    }
+
+    /**
+     * [seriesRawIcs] with the changed dates of [partRawIcs] added that it doesn't have. With
+     * [asRecurrenceIdMillis], [partRawIcs] is a detached date that comes back as the change of that
+     * one. Serve the result to [serializeEvent] as the original, so a restored change keeps what the
+     * app doesn't model.
+     */
+    internal fun withChangedDatesOf(seriesRawIcs: String, partRawIcs: String, asRecurrenceIdMillis: Long? = null): String {
+        val seriesZones = TimeZoneResolver.forCalendar(seriesRawIcs)
+        val partZones = TimeZoneResolver.forCalendar(partRawIcs)
+        val present = extractComponentBlocks(seriesRawIcs, ComponentType.Event.value).map { componentIdentity(it, seriesZones) }.toSet()
+        val added = extractComponentBlocks(partRawIcs, ComponentType.Event.value).mapNotNull { block ->
+            val identity = componentIdentity(block, partZones)
+            when {
+                identity != "master" -> block.takeIf { identity !in present }
+                asRecurrenceIdMillis != null && "override:$asRecurrenceIdMillis" !in present ->
+                    listOf(block.first(), "RECURRENCE-ID:${utcStamp(asRecurrenceIdMillis)}") + block.drop(1)
+                else -> null
+            }
+        }.flatten()
+        val end = seriesRawIcs.lastIndexOf("END:VCALENDAR", ignoreCase = true)
+        if (added.isEmpty() || end < 0) return seriesRawIcs
+        return seriesRawIcs.substring(0, end) + added.joinToString("\r\n", postfix = "\r\n") + seriesRawIcs.substring(end)
+    }
+
     private fun StringBuilder.appendOrganizer(organizerJson: String?) {
         val organizer = ParticipantJson.decodeOrganizer(organizerJson) ?: return
         val email = organizer.email.trim()
@@ -1554,6 +1596,7 @@ class IcalCodec(
             "COLOR", "X-APPLE-CALENDAR-COLOR", "X-COLOR", "RRULE", "EXDATE", "RDATE",
             "ORGANIZER", "ATTENDEE", "LAST-MODIFIED",
         )
+        private val RECURRENCE_PROPERTIES = setOf("RECURRENCE-ID", "RRULE", "RDATE", "EXDATE", "EXRULE")
         private val KNOWN_TASK_PROPERTIES = setOf(
             "UID", "DTSTAMP", "SEQUENCE", "RECURRENCE-ID", "DTSTART", "DUE", "DURATION",
             "COMPLETED", "STATUS", "PRIORITY", "PERCENT-COMPLETE", "SUMMARY", "DESCRIPTION",

@@ -17,8 +17,16 @@ import com.kgs.calendar.data.newResourceHref
 import com.kgs.calendar.data.newUid
 import com.kgs.calendar.data.provider.AndroidCalendarProviderClient
 import com.kgs.calendar.data.provider.AndroidProviderWriteShield
+import com.kgs.calendar.data.provider.RestoredInstance
+import com.kgs.calendar.data.recurrence.RecurrenceExpander
 import com.kgs.calendar.data.toMinutesList
+import com.kgs.calendar.data.trash.SeriesPart
 import com.kgs.calendar.data.trash.TrashSnapshots
+import com.kgs.calendar.data.trash.detachedOccurrence
+import com.kgs.calendar.data.trash.restOfSeries
+import com.kgs.calendar.data.trash.toMillisCsv
+import com.kgs.calendar.data.trash.toMillisList
+import com.kgs.calendar.data.trash.usableIcs
 import com.kgs.calendar.data.withRecurrenceUntilBefore
 import com.kgs.calendar.domain.event.endDateInclusive
 import com.kgs.calendar.domain.event.hasRecurrence
@@ -33,6 +41,7 @@ import com.kgs.calendar.domain.source.isLocalCollectionHref
 import com.kgs.calendar.domain.source.isReadOnlyCollection
 import com.kgs.calendar.domain.sync.PendingOccurrenceScope
 import com.kgs.calendar.domain.time.toDate
+import com.kgs.calendar.domain.trash.TrashScope
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -50,6 +59,7 @@ class EventMutations internal constructor(
     private val fixedZoneId: ZoneId?,
 ) {
     private val zoneId: ZoneId get() = fixedZoneId.orDeviceZone()
+    private val expander = RecurrenceExpander(fixedZoneId)
 
     private suspend fun writableEventCollectionOrNull(requestedHref: String?): CollectionEntity? {
         if (requestedHref == null) {
@@ -194,6 +204,7 @@ class EventMutations internal constructor(
             localWrites.writeTransaction {
                 localWrites.upsertLocalResource(androidEvent.collectionHref, androidEvent.resourceHref, null, ComponentType.Event, androidEvent.uid, "android-provider:$eventId")
                 database.eventDao().upsert(androidEvent)
+                database.trashDao().relinkSeriesParts(existing.resourceHref, androidEvent.uid, androidEvent.resourceHref)
                 removeMoveSource(existing, resource)
             }
             androidWriteShield.markLocalWrite(androidEvent.resourceHref)
@@ -205,6 +216,7 @@ class EventMutations internal constructor(
             if (moved) {
                 // The source goes only after the server has acknowledged the destination.
                 database.eventDao().deleteByResource(existing.resourceHref)
+                database.trashDao().relinkSeriesParts(existing.resourceHref, updated.uid, updated.resourceHref)
                 val putId = localWrites.enqueuePut(updated.collectionHref, updated.resourceHref, ComponentType.Event, raw, null)
                 localWrites.upsertLocalResource(updated.collectionHref, updated.resourceHref, null, ComponentType.Event, updated.uid, raw)
                 if (existingIsAndroid) {
@@ -268,7 +280,7 @@ class EventMutations internal constructor(
         if (targetCollection.href != existing.collectionHref && !targetCollection.supportsEvents) error("This calendar cannot hold events.")
         if (targetCollection.href != existing.collectionHref || targetCollection.isAndroidProviderCollection()) {
             if (!targetCollection.canCreateResources()) error("Items cannot be added to this calendar.")
-            deleteEventOccurrence(uid, occurrenceStartMillis)
+            deleteEventOccurrence(uid, occurrenceStartMillis, moveToTrash = false)
             createEvent(payload.copy(collectionHref = targetCollection.href, recurrenceRule = null))
             return
         }
@@ -334,7 +346,7 @@ class EventMutations internal constructor(
             if (targetCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
             if (!targetCollection.supportsEvents) error("This calendar cannot hold events.")
             if (!targetCollection.canCreateResources()) error("Items cannot be added to this calendar.")
-            deleteEventFollowing(uid, occurrenceStartMillis)
+            deleteEventFollowing(uid, occurrenceStartMillis, moveToTrash = false)
             createEvent(payload.copy(collectionHref = targetCollection.href))
         }
     }
@@ -494,35 +506,56 @@ class EventMutations internal constructor(
     /**
      * Deletes a single occurrence of a recurring event by adding its start to the master's
      * EXDATE set. The rest of the series is untouched. Falls back to deleting the whole event
-     * when it isn't actually recurring.
+     * when it isn't actually recurring. With [moveToTrash] (every user delete) the date goes to
+     * "Recently deleted" as an item of its own; edits that replace it pass false.
      */
-    suspend fun deleteEventOccurrence(uid: String, occurrenceStartMillis: Long) {
+    suspend fun deleteEventOccurrence(uid: String, occurrenceStartMillis: Long, moveToTrash: Boolean = true) {
         val collectionHref = database.eventDao().get(uid)?.collectionHref ?: return
-        localWrites.localWriteUnit(collectionHref) { deleteEventOccurrenceUnit(uid, occurrenceStartMillis) }
+        localWrites.localWriteUnit(collectionHref) { deleteEventOccurrenceUnit(uid, occurrenceStartMillis, moveToTrash) }
     }
 
-    private suspend fun deleteEventOccurrenceUnit(uid: String, occurrenceStartMillis: Long) {
+    private suspend fun deleteEventOccurrenceUnit(uid: String, occurrenceStartMillis: Long, moveToTrash: Boolean) {
         val existing = database.eventDao().get(uid) ?: return
         if (!existing.hasRecurrence()) {
-            deleteEvent(uid)
+            deleteEvent(uid, moveToTrash)
             return
         }
         if (localWrites.isReadOnlyCollectionHref(existing.collectionHref)) error("Read-only calendars cannot be edited.")
         val resource = database.resourceDao().get(existing.resourceHref)
-        val exSet = existing.exDatesCsv
-            ?.split(',')
-            ?.mapNotNull { it.trim().toLongOrNull() }
-            ?.toMutableSet()
-            ?: mutableSetOf()
-        exSet += occurrenceStartMillis
+        val exDates = existing.exDatesCsv.toMillisList()
+        val changes = RecurrenceOverrideCodec.decodeEvents(existing.recurrenceOverridesJson)
+        // The date's own change goes with it: other apps would keep showing it despite the EXDATE.
+        // One for all later dates too stays for those.
+        val ownChange = changes.firstOrNull { it.recurrenceIdMillis == occurrenceStartMillis && !it.thisAndFuture }
         val updated = existing.copy(
-            exDatesCsv = exSet.sorted().joinToString(","),
+            exDatesCsv = (exDates + occurrenceStartMillis).distinct().sorted().toMillisCsv(),
+            recurrenceOverridesJson = if (ownChange == null) existing.recurrenceOverridesJson else RecurrenceOverrideCodec.encodeEvents(changes - ownChange),
             sequence = existing.sequence + 1,
         )
+        val record = suspend {
+            if (moveToTrash && occurrenceStartMillis !in exDates) {
+                trashSnapshots.recordSeriesPart(
+                    scope = TrashScope.Single,
+                    series = existing,
+                    collection = database.collectionDao().get(existing.collectionHref),
+                    occurrenceMillis = occurrenceStartMillis,
+                    event = expander.detachedOccurrence(existing, occurrenceStartMillis),
+                    rawIcs = icalCodec.serializeDetachedOccurrence(
+                        expander.detachedOccurrence(existing, occurrenceStartMillis),
+                        occurrenceStartMillis,
+                        resource?.rawIcs.usableIcs(),
+                    ),
+                    part = SeriesPart(changes = listOfNotNull(ownChange)),
+                )
+            } else {
+                null
+            }
+        }
         if (localWrites.isAndroidProviderCollectionHref(existing.collectionHref)) {
-            cancelAndroidEventOccurrence(updated, occurrenceStartMillis)
+            trashedUnlessRefused(record) { cancelAndroidEventOccurrence(updated, occurrenceStartMillis) }
             return
         }
+        record()
         val raw = icalCodec.serializeEvent(updated, resource?.rawIcs)
         localWrites.upsertLocalResource(updated.collectionHref, updated.resourceHref, resource?.etag, ComponentType.Event, updated.uid, raw)
         localWrites.enqueuePut(updated.collectionHref, updated.resourceHref, ComponentType.Event, raw, resource?.etag, PendingOccurrenceScope.single(occurrenceStartMillis))
@@ -532,49 +565,124 @@ class EventMutations internal constructor(
     /**
      * Deletes the given occurrence and every later one by capping the RRULE with an UNTIL just
      * before this occurrence (and stripping any COUNT). When the cut lands on or before the very
-     * first occurrence, the whole event is removed instead.
+     * first occurrence, the whole event is removed instead. With [moveToTrash] (every user delete)
+     * the rest of the series goes to "Recently deleted" as one item; edits that replace it pass false.
      */
-    suspend fun deleteEventFollowing(uid: String, occurrenceStartMillis: Long) {
+    suspend fun deleteEventFollowing(uid: String, occurrenceStartMillis: Long, moveToTrash: Boolean = true) {
         val collectionHref = database.eventDao().get(uid)?.collectionHref ?: return
-        localWrites.localWriteUnit(collectionHref) { deleteEventFollowingUnit(uid, occurrenceStartMillis) }
+        localWrites.localWriteUnit(collectionHref) { deleteEventFollowingUnit(uid, occurrenceStartMillis, moveToTrash) }
     }
 
-    private suspend fun deleteEventFollowingUnit(uid: String, occurrenceStartMillis: Long) {
+    private suspend fun deleteEventFollowingUnit(uid: String, occurrenceStartMillis: Long, moveToTrash: Boolean) {
         val existing = database.eventDao().get(uid) ?: return
         if (!existing.hasRecurrence() || occurrenceStartMillis <= existing.startsAtMillis) {
-            deleteEvent(uid)
+            deleteEvent(uid, moveToTrash)
             return
         }
         if (localWrites.isReadOnlyCollectionHref(existing.collectionHref)) error("Read-only calendars cannot be edited.")
         val resource = database.resourceDao().get(existing.resourceHref)
         val newRule = existing.recurrenceRule?.withRecurrenceUntilBefore(occurrenceStartMillis, existing.allDay, zoneId)
-        val keptEx = existing.exDatesCsv
-            ?.split(',')
-            ?.mapNotNull { it.trim().toLongOrNull() }
-            ?.filter { it < occurrenceStartMillis }
-        val keptRDates = existing.rDatesCsv
-            ?.split(',')
-            ?.mapNotNull { it.trim().toLongOrNull() }
-            ?.filter { it < occurrenceStartMillis }
+        val (keptEx, cutEx) = existing.exDatesCsv.toMillisList().partition { it < occurrenceStartMillis }
+        val (keptRDates, cutRDates) = existing.rDatesCsv.toMillisList().partition { it < occurrenceStartMillis }
+        val (keptChanges, cutChanges) = RecurrenceOverrideCodec.decodeEvents(existing.recurrenceOverridesJson)
+            .partition { it.recurrenceIdMillis < occurrenceStartMillis }
         val updated = existing.copy(
             recurrenceRule = newRule,
-            isRecurring = !newRule.isNullOrBlank() || !keptRDates.isNullOrEmpty(),
-            exDatesCsv = keptEx?.takeIf { it.isNotEmpty() }?.joinToString(","),
-            rDatesCsv = keptRDates?.takeIf { it.isNotEmpty() }?.joinToString(","),
-            recurrenceOverridesJson = RecurrenceOverrideCodec.encodeEvents(
-                RecurrenceOverrideCodec.decodeEvents(existing.recurrenceOverridesJson)
-                    .filter { it.recurrenceIdMillis < occurrenceStartMillis },
-            ),
+            isRecurring = !newRule.isNullOrBlank() || keptRDates.isNotEmpty(),
+            exDatesCsv = keptEx.toMillisCsv(),
+            rDatesCsv = keptRDates.toMillisCsv(),
+            recurrenceOverridesJson = RecurrenceOverrideCodec.encodeEvents(keptChanges),
             sequence = existing.sequence + 1,
         )
+        val record = suspend {
+            if (moveToTrash) {
+                val rest = expander.restOfSeries(existing, occurrenceStartMillis)
+                trashSnapshots.recordSeriesPart(
+                    scope = TrashScope.Following,
+                    series = existing,
+                    collection = database.collectionDao().get(existing.collectionHref),
+                    occurrenceMillis = occurrenceStartMillis,
+                    event = rest,
+                    rawIcs = icalCodec.serializeEvent(rest, resource?.rawIcs.usableIcs()),
+                    part = SeriesPart(
+                        changes = cutChanges,
+                        seriesStartMillis = existing.startsAtMillis,
+                        rule = existing.recurrenceRule,
+                        cutRule = newRule,
+                        exDates = cutEx,
+                        rDates = cutRDates,
+                    ),
+                )
+            } else {
+                null
+            }
+        }
         if (localWrites.isAndroidProviderCollectionHref(existing.collectionHref)) {
-            persistAndroidEventUpdate(updated)
+            trashedUnlessRefused(record) { persistAndroidEventUpdate(updated) }
             return
         }
+        record()
         val raw = icalCodec.serializeEvent(updated, resource?.rawIcs)
         localWrites.upsertLocalResource(updated.collectionHref, updated.resourceHref, resource?.etag, ComponentType.Event, updated.uid, raw)
         localWrites.enqueuePut(updated.collectionHref, updated.resourceHref, ComponentType.Event, raw, resource?.etag, PendingOccurrenceScope.following(occurrenceStartMillis))
         database.eventDao().upsert(updated)
+    }
+
+    /**
+     * A device calendar can't join a transaction: [record] stores the trash item before
+     * [providerWrite], and it is dropped again if the provider refuses.
+     */
+    private suspend fun trashedUnlessRefused(record: suspend () -> Long?, providerWrite: suspend () -> Unit) {
+        val trashId = record()
+        try {
+            providerWrite()
+        } catch (error: Throwable) {
+            trashId?.let { database.trashDao().delete(it) }
+            throw error
+        }
+    }
+
+    /**
+     * Writes a series that got back what the user had deleted from it. [partRawIcs] is the trash
+     * item's data, for what the changed dates among it hold that the app doesn't model; with
+     * [changedDateMillis] it is that one date.
+     */
+    internal suspend fun storeRestoredSeries(series: EventEntity, partRawIcs: String, changedDateMillis: Long?, occurrenceScope: String) {
+        val resource = database.resourceDao().get(series.resourceHref)
+        val original = resource?.rawIcs.usableIcs()?.let { icalCodec.withChangedDatesOf(it, partRawIcs, changedDateMillis) }
+        val raw = icalCodec.serializeEvent(series, original)
+        localWrites.upsertLocalResource(series.collectionHref, series.resourceHref, resource?.etag, ComponentType.Event, series.uid, raw)
+        database.eventDao().upsert(series)
+        localWrites.enqueuePut(series.collectionHref, series.resourceHref, ComponentType.Event, raw, resource?.etag, occurrenceScope)
+    }
+
+    /**
+     * Takes back the deletion of the date [recurrenceIdMillis] in a device calendar. [series] has it
+     * again, [occurrence] is the date itself. False when the system calendar can't do that.
+     */
+    internal suspend fun restoreAndroidOccurrence(
+        series: EventEntity,
+        recurrenceIdMillis: Long,
+        occurrence: EventEntity,
+        inLocalTransaction: suspend () -> Unit,
+    ): Boolean {
+        val collection = database.collectionDao().get(series.collectionHref) ?: return false
+        val eventId = androidCalendarProviderClient.eventIdFromHref(series.resourceHref) ?: return false
+        val restored = occurrence.copy(collectionHref = collection.href, color = collection.color).sanitizedFor(collection)
+        when (val result = androidCalendarProviderClient.restoreRecurringInstance(eventId, collection.androidCalendarId(), recurrenceIdMillis, restored)) {
+            RestoredInstance.Unsupported -> return false
+            RestoredInstance.InSeries -> storeAndroidEvent(series.sanitizedFor(collection), eventId, inLocalTransaction)
+            is RestoredInstance.AsChangedDate -> storeAndroidEvent(
+                restored.copy(
+                    uid = "android-event-${result.eventId}",
+                    resourceHref = androidCalendarProviderClient.eventHref(result.eventId),
+                    syncError = null,
+                ),
+                result.eventId,
+                inLocalTransaction,
+            )
+        }
+        return true
     }
 
     /**
@@ -584,7 +692,7 @@ class EventMutations internal constructor(
     internal suspend fun insertAndroidEvent(
         collection: CollectionEntity,
         event: EventEntity,
-        inLocalTransaction: suspend () -> Unit = {},
+        inLocalTransaction: suspend (EventEntity) -> Unit = {},
     ) {
         val sanitized = event.copy(collectionHref = collection.href, color = collection.color).sanitizedFor(collection)
         val eventId = androidCalendarProviderClient.insertEvent(collection.androidCalendarId(), sanitized)
@@ -596,7 +704,7 @@ class EventMutations internal constructor(
         localWrites.writeTransaction {
             localWrites.upsertLocalResource(collection.href, androidEvent.resourceHref, null, ComponentType.Event, androidEvent.uid, "android-provider:$eventId")
             database.eventDao().upsert(androidEvent)
-            inLocalTransaction()
+            inLocalTransaction(androidEvent)
         }
         androidWriteShield.markLocalWrite(androidEvent.resourceHref)
     }
@@ -701,18 +809,24 @@ class EventMutations internal constructor(
             )
         }
 
-    private suspend fun persistAndroidEventUpdate(event: EventEntity) {
+    internal suspend fun persistAndroidEventUpdate(event: EventEntity, inLocalTransaction: suspend () -> Unit = {}) {
         val collection = database.collectionDao().get(event.collectionHref)
             ?: error("Android calendar not found.")
         val eventId = androidCalendarProviderClient.eventIdFromHref(event.resourceHref)
             ?: error("Android event id is missing.")
         val sanitized = event.sanitizedFor(collection)
         androidCalendarProviderClient.updateEvent(eventId, collection.androidCalendarId(), sanitized, previous = database.eventDao().get(event.uid))
+        storeAndroidEvent(sanitized, eventId, inLocalTransaction)
+    }
+
+    /** The local rows of the provider event [eventId]; [inLocalTransaction] runs in the same transaction. */
+    private suspend fun storeAndroidEvent(event: EventEntity, eventId: Long, inLocalTransaction: suspend () -> Unit = {}) {
         localWrites.writeTransaction {
-            localWrites.upsertLocalResource(sanitized.collectionHref, sanitized.resourceHref, null, ComponentType.Event, sanitized.uid, "android-provider:$eventId")
-            database.eventDao().upsert(sanitized)
+            localWrites.upsertLocalResource(event.collectionHref, event.resourceHref, null, ComponentType.Event, event.uid, "android-provider:$eventId")
+            database.eventDao().upsert(event)
+            inLocalTransaction()
         }
-        androidWriteShield.markLocalWrite(sanitized.resourceHref)
+        androidWriteShield.markLocalWrite(event.resourceHref)
     }
 
     private suspend fun cancelAndroidEventOccurrence(eventWithExDate: EventEntity, occurrenceStartMillis: Long) {
@@ -729,12 +843,7 @@ class EventMutations internal constructor(
             occurrenceEndMillis = occurrenceStartMillis + durationMillis,
             allDay = eventWithExDate.allDay,
         )
-        val sanitized = eventWithExDate.sanitizedFor(collection)
-        localWrites.writeTransaction {
-            localWrites.upsertLocalResource(sanitized.collectionHref, sanitized.resourceHref, null, ComponentType.Event, sanitized.uid, "android-provider:$eventId")
-            database.eventDao().upsert(sanitized)
-        }
-        androidWriteShield.markLocalWrite(sanitized.resourceHref)
+        storeAndroidEvent(eventWithExDate.sanitizedFor(collection), eventId)
     }
 
     private suspend fun freeResourceHref(collection: CollectionEntity, uid: String): String {

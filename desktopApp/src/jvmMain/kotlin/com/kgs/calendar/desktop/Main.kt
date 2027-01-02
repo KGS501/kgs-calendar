@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -39,10 +40,12 @@ import com.kgs.calendar.ui.platform.DesktopAppVersion
 import com.kgs.calendar.ui.platform.DesktopShortcuts
 import com.kgs.calendar.ui.platform.LocalDesktopShortcuts
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import com.kgs.calendar.ui.platform.LocalDesktopWindowBehaviour
 import com.kgs.calendar.ui.platform.LocalShortcutBindings
 import com.kgs.calendar.ui.platform.LocalWindowChrome
 import com.kgs.calendar.ui.platform.WindowsPackage
+import com.kgs.calendar.ui.platform.focusContent
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import com.kgs.calendar.ui.theme.LocalAppPlatformTextStyle
 import java.awt.AWTEvent
@@ -62,14 +65,18 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.withFrameNanos
 
@@ -111,7 +118,12 @@ private class LoadedApp(val graph: DesktopAppGraph, val viewModel: CalendarViewM
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
-    DesktopAppVersion = System.getProperty("kgs.version") ?: "V.2.1.0-1"
+    // Some Windows drivers stall for ~250 ms on Skiko's swap-chain wait. Let the desktop compositor
+    // present the frames, and the FramePacer time them. Respect an explicit JVM override.
+    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.vsync.enabled") == null) {
+        System.setProperty("skiko.vsync.enabled", "false")
+    }
+    DesktopAppVersion = System.getProperty("kgs.version") ?: com.kgs.calendar.data.settings.SettingsStore.WHATS_NEW_RELEASE
     val packaged = isPackagedBuild()
     val dataDirectory = resolveDataDirectory(args, packaged)
     val seedDemo = shouldSeedDemoData(args, packaged)
@@ -126,7 +138,11 @@ fun main(args: Array<String>) {
             // Demo items only ever go into a separate, empty profile during development runs.
             if (seedDemo) {
                 runBlocking {
-                    if (graph.database.accountDao().getAll().isEmpty()) seedDemoData(graph.repository)
+                    if (graph.database.accountDao().getAll().isEmpty()) {
+                        seedDemoData(graph.repository)
+                        // Straight to the calendar: the welcome page would cover it.
+                        graph.settingsStore.setWelcomeCompleted(true)
+                    }
                 }
             }
             LoadedApp(graph, graph.createViewModel())
@@ -175,18 +191,22 @@ fun main(args: Array<String>) {
             // The tray icon's menu is made ready in good time, so it opens at once when first asked for.
             launch {
                 delay(TrayMenuPrepareDelayMs)
+                // It holds up the window for a tenth of a second, so not while that is used.
+                UserIdle(TrayMenuPrepareIdleMs).use { user -> while (!user.isIdle()) delay(500) }
                 menuPrepared = true
+                // The menu's window is of a kind that doesn't exist before.
+                withFrameNanos { }
+                WindowsIcon.applyToAllWindows()
             }
-            // Once the app has settled, its classes are saved for faster starts (once per version).
             launch(Dispatchers.IO) {
-                delay(ClassArchiveDelayMs)
-                ClassDataArchive.build()
+                delay(TidyUpDelayMs)
+                deleteFormerClassArchives()
             }
         }
         // The window appears once its startup screen's colours are set (see below), never as a grey frame.
         var windowVisible by remember { mutableStateOf(false) }
         var trayHintShown by remember { mutableStateOf(false) }
-        var composeWindow by remember { mutableStateOf<java.awt.Window?>(null) }
+        var composeWindow by remember { mutableStateOf<ComposeWindow?>(null) }
         var shownOnce by remember { mutableStateOf(false) }
         fun showFirstTime() {
             if (shownOnce) return
@@ -206,7 +226,14 @@ fun main(args: Array<String>) {
                 if (frame.extendedState and Frame.ICONIFIED != 0) frame.extendedState = frame.extendedState and Frame.ICONIFIED.inv()
             }
             window.toFront()
-            window.requestFocus()
+            window.focusContent()
+        }
+        // In the notification area the app only waits for reminders, often for hours: it hands back the memory
+        // that showing the calendar took.
+        LaunchedEffect(windowVisible) {
+            if (windowVisible || !shownOnce) return@LaunchedEffect
+            delay(TidyMemoryDelayMs)
+            withContext(Dispatchers.Default) { System.gc() }
         }
         fun quit() {
             placementStore.save(windowState)
@@ -267,7 +294,7 @@ fun main(args: Array<String>) {
             icon = icon,
             state = windowState,
             // After dialogs and popups had their chance; Escape goes back through Compose's back handlers.
-            onKeyEvent = { event -> shortcuts.handle(event) },
+            onKeyEvent = { event -> shortcuts.handleOutsideCalendar(event, composeWindow?.semanticsOwners.orEmpty()) },
         ) {
             val currentLoaded by rememberUpdatedState(loaded)
             // Its colours are set while the startup screen is first composed (windowChrome below); then
@@ -294,6 +321,7 @@ fun main(args: Array<String>) {
                 }
                 windowSettled = true
             }
+            var framePacer by remember { mutableStateOf<FramePacer?>(null) }
             DisposableEffect(window) {
                 val listener = object : WindowAdapter() {
                     override fun windowActivated(e: WindowEvent?) {
@@ -305,7 +333,12 @@ fun main(args: Array<String>) {
                 window.addWindowListener(listener)
                 window.minimumSize = java.awt.Dimension(420, 560)
                 println("KGS renderer: ${window.renderApi}")
-                onDispose { window.removeWindowListener(listener) }
+                val pacer = if (System.getProperty("skiko.vsync.enabled") == "false") FramePacer.install(window) else null
+                framePacer = pacer
+                onDispose {
+                    pacer?.close()
+                    window.removeWindowListener(listener)
+                }
             }
             val windowChrome = remember(window) {
                 { background: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, dark: Boolean ->
@@ -339,12 +372,58 @@ fun main(args: Array<String>) {
                 ) {
                     // The app's own startup screen continues this one where it leaves off.
                     val app = loaded
-                    if (app == null || !windowSettled) KgsStartupScreen(startupTheme, startupColor) else KgsCalendarApp(app.viewModel)
+                    val density = LocalDensity.current
+                    if (app != null && windowSettled) LaunchedEffect(app) {
+                        val ready = app.viewModel.uiState.first { it.initialDataLoaded }
+                        // Only makes the first animations smoother, so nothing may depend on it.
+                        try {
+                            UserIdle().use { user ->
+                                delay(WarmUpDelayMs)
+                                try {
+                                    warmUpAnimations(
+                                        state = ready,
+                                        density = density,
+                                        surroundings = { content ->
+                                            CompositionLocalProvider(
+                                                LocalCalendarChrome provides CalendarChrome.Desktop,
+                                                LocalAppFontFamily provides RobotoFontFamily,
+                                                LocalAppPlatformTextStyle provides DesktopPlatformTextStyle,
+                                                content = content,
+                                            )
+                                        },
+                                        isIdle = user::isIdle,
+                                        drawUnseen = { picture, width, height -> framePacer?.drawUnseen(picture, width, height) },
+                                    )
+                                } finally {
+                                    withContext(NonCancellable) { framePacer?.endUnseen() }
+                                }
+                            }
+                        } catch (stopped: CancellationException) {
+                            throw stopped
+                        } catch (failure: Exception) {
+                            System.err.println("Animation warm-up failed: $failure")
+                        }
+                    }
+                    // Only while the package is built, see TrainingRun. Never in the real calendar.
+                    if (app != null && windowSettled && seedDemo && "--training" in args) LaunchedEffect(app) {
+                        app.viewModel.uiState.first { it.initialDataLoaded }
+                        val failure = runCatching { TrainingRun(window, shortcuts).start() }.exceptionOrNull()
+                        if (failure != null) println("Training failed: $failure")
+                        exitProcess(if (failure == null) 0 else 1)
+                    }
+                    if (app == null || !windowSettled) {
+                        KgsStartupScreen(startupTheme, startupColor)
+                    } else {
+                        shortcuts.NoticeTyping { KgsCalendarApp(app.viewModel) }
+                    }
                 }
             }
         }
     }
 }
+
+/** The startup screen has made way for the calendar by then. */
+private const val WarmUpDelayMs = 800L
 
 /** AWT's number for the mouse's back button. */
 private const val MouseBackButton = 4
@@ -367,7 +446,7 @@ private fun installMouseBackButton(window: java.awt.Window): () -> Unit {
 }
 
 /** Escape as if typed: the way into Compose's back handling, which has no public entry point. */
-private fun java.awt.Window.pressEscape() {
+internal fun java.awt.Window.pressEscape() {
     // Posted, not dispatched: only posted key events are passed on to the component that has the focus.
     val queue = Toolkit.getDefaultToolkit().systemEventQueue
     for (id in intArrayOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED)) {
@@ -377,11 +456,23 @@ private fun java.awt.Window.pressEscape() {
     }
 }
 
-private const val ClassArchiveDelayMs = 45_000L
+private const val TidyMemoryDelayMs = 10_000L
+
+private const val TidyUpDelayMs = 45_000L
+
+/**
+ * Up to V.2.1.1 the installed app made an archive of its classes in its own folder, for faster starts. The
+ * package now brings a better one (StartCache in build.gradle.kts), and an update leaves the old one behind.
+ */
+private fun deleteFormerClassArchives() {
+    val program = System.getProperty("jpackage.app-path")?.let(::File) ?: return
+    File(program.parentFile, "app/resources").listFiles { file -> file.isFile && file.name.startsWith("kgs-classes") }?.forEach { it.delete() }
+}
 
 private const val TrayTooltip = "KGS Calendar"
 
 private const val TrayMenuPrepareDelayMs = 8_000L
+private const val TrayMenuPrepareIdleMs = 4_000L
 
 /** What the tray icon does, set once the window it acts on exists. */
 private class TrayActions {

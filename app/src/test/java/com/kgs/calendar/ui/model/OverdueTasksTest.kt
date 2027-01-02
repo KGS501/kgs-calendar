@@ -159,6 +159,26 @@ class OverdueTasksTest {
         assertEquals("single.ics", single.overdueEntryKey())
     }
 
+    @Test
+    fun agendaUsesTodayForOpenOverdueEntriesWithoutChangingDatesOrResurrectingClosedOnes() {
+        val old = task("old", dueAtMillis = millis(today.minusDays(400)))
+        val closed = task("closed", dueAtMillis = millis(today.minusDays(3)), isCompleted = true)
+        val cancelled = task("cancelled", startAtMillis = millis(today.minusDays(1)), status = "CANCELLED")
+        val series = task("daily").copy(recurrenceRule = "FREQ=DAILY")
+        val first = series.copy(dueAtMillis = millis(today.minusDays(2)))
+        val second = series.copy(dueAtMillis = millis(today.minusDays(1)))
+        val next = series.copy(dueAtMillis = millis(today.plusDays(1)))
+        val entries = agendaTasks(
+            listOf(closed, first, next), listOf(old, closed.copy(isCompleted = false), cancelled, next),
+            listOf(first, second), today, zoneId,
+        )
+        assertEquals(listOf(closed, first, next, old, second), entries)
+        assertEquals(listOf(first, old, second), entries.filter { it.agendaDisplayMillis(today, zoneId) == millis(today) })
+        assertEquals(millis(today.minusDays(400)), old.dueAtMillis)
+        assertEquals(next.dueAtMillis, next.agendaDisplayMillis(today, zoneId))
+        assertEquals(closed.dueAtMillis, closed.agendaDisplayMillis(today, zoneId))
+    }
+
     private fun millis(
         date: LocalDate,
         time: LocalTime = LocalTime.MIDNIGHT,

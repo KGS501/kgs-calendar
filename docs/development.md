@@ -4,6 +4,16 @@ KGS Calendar for Android, iPhone, iPad and Windows is built from the same Kotlin
 Multiplatform. This page covers how the apps are put together, how to build and test them, and how
 they are released. The project overview is in the [README](../README.md).
 
+## Testing versions
+
+Build the Android and Windows previews from the same pushed commit. Record its full SHA
+with both uploads and verify the checked-out SHA on each machine before packaging.
+Increment the suffix of `kgsAppVersion` in `gradle.properties` once per new testing iteration,
+for example from `V.2.1.0-1` to `V.2.1.0-2`. Both packages use this value.
+Increment Android's version code as well. Use the complete preview name in Play Console.
+The release highlights always show the full base version, e.g. `V.2.1.0`. Remove the suffix
+from `kgsAppVersion` when building for production.
+
 ## Windows app
 
 The Windows app (`:desktopApp`) runs the same screens, view models, sync and database as the
@@ -21,10 +31,20 @@ parts:
 - The official way to get it is the Microsoft Store, built with `packageMsix`; see
   [docs/microsoft-store/README.md](microsoft-store/README.md). The `.msi` stays available on
   GitHub. A Store app can't write to the registry's startup list or its own folder, so it uses a
-  startup task, keeps its data in its package, and doesn't build a class archive.
+  startup task and keeps its data in its package.
+- The packaged app brings a Java 25 runtime and a start cache (`kgs-calendar.aot`, `StartCache` in
+  `desktopApp/build.gradle.kts`): its classes, ready to use, and which of its code is busy, so that
+  it starts sooner and its first animations already run smoothly. Java fills it while
+  `createDistributable` goes through the app once by itself (`TrainingRun`, about a minute, in a
+  window of its own with made-up items). New screens that should be quick from the first use belong
+  in there. It fails the build when something covers the calendar or its items can't be found.
+- Frames are drawn in step with the monitor by `FramePacer`, in place of Skiko's own way, which
+  stalls with some graphics drivers. It uses parts of Skiko that aren't public; `FramePacerTest`
+  fails when an update of Compose changes them. While the monitor is off or doesn't tell when it
+  shows a picture, 60 frames a second are drawn.
 - Running the installer while the app is open closes it and starts the new version afterwards.
   Windows only installs over a lower version, so every build handed out needs a higher
-  `appVersionName` in `desktopApp/build.gradle.kts` (V.2.0.0 is installer version 2.0.0, V.2.0.0-1 is 2.0.1, V.2.0.1 is 2.0.100).
+  `kgsAppVersion` in `gradle.properties` (V.2.1.0-2 is installer version 2.1.3, V.2.1.0 is 2.1.99).
 
 Windows at least 760 dp wide get the desktop layout (`ui/desktop`): a sidebar with the month and
 the calendars, a toolbar with back/today/forward, search, views, create and tasks, a task pane
@@ -45,6 +65,9 @@ KGS_DESKTOP_DATA_DIR=<empty folder> KGS_DESKTOP_DEMO=1 ./gradlew :desktopApp:run
 ./gradlew :desktopApp:createDistributable   # portable app in desktopApp/build/compose/binaries
 ./gradlew :desktopApp:packageMsi            # installer; needs the WiX 3 toolset on PATH
 ```
+
+Packaging (the last two, and `packageMsix`) also needs a JDK 25, which Gradle finds among the
+installed ones or at `-Porg.gradle.java.installations.paths=<folder>`.
 
 ## iOS app
 
@@ -84,7 +107,7 @@ or configure the SDK in local, untracked `local.properties`. Open
 `iosApp/KgsCalendar.xcodeproj`, select the `KgsCalendar` scheme and an iPhone simulator, and
 build/run. The Xcode build phase compiles the Kotlin framework automatically through
 `tools/build-apple-framework.sh`, which locates JDK 17 when `JAVA_HOME` is unset and limits
-the build to one worker, two JVM processors and a 5 GiB heap (`KGS_APPLE_FRAMEWORK_HEAP` overrides it) for Native release optimization. Simulator
+the build to one worker, two JVM processors and a 6 GiB heap (`KGS_APPLE_FRAMEWORK_HEAP` overrides it) for Native release optimization. Simulator
 builds need no development team; physical devices need your own signing configuration.
 
 Shared tests on an Apple Silicon simulator: `bash gradlew :core:shared:iosSimulatorArm64Test
@@ -194,7 +217,7 @@ Use JDK 17 and Android SDK 36. Run these commands from the repository root.
 | `bash tools/verify-port.sh --android-only` | App and data unit tests, debug APK |
 | `bash tools/verify-port.sh --shared-only` | Core and UI JVM tests, Android UI host tests, common metadata, desktop compilation |
 | `bash tools/verify-port.sh --release-only` | Unsigned minified release and lint |
-| `bash tools/verify-port.sh --integration-only` | Room upgrades, incoming intents, reminder launches and editor recreation on a connected device or emulator |
+| `bash tools/verify-port.sh --integration-only` | Room upgrades, incoming intents, reminder launches, editor recreation and the day widget's list on a connected device or emulator |
 | `bash gradlew :app:connectedDebugAndroidTest` | Full app device suite, including gestures and background sync |
 | `python3 -m unittest discover -s tools/ci -p 'test_*.py' -v` | Selector and command tests without an SDK |
 
@@ -202,3 +225,7 @@ The verification script defaults to one Gradle worker. Set `KGS_GRADLE_WORKERS=2
 the CI host and integration jobs. The connected suites share a device and run in sequence.
 CI builds the debug APK in the device job. Live server tests are opt-in and use a
 [disposable Nextcloud instance](nextcloud-testing.md).
+
+A test run that is out of memory ends at once and leaves a snapshot of its memory in the module's
+`build/heap-dumps`, which opens in VisualVM or Eclipse's Memory Analyzer. CI uploads it as
+`test-memory-snapshots` and keeps it for 14 days.

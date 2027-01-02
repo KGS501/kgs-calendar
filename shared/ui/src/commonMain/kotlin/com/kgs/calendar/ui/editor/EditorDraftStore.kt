@@ -51,7 +51,10 @@ class EditorDraftStore(
     private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val writeDelayMillis: Long = DRAFT_WRITE_DELAY_MILLIS,
 ) {
-    private class Draft(val values: HashMap<String, Any?>, var revision: Long)
+    private class Draft(val values: HashMap<String, Any?>, var revision: Long) {
+        /** What the editor started with; missing for a restored draft. */
+        val initial = HashMap<String, Any?>()
+    }
 
     private val drafts = HashMap<String, Draft>()
     private val discarded = HashSet<String>()
@@ -88,6 +91,17 @@ class EditorDraftStore(
         draft.revision++
         enqueueWrite(draftId, DraftRevision(draft.revision, HashMap(draft.values)))
     }
+
+    /** Like [put], with a value the editor starts with rather than one the user gave. */
+    fun putInitial(draftId: String, name: String, value: Any?) {
+        put(draftId, name, value)
+        liveDraft(draftId)?.let { it.initial[name] = value }
+    }
+
+    /** Whether the user has changed anything in [draftId] that closing its editor would lose. */
+    fun hasInput(draftId: String): Boolean = liveDraft(draftId)?.let { draft ->
+        draft.values.any { (name, value) -> value != draft.initial[name] }
+    } ?: false
 
     /** Ends [draftId] after its editor was saved or closed, in memory and on disk. */
     fun discard(draftId: String) {

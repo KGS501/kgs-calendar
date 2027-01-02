@@ -2,6 +2,7 @@ package com.kgs.calendar.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -21,6 +22,22 @@ fun Color.blendWith(target: Color, amount: Float): Color {
     )
 }
 
+/** The WCAG contrast ratio of two opaque colors, from 1 to 21. */
+internal fun contrastRatio(a: Color, b: Color): Float {
+    val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+    return (light + 0.05f) / (dark + 0.05f)
+}
+
+/**
+ * A text color with a contrast of at least 4.5 on this one: [preferred] where it is readable. System
+ * accents come in any lightness; on every color, black or white is readable.
+ */
+internal fun Color.readableContent(preferred: Color): Color = when {
+    contrastRatio(this, preferred) >= 4.5f -> preferred
+    contrastRatio(this, Color.Black) >= contrastRatio(this, Color.White) -> Color.Black
+    else -> Color.White
+}
+
 @Composable
 fun accentContainerColor(): Color =
     if (MaterialTheme.colorScheme.background.isDark()) {
@@ -28,6 +45,10 @@ fun accentContainerColor(): Color =
     } else {
         WarmBrown.blendWith(Color.White, 0.78f)
     }
+
+/** Text and icons on [accentContainerColor], which is light in both themes. */
+@Composable
+fun onAccentContainerColor(): Color = if (accentContainerColor().isDark()) Color.White else Color(0xFF1C1A18)
 
 
 @Composable

@@ -14,6 +14,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,9 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import kotlin.math.roundToInt
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.animation.core.tween
@@ -147,13 +147,17 @@ fun RoundEditorAction(
     busy: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // The whole 48 dp square takes the click, but hover and press only light up the visible circle.
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(48.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .desktopTooltip(contentDescription)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(6.dp)
             .clip(CircleShape)
-            .background(containerColor),
+            .background(containerColor)
+            .indication(interaction, LocalIndication.current),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
@@ -232,7 +236,6 @@ fun EditorTypeSwitch(
     LaunchedEffect(target) {
         position.animateTo(target, tween(MotionLong, easing = MotionEmphasized))
     }
-    val pillColor = selectedSegmentColor()
     Box(
         modifier = modifier
             .editorInset()
@@ -241,22 +244,7 @@ fun EditorTypeSwitch(
             .padding(4.dp)
             .width(IntrinsicSize.Max),
     ) {
-        // Sized in the same pass as the switch, so the pill shows from the first frame.
-        Box(
-            Modifier
-                .matchParentSize()
-                .layout { measurable, constraints ->
-                    // The switch's intrinsic width asks with unbounded constraints; the pill adds nothing.
-                    if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) return@layout layout(0, 0) {}
-                    val half = constraints.maxWidth / 2
-                    val pill = measurable.measure(Constraints.fixed(half, constraints.maxHeight))
-                    layout(constraints.maxWidth, constraints.maxHeight) {
-                        pill.placeRelative((position.value * half).roundToInt(), 0)
-                    }
-                }
-                .clip(RoundedCornerShape(18.dp))
-                .background(pillColor),
-        )
+        SlidingSegmentPill(count = 2, position = { position.value })
         Row {
             val taskShare = position.value.coerceIn(0f, 1f)
             EditorTypeSegment(stringResource(Res.string.event), selectedShare = 1f - taskShare, enabled = !eventSelected, modifier = Modifier.weight(1f), onClick = onSelectEvent)
@@ -283,7 +271,7 @@ private fun EditorTypeSegment(text: String, selectedShare: Float, enabled: Boole
             maxLines = 1,
             softWrap = false,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, WarmInk, selectedShare),
+            color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, selectedSegmentContentColor(), selectedShare),
         )
     }
 }

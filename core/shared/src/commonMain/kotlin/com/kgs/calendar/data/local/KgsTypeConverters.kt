@@ -6,6 +6,7 @@ import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.model.SyncState
 import com.kgs.calendar.domain.trash.TrashOrigin
+import com.kgs.calendar.domain.trash.TrashScope
 
 /** Stores the typed domain values as the same TEXT values the schema has always used. */
 class KgsTypeConverters {
@@ -38,4 +39,10 @@ class KgsTypeConverters {
 
     @TypeConverter
     fun trashOriginFromValue(value: String?): TrashOrigin = TrashOrigin.fromValue(value)
+
+    @TypeConverter
+    fun trashScopeToValue(scope: TrashScope): String = scope.value
+
+    @TypeConverter
+    fun trashScopeFromValue(value: String?): TrashScope = TrashScope.fromValue(value)
 }

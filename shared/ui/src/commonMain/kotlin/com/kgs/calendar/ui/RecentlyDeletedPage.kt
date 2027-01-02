@@ -1,5 +1,6 @@
 package com.kgs.calendar.ui
 
+import com.kgs.calendar.ui.scrollEdges
 import com.kgs.calendar.ui.res.pluralStringResource
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
@@ -61,16 +62,15 @@ import com.kgs.calendar.data.settings.TaskColorMode
 import com.kgs.calendar.data.trash.TrashedItemPreview
 import com.kgs.calendar.domain.trash.TrashOrigin
 import com.kgs.calendar.domain.trash.TrashRetention
+import com.kgs.calendar.domain.trash.TrashScope
 import com.kgs.calendar.ui.layout.ListContentMaxWidth
 import com.kgs.calendar.ui.layout.centeredContentPadding
 import com.kgs.calendar.ui.layout.centeredMaxWidth
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
 import com.kgs.calendar.ui.layout.largeScreenMaxWidth
-import kotlin.time.Instant
-import com.kgs.calendar.time.ZoneId
-import com.kgs.calendar.time.DateTimeFormatter
-import com.kgs.calendar.time.FormatStyle
+import com.kgs.calendar.domain.time.toDateTimeText
 import androidx.compose.runtime.ReadOnlyComposable
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 /**
  * "Recently deleted", opened from the settings: the deleted events and tasks as their usual cards
@@ -114,6 +114,7 @@ fun RecentlyDeletedPage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .sideCutoutPadding()
                     .padding(top = if (embedded) 0.dp else statusTop + 8.dp),
             ) {
                 // Embedded, the settings' column already names the page; only its action remains.
@@ -125,7 +126,7 @@ fun RecentlyDeletedPage(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (!embedded) {
-                        IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = onClose, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.back))) {
                             Icon(Icons.Default.ArrowBack, contentDescription = stringResource(Res.string.back), tint = WarmInk, modifier = Modifier.size(25.dp))
                         }
                     }
@@ -142,7 +143,7 @@ fun RecentlyDeletedPage(
                     if (trash.entries.isNotEmpty()) {
                         IconButton(
                             onClick = { emptyTrashConfirmOpen = true },
-                            modifier = Modifier.size(40.dp).testTag("empty_trash"),
+                            modifier = Modifier.size(40.dp).testTag("empty_trash").desktopTooltip(stringResource(Res.string.empty_trash)),
                         ) {
                             Icon(
                                 Icons.Default.DeleteSweep,
@@ -163,8 +164,10 @@ fun RecentlyDeletedPage(
                     )
                     val taskHierarchy = rememberTaskHierarchyPresentation(emptyList(), expandedByDefault = false)
                     val proMode = LocalProMode.current
+                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier
+                        state = listState,
+                        modifier = Modifier.scrollEdges(listState)
                             .fillMaxSize()
                             .testTag("recently_deleted_list"),
                         contentPadding = PaddingValues(start = listSidePadding, top = 8.dp, end = listSidePadding, bottom = navBottom + 20.dp),
@@ -271,14 +274,17 @@ fun TrashedItemDetailBanner(
     val daysLeft = TrashRetention.daysLeft(item.expiresAtMillis, nowMillis())
     val deletedLabel = stringResource(
         Res.string.trash_deleted_on,
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(LocalAppLocale.current)
-            .format(Instant.ofEpochMilli(item.deletedAtMillis).atZone(ZoneId.systemDefault())),
+        item.deletedAtMillis.toDateTimeText(LocalAppLocale.current),
     )
     val remainingLabel = if (daysLeft > 0) {
         appPluralString(Res.plurals.trash_days_left, daysLeft, daysLeft)
     } else {
         stringResource(Res.string.trash_expires_today)
+    }
+    val partLabel = when (item.scope) {
+        TrashScope.All -> null
+        TrashScope.Single -> stringResource(Res.string.trash_single_date)
+        TrashScope.Following -> stringResource(Res.string.trash_following_dates)
     }
     val sourceLabel = buildList {
         add(stringResource(Res.string.trash_from_calendar, item.collectionName))
@@ -308,6 +314,9 @@ fun TrashedItemDetailBanner(
                         lineHeight = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    partLabel?.let {
+                        Text(it, color = WarmInk, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+                    }
                     Text(
                         "$deletedLabel · $remainingLabel",
                         color = WarmInk,

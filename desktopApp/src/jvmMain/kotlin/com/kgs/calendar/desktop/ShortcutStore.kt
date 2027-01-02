@@ -1,6 +1,8 @@
 package com.kgs.calendar.desktop
 
 import com.kgs.calendar.ui.platform.DefaultDesktopShortcuts
+import com.kgs.calendar.ui.platform.ExtraDesktopKeys
+import com.kgs.calendar.ui.platform.FixedDesktopKeys
 import com.kgs.calendar.ui.platform.KeyBinding
 import com.kgs.calendar.ui.platform.ShortcutAction
 import com.kgs.calendar.ui.platform.ShortcutBindings
@@ -22,6 +24,8 @@ class ShortcutStore(private val file: File) {
             initial = initial,
             label = ::desktopShortcutLabel,
             isModifierOnly = ::isDesktopModifierKey,
+            fixed = FixedDesktopKeys,
+            defaultExtras = ExtraDesktopKeys,
             onChanged = ::save,
         )
     }

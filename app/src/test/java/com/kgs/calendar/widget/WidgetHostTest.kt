@@ -5,10 +5,12 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.ListView
@@ -21,7 +23,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.kgs.calendar.R
 import com.kgs.calendar.data.settings.AppColorMode
 import com.kgs.calendar.data.settings.AppThemeMode
+import com.kgs.calendar.time.ZoneId
+import com.kgs.calendar.widget.model.BitmapDayHours
+import com.kgs.calendar.widget.model.PreparedDayWidgetRender
+import com.kgs.calendar.widget.model.WidgetDayTimeline
 import com.kgs.calendar.widget.model.WidgetListRow
+import com.kgs.calendar.widget.model.WidgetRenderSettings
+import com.kgs.calendar.widget.model.bitmapDayHours
+import com.kgs.calendar.widget.render.DayWidgetRenderer
 import com.kgs.calendar.widget.model.WidgetDayGridRow
 import com.kgs.calendar.widget.model.WidgetSize
 import com.kgs.calendar.widget.render.bindDirectCollectionItems
@@ -63,13 +72,14 @@ class WidgetHostTest {
         shell.bindDirectCollectionItems(context, context.packageName, palette, listOf(row), KgsWidgetKind.Agenda, 42)
         val host = FrameLayout(context)
         val card = row.toRemoteViews(context, context.packageName, palette, KgsWidgetKind.Agenda, 42).apply(context, host)
-        val status = card.findViewById<View>(R.id.widget_native_status)
+        val status = card.findViewById<View>(R.id.widget_task_status)
         assertEquals(Build.VERSION.SDK_INT >= 31, status is CheckBox)
         assertEquals("Review report", card.findViewById<TextView>(R.id.widget_native_title).text.toString())
         val parent = if (Build.VERSION.SDK_INT >= 32) AppWidgetHostView(context) else host
         val root = shell.apply(context, parent)
         assertTrue(root.findViewById<View>(R.id.widget_subtitle) is TextClock)
-        assertEquals(0, root.findViewById<ListView>(R.id.widget_list).dividerHeight)
+        assertEquals(context.resources.getDimensionPixelSize(R.dimen.widget_row_overlap),
+            root.findViewById<ListView>(R.id.widget_list).dividerHeight)
         if (Build.VERSION.SDK_INT >= 32) {
             val adapter = root.findViewById<ListView>(R.id.widget_list).adapter
             assertEquals(1, adapter.count)
@@ -88,7 +98,7 @@ class WidgetHostTest {
         for (layout in layouts) {
             val rowView = RemoteViews(context.packageName, layout).apply(context, FrameLayout(context))
             val card = rowView.findViewById<View>(R.id.widget_native_card)
-            val status = card.findViewById<View>(R.id.widget_native_status)
+            val status = card.findViewById<View>(R.id.widget_task_status)
             val flipper = card.parent as ViewFlipper
             assertEquals(1, flipper.childCount)
             assertNotNull(flipper.inAnimation)
@@ -122,10 +132,71 @@ class WidgetHostTest {
                     ClassParameter.from(Int::class.javaPrimitiveType!!, flipper.displayedChild + 1),
                 )
                 assertSame(card, flipper.currentView)
-                assertSame(status, flipper.currentView.findViewById<View>(R.id.widget_native_status))
+                assertSame(status, flipper.currentView.findViewById<View>(R.id.widget_task_status))
                 assertSame(flipper.inAnimation, card.animation)
             }
         }
+    }
+
+    @Test
+    @Config(sdk = [26, 30], qualifiers = "xhdpi")
+    fun dayBitmapKeepsItsProportionsWhenTheLauncherReportsTheWrongSize() {
+        for ((height, actualHeight) in listOf(112 to 130, 193 to 193, 193 to 230, 420 to 380)) {
+            val size = WidgetSize(330, height)
+            val day = row.date!!
+            val views = DayWidgetRenderer(context, ZoneId.of("Europe/Berlin")).renderDayWidget(
+                PreparedDayWidgetRender(
+                    appWidgetId = 42, settings = WidgetRenderSettings(),
+                    palette = WidgetPalette.from(context, AppThemeMode.KgsBlue, AppColorMode.Dark),
+                    today = day, day = day, size = size,
+                    timeline = WidgetDayTimeline(day, emptyList(), emptyList()),
+                    gridRows = emptyList(), allDayExpanded = false,
+                ),
+            )
+            val root = views.apply(context, FrameLayout(context))
+            val exact = View.MeasureSpec.EXACTLY
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(context.dpToPx(350), exact),
+                View.MeasureSpec.makeMeasureSpec(context.dpToPx(actualHeight), exact),
+            )
+            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            val art = root.findViewById<android.widget.ImageView>(R.id.widget_day_timeline_art)
+            val viewport = art.parent as View
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_day_list_viewport).visibility)
+            // Header 38 + padding 12 + gap 6 above.
+            assertEquals(context.dpToPx(actualHeight - 56), viewport.height)
+            assertEquals(viewport.width, art.width)
+            val drawable = art.drawable
+            assertEquals(drawable.intrinsicHeight.toFloat() / drawable.intrinsicWidth, art.height.toFloat() / art.width, 0.01f)
+        }
+    }
+
+    @Test
+    fun multiWidgetSplitsItsHeightEquallyBeforeAndroid12() {
+        val settings = WidgetRenderSettings(multiWidgetMonthPercent = 70)
+        assertEquals(50, settings.multiMonthPercent(sdk = 30))
+        assertEquals(70, settings.multiMonthPercent(sdk = 31))
+    }
+
+    @Test
+    fun shortDayBitmapShowsLegibleHoursFromTheConfiguredStart() {
+        assertEquals(BitmapDayHours(0, 24, 5f), bitmapDayHours(134f, firstVisibleHour = 8))
+        assertEquals(BitmapDayHours(8, 10, 14f), bitmapDayHours(70f, firstVisibleHour = 8))
+        assertEquals(BitmapDayHours(19, 5, 14f), bitmapDayHours(70f, firstVisibleHour = 23))
+        assertEquals(8, bitmapDayHours(-10f, firstVisibleHour = 8).first)
+    }
+
+    @Test
+    fun dayWidgetBeforeAndroid12GetsItsOwnLandscapeSize() {
+        fun options(maxWidth: Int, minHeight: Int) = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, maxWidth)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minHeight)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 200)
+        }
+        assertEquals(WidgetSize(500, 120), WidgetSize.landscape(options(500, 120), KgsWidgetKind.Day))
+        assertEquals(null, WidgetSize.landscape(options(300, 200), KgsWidgetKind.Day))
+        assertEquals(null, WidgetSize.landscape(Bundle(), KgsWidgetKind.Day))
     }
 
     @Test
@@ -184,7 +255,13 @@ class WidgetHostTest {
                 val image = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
                 card.draw(Canvas(image))
                 assertEquals(0, image.getPixel(0, 0))
-                assertEquals(row.color, image.getPixel(image.width - context.dpToPx(10), image.height / 2))
+                // The shared halo inset grows with the launcher width. Test the actual
+                // rounded card corner and fill, independently of the surrounding gutter.
+                val body = card.findViewById<View>(R.id.widget_native_card)
+                val bounds = Rect(0, 0, body.width, body.height)
+                (card as ViewGroup).offsetDescendantRectToMyCoords(body, bounds)
+                assertEquals(0, image.getPixel(bounds.right - 1, bounds.top))
+                assertEquals(row.color, image.getPixel(bounds.right - context.dpToPx(3), bounds.centerY()))
                 val output = File("build/reports/widget-screenshots/$mode-$width.png")
                 requireNotNull(output.parentFile).mkdirs()
                 output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }

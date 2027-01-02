@@ -1,8 +1,12 @@
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.util.Properties
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractCheckNativeDistributionRuntime
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJvmToolOperationTask
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -10,26 +14,21 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-/** The app's version as the other platforms show it: V.MAJOR.MINOR.PATCH, or V.MAJOR.MINOR.PATCH-BUILD for a rebuild. */
-val appVersionName = "V.2.1.0-1"
+// Every testing build increments the visible suffix. Production drops it.
+val appVersionName = providers.gradleProperty("kgsAppVersion").get()
 
-/**
- * Raised when Windows gets a fixed build under the same version name, as Android's version code is;
- * back to 0 with the next version name. The app keeps showing [appVersionName].
- */
-val windowsRebuild = 0
-
-/**
- * The installer's version. Windows only installs a package over the one before it (keeping its data)
- * when this version is higher, and it compares just three numbers, so every build handed out needs
- * a higher one: V.2.0.0 → 2.0.0, V.2.0.0-3 → 2.0.3, V.2.0.1 → 2.0.100, plus [windowsRebuild].
- */
+// Windows needs MAJOR.MINOR.BUILD: V.x.y.z-n becomes x.y.(z*100+n), and the final V.x.y.z takes the
+// last slot, x.y.(z*100+99), above all its previews. The first two 2.1.0 flights both displayed -1,
+// so the 2.1.0 previews are one higher (V.2.1.0-5 is 2.1.6) until V.2.1.0. windows-versions.txt
+// lists every version Windows already has.
 val installerVersion: String = run {
     val match = Regex("""V\.(\d+)\.(\d+)\.(\d+)(?:-(\d+))?""").matchEntire(appVersionName)
         ?: error("Unexpected version name $appVersionName")
     val (major, minor, patch, build) = match.destructured
-    val rebuild = (build.toIntOrNull() ?: 0) + windowsRebuild
-    check(rebuild < 100) { "A rebuild number must stay below 100" }
+    val offset = if (appVersionName.startsWith("V.2.1.0-")) 1 else 0
+    val rebuild = if (build.isEmpty()) 99 else (build.toInt() + offset).also {
+        check(it in 1..98) { "Preview exceeds the available installer version range" }
+    }
     "$major.$minor.${patch.toInt() * 100 + rebuild}"
 }
 
@@ -50,13 +49,15 @@ compose.desktop {
     application {
         mainClass = "com.kgs.calendar.desktop.MainKt"
         jvmArgs += listOf("-Dkgs.version=$appVersionName", "-Xss2m")
+        // Without this, Java's hidden toolkit window starts Java's own shutdown when Windows asks to end the
+        // session and then never answers, so Windows says the app keeps it from shutting down. With it that
+        // window just agrees, and SessionEnd saves and ends the app.
+        jvmArgs += "-Xrs"
         // Development runs: `KGS_DESKTOP_DATA_DIR=<folder> KGS_DESKTOP_DEMO=1 gradlew :desktopApp:run`.
         System.getenv("KGS_DESKTOP_DATA_DIR")?.let { args += listOf("--data-dir", it) }
         if (System.getenv("KGS_DESKTOP_DEMO") == "1") args += "--demo"
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            // The JVM options file (see below), in the app's resources folder.
-            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             packageName = "KGS Calendar"
             // Windows installers need a plain MAJOR.MINOR.BUILD version.
             packageVersion = installerVersion
@@ -65,8 +66,7 @@ compose.desktop {
             vendor = "KGS501"
             copyright = "KGS501"
             // From suggestRuntimeModules, plus what is only used at runtime: TLS key exchange for
-            // servers, localized month and day names, logging, JNDI for ical4j and screen readers;
-            // jdk.management writes the class archive (ClassDataArchive).
+            // servers, localized month and day names, logging, JNDI for ical4j and screen readers.
             modules(
                 "java.instrument", "java.sql", "jdk.unsupported", "java.logging", "java.naming",
                 "java.management", "jdk.management", "jdk.crypto.ec", "jdk.localedata", "jdk.charsets",
@@ -87,29 +87,119 @@ compose.desktop {
     }
 }
 
-// Faster starts: the JVM loads classes from class-data-sharing archives instead of reading and verifying
-// them from the jars:
-// - the runtime's own (JDK) classes from bin/server/classes.jsa, made here once the runtime is linked;
-// - the app's classes from an archive the app builds on the user's computer (ClassDataArchive), from
-//   the list of classes it loads; kgs-jvm.options then names it. Only the packaged app gets these
-//   options: `$APPDIR` exists only there.
-tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>().configureEach {
-    val jdkHome = javaHome
-    val runtimeDir = destinationDir
-    doLast {
-        val runtime = runtimeDir.get().asFile
-        // The linked runtime has no launcher. The JDK's own (the same version) runs the runtime's JVM;
-        // javaw stays, for the app to build its archive with.
-        val java = File(runtime, "bin/java.exe")
-        File(jdkHome.get(), "bin/java.exe").copyTo(java, overwrite = true)
-        File(jdkHome.get(), "bin/javaw.exe").copyTo(File(runtime, "bin/javaw.exe"), overwrite = true)
+val packagedApp = layout.buildDirectory.dir("compose/binaries/main/app/KGS Calendar")
+
+// The packaged app brings its own Java, a newer one than it is built with: 25 is the first that can keep
+// what it learned about the app's code (see StartCache).
+val packagedJava = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
+    .map { it.metadata.installationPath.asFile.absolutePath }
+
+// After the plugin's own settings for these tasks, which it makes late.
+afterEvaluate {
+    tasks.withType<AbstractJvmToolOperationTask>().configureEach { javaHome.set(packagedJava) }
+    tasks.withType<AbstractCheckNativeDistributionRuntime>().configureEach { jdkHome.set(packagedJava) }
+}
+
+/**
+ * Java's cache for the packaged app in [image]: the app's classes, ready to use instead of read and checked
+ * one by one from the jars, and how its code was used, so that the busy parts of it run at full speed
+ * soon after the start instead of after a few minutes of use. Java notes both while the app goes through
+ * itself once with made-up items (TrainingRun), in its own window and with its own data folder.
+ *
+ * Java only takes a cache whose jars it finds as they were, by their sizes and times. Windows gives the
+ * files of an installed app new times, so those are left out of it. Without a cache it takes, the app
+ * still runs, only slower at first: [check] makes sure of it here.
+ */
+class StartCache(private val image: File, private val jdkHome: File, private val work: File) {
+    private val app = File(image, "app")
+    private val cache = File(app, FILE)
+    private val java = File(image, "runtime/bin/java.exe")
+    private val launcher = File(app, "KGS Calendar.cfg").readLines()
+
+    private fun classPath(folder: File) =
+        launcher.filter { it.startsWith("app.classpath=") }.joinToString(File.pathSeparator) { it.substringAfter('=').replace("\$APPDIR", folder.path) }
+
+    private val options = launcher.filter { it.startsWith("java-options=") && "AOTCache" !in it }
+        .map { it.substringAfter('=').replace("\$APPDIR", app.path) }
+
+    fun create() {
+        work.deleteRecursively()
+        work.mkdirs()
+        // The runtime comes without a launcher of its own, as the app has one.
+        File(jdkHome, "bin/java.exe").copyTo(java, overwrite = true)
         try {
-            val process = ProcessBuilder(java.absolutePath, "-Xshare:dump").redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText()
-            check(process.waitFor() == 0 && File(runtime, "bin/server/classes.jsa").isFile) { "CDS dump failed:\n$output" }
+            val notes = File(work, "training.aotconf")
+            val mainClass = launcher.single { it.startsWith("app.mainclass=") }.substringAfter('=')
+            run(
+                "training", options + listOf("-XX:AOTMode=record", "-XX:AOTConfiguration=$notes", "-cp", classPath(app), mainClass) +
+                    listOf("--data-dir", File(work, "profile").path, "--demo", "--training"),
+            )
+            run("assembly", options + listOf("-XX:AOTMode=create", "-XX:AOTConfiguration=$notes", "-XX:AOTCache=$cache", "-cp", classPath(app)))
+            forgetFileTimes()
+            check()
         } finally {
             java.delete()
         }
+    }
+
+    /** A jar in the cache: the lengths of its path and of its manifest, whether to check its time, its kind and place, its time and size, its path. */
+    private fun forgetFileTimes() {
+        val bytes = cache.readBytes()
+        val jars = File(app.path).listFiles { file -> file.extension == "jar" }.orEmpty()
+        for (jar in jars) {
+            val path = jar.path.toByteArray() + 0
+            var at = bytes.indexOf(path, 0)
+            var found = false
+            while (at >= 0) {
+                val entry = at - ENTRY_BYTES
+                if (entry >= 0 && bytes.long(entry) == path.size - 1L && bytes.long(entry + 40) == jar.length() && bytes[entry + 16] == 1.toByte()) {
+                    bytes[entry + 16] = 0
+                    found = true
+                }
+                at = bytes.indexOf(path, at + 1)
+            }
+            check(found) { "${jar.name} is not in the start cache as expected: this Java may keep it differently" }
+        }
+        cache.writeBytes(bytes)
+    }
+
+    /** As after an installation: in another folder, and with new times. */
+    private fun check() {
+        val installed = File(work, "installed").apply { mkdirs() }
+        for (jar in app.listFiles { file -> file.extension == "jar" }.orEmpty()) {
+            jar.copyTo(File(installed, jar.name)).setLastModified(System.currentTimeMillis() - 86_400_000L)
+        }
+        run("check", options + listOf("-XX:AOTMode=on", "-XX:AOTCache=$cache", "-cp", classPath(installed), "-version"))
+        work.deleteRecursively()
+    }
+
+    private fun run(step: String, arguments: List<String>) {
+        val log = File(work, "$step.log")
+        val process = ProcessBuilder(listOf(java.path) + arguments).redirectErrorStream(true).redirectOutput(log).start()
+        val ended = process.waitFor(MINUTES, TimeUnit.MINUTES)
+        if (!ended) process.destroyForcibly().waitFor()
+        check(ended && process.exitValue() == 0) {
+            "The start cache's $step ${if (ended) "failed" else "took too long"}:\n" + log.readLines().takeLast(40).joinToString("\n") { it.take(400) }
+        }
+    }
+
+    private fun ByteArray.long(at: Int): Long = (7 downTo 0).fold(0L) { value, index -> (value shl 8) or (this[at + index].toLong() and 0xFF) }
+
+    private fun ByteArray.indexOf(part: ByteArray, from: Int): Int {
+        var at = from
+        while (at <= size - part.size) {
+            var same = 0
+            while (same < part.size && this[at + same] == part[same]) same++
+            if (same == part.size) return at
+            at++
+        }
+        return -1
+    }
+
+    companion object {
+        const val FILE = "kgs-calendar.aot"
+        private const val ENTRY_BYTES = 48
+        private const val MINUTES = 5L
     }
 }
 
@@ -117,6 +207,42 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 // makeappx and makepri from the Windows SDK: the folder WINDOWS_SDK_BIN names, or an installed SDK.
 // `-PmsixTest` makes a package with a test identity, for signing with a test certificate and trying it
 // out (see docs/microsoft-store.md). The Store signs the real one itself and only takes one without it.
+/**
+ * Windows only ever takes a higher version, and a version once used belongs to that build: refuses
+ * a version listed in windows-versions.txt under another name, or an unlisted one that isn't higher
+ * than every listed version.
+ */
+abstract class CheckWindowsVersionTask : DefaultTask() {
+    @get:Input abstract val version: Property<String>
+    @get:Input abstract val versionName: Property<String>
+    @get:InputFile abstract val usedVersions: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val used = usedVersions.get().asFile.readLines()
+            .map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }
+            .map { line -> line.split(Regex("""\s+""")).let { it[0] to it[1] } }
+        fun parts(value: String) = value.split('.').map { it.toInt() }
+        val byVersion = compareBy<List<Int>>({ it[0] }, { it[1] }, { it[2] })
+        val current = version.get()
+        val name = versionName.get()
+        val sameVersion = used.filter { it.first == current }
+        if (sameVersion.isNotEmpty()) {
+            if (sameVersion.none { it.second == name }) {
+                throw GradleException("Windows version $current already belongs to ${sameVersion.first().second}, not $name")
+            }
+            return
+        }
+        val highest = used.maxWithOrNull(compareBy(byVersion) { parts(it.first) }) ?: return
+        if (byVersion.compare(parts(current), parts(highest.first)) <= 0) {
+            throw GradleException(
+                "Windows version $current ($name) is not above ${highest.first} (${highest.second}), " +
+                    "which Windows already has. See windows-versions.txt.",
+            )
+        }
+    }
+}
+
 abstract class PackageMsixTask : DefaultTask() {
     @get:InputDirectory abstract val app: DirectoryProperty
     @get:InputDirectory abstract val template: DirectoryProperty
@@ -151,10 +277,6 @@ abstract class PackageMsixTask : DefaultTask() {
         val output = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
         val stage = File(output, "stage")
         app.get().asFile.copyRecursively(stage)
-        // The folder is read-only, so the class list (see above) has nowhere to go, and there is no archive.
-        File(stage, "app/KGS Calendar.cfg").let { cfg ->
-            cfg.writeText(cfg.readLines().filterNot { "DumpLoadedClassList" in it || "VMOptionsFile" in it }.joinToString("\n", postfix = "\n"))
-        }
         writeLogos(File(stage, "Assets"))
 
         val identity = Properties().apply { File(template.get().asFile, "store-identity.properties").inputStream().use(::load) }
@@ -242,24 +364,44 @@ abstract class PackageMsixTask : DefaultTask() {
     }
 }
 
+val checkWindowsVersion = tasks.register<CheckWindowsVersionTask>("checkWindowsVersion") {
+    group = "verification"
+    description = "Checks that the Windows version is new (see windows-versions.txt)."
+    version.set(installerVersion)
+    versionName.set(appVersionName)
+    usedVersions.set(layout.projectDirectory.file("windows-versions.txt"))
+}
+
 tasks.register<PackageMsixTask>("packageMsix") {
     group = "compose desktop"
     description = "Builds the Microsoft Store package (.msix)."
-    app.set(layout.buildDirectory.dir("compose/binaries/main/app/KGS Calendar"))
+    app.set(packagedApp)
     template.set(layout.projectDirectory.dir("msix"))
     logo.set(layout.projectDirectory.file("src/jvmMain/resources/kgs_logo.png"))
     version.set(installerVersion)
     testPackage.set(providers.gradleProperty("msixTest").isPresent)
     outputDir.set(layout.buildDirectory.dir("msix"))
-    dependsOn("createDistributable")
+    dependsOn("createDistributable", checkWindowsVersion)
 }
 
-tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
-    // Every package is made from scratch (the installers don't reuse the app image), so each gets them.
-    run {
-        freeArgs.addAll(
-            "--java-options", "-XX:VMOptionsFile=\$APPDIR/resources/kgs-jvm.options",
-            "--java-options", "-XX:DumpLoadedClassList=\$APPDIR/resources/kgs-classes.lst",
-        )
+// The installers carry the same version as the Store package.
+tasks.matching { it.name.matches(Regex("package(Release)?(Msi|Exe)")) }.configureEach {
+    dependsOn(checkWindowsVersion)
+}
+
+// The app itself gets its start cache; the installers and the Store package take it as it is then.
+tasks.withType<AbstractJPackageTask>().configureEach {
+    when (name) {
+        "createDistributable" -> {
+            freeArgs.addAll("--java-options", "-XX:AOTCache=\$APPDIR\\${StartCache.FILE}")
+            val image = packagedApp
+            val jdk = packagedJava
+            val work = layout.buildDirectory.dir("start-cache")
+            doLast { StartCache(image.get().asFile, File(jdk.get()), work.get().asFile).create() }
+        }
+        "packageMsi", "packageExe" -> {
+            dependsOn("createDistributable")
+            appImage.set(packagedApp)
+        }
     }
 }

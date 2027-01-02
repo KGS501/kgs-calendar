@@ -154,6 +154,9 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE collectionHref = :collectionHref AND uid = :uid LIMIT 1")
     suspend fun byUidInCollection(collectionHref: String, uid: String): EventEntity?
 
+    @Query("SELECT * FROM events WHERE uid = :uid")
+    suspend fun allByUid(uid: String): List<EventEntity>
+
     @Query(
         """
         SELECT COUNT(*) FROM events
@@ -169,6 +172,7 @@ interface EventDao {
     @Query("DELETE FROM events WHERE resourceHref = :resourceHref")
     suspend fun deleteByResource(resourceHref: String)
 
-    @Query("UPDATE events SET color = :color WHERE collectionHref = :collectionHref")
+    /** Only writes rows that change: any other write would have every list of the app read and built again. */
+    @Query("UPDATE events SET color = :color WHERE collectionHref = :collectionHref AND color != :color")
     suspend fun updateColorForCollection(collectionHref: String, color: Int)
 }

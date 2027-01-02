@@ -35,4 +35,5 @@ data class WidgetPreferences(
     val tasksWidgetSubtaskDefaultMode: WidgetTaskSubtaskDefaultMode,
     val tasksWidgetThemeMode: WidgetThemeMode,
     val themeMode: AppThemeMode,
+    val showCalendarWeeks: Boolean = false,
 )

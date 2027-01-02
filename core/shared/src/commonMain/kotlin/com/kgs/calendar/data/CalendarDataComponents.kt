@@ -74,7 +74,7 @@ class CalendarDataComponents(
     val androidProviderSyncEngine = AndroidProviderSyncEngine(database, localWrites, androidCalendarProviderClient, androidWriteShield)
 
     private val serverTrash = ServerTrashBin(database, localWrites, credentialsStore, calDavClient, icalCodec, calDavSyncEngine, remoteSyncLock)
-    val trash = TrashBin(database, localWrites, icalCodec, eventMutations, serverTrash, remoteSyncLock)
+    val trash = TrashBin(database, localWrites, icalCodec, eventMutations, serverTrash, remoteSyncLock, recurrenceExpander)
 
     // CalDAV claims every account the others don't, so it has to stay last.
     val syncOrchestrator = SyncOrchestrator(

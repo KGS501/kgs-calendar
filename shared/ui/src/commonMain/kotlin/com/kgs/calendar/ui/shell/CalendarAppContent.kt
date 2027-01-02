@@ -3,7 +3,9 @@ package com.kgs.calendar.ui
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +17,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.kgs.calendar.ui.platform.LocalPlatformContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -27,6 +31,10 @@ import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.navigation.SharedEventDraft
 import com.kgs.calendar.ui.layout.SheetOrigin
 import com.kgs.calendar.ui.model.occurrenceStartForEdit
+import com.kgs.calendar.ui.res.Res
+import com.kgs.calendar.ui.res.stringResource
+import com.kgs.calendar.ui.shell.CalendarUnderPages
+import com.kgs.calendar.ui.shell.calmWhileHidden
 import com.kgs.calendar.ui.shell.eventDraftColor
 import com.kgs.calendar.ui.shell.newEventSchedule
 import com.kgs.calendar.ui.shell.newTaskSchedule
@@ -54,18 +62,46 @@ fun CalendarAppContent(
     state: CalendarUiState,
     today: LocalDate,
 ) {
-    // Cards anywhere below open their right-click menu here (see itemContextMenu). Only the desktop has
-    // one: on a touch screen it would only add a position callback and a pointer handler to every card.
+    // Cards anywhere below open their right-click menu here (see itemContextMenu). Phones have none:
+    // there it would only add a position callback and a pointer handler to every card.
+    val options by viewModel.viewOptions.collectAsState()
+    val controls = remember(viewModel) { ViewControls(viewModel.settings) }
     val itemMenu = remember { ItemContextMenuState() }
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
+    // Floating windows ask it which card was tapped, so tablets need it as well.
+    val panes = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current.hasPanes
+    val scope = rememberCoroutineScope()
+    val tooltips = remember(desktop) { if (desktop) DesktopTooltips() else null }
+    val priorityClock = remember(desktop) { PriorityClock(scope, desktop) }
     val readOnlyHrefs = remember(state.collections) { state.collections.readOnlyHrefs() }
+    var startScreenShown by remember { mutableStateOf(!state.initialDataLoaded || desktop) }
+    val isStartScreenShown = remember { { startScreenShown } }
     CompositionLocalProvider(
-        LocalItemContextMenu provides itemMenu.takeIf { desktop },
+        LocalDesktopTooltips provides tooltips,
+        LocalPriorityClock provides priorityClock,
+        LocalViewOptions provides options,
+        LocalFirstDayOfWeek provides state.firstDayOfWeek,
+        LocalViewControls provides controls,
+        LocalItemContextMenu provides itemMenu.takeIf { panes },
         LocalReadOnlyCollectionHrefs provides readOnlyHrefs,
+        LocalStartScreenShown provides isStartScreenShown,
+        LocalCardTextMeasurer provides rememberTextMeasurer(KeptCardTexts),
     ) {
-        CalendarAppBody(viewModel, state, today, itemMenu)
+        if (desktop) SelectionEffects(itemMenu.selection, viewModel)
+        CalendarAppBody(viewModel, state, today, itemMenu, onStartScreenGone = { startScreenShown = false })
+        FocusPicker(state, controls, options)
+        if (tooltips != null) DesktopTooltipHost(tooltips)
     }
 }
+
+/** As many texts of cards as a few full weeks have. */
+private const val KeptCardTexts = 800
+
+/** What the calendar under the pages shows. */
+private data class CalendarContent(
+    val state: CalendarUiState,
+    val renderState: CalendarUiState,
+)
 
 @Composable
 private fun CalendarAppBody(
@@ -73,6 +109,7 @@ private fun CalendarAppBody(
     state: CalendarUiState,
     today: LocalDate,
     itemMenu: ItemContextMenuState,
+    onStartScreenGone: () -> Unit,
 ) {
     val defaultWireframeColor = WarmBrown.toArgb()
     val context = LocalPlatformContext.current
@@ -88,6 +125,7 @@ private fun CalendarAppBody(
     val searchScope = rememberCoroutineScope()
     var foregroundRecenterRequest by rememberSaveable { mutableStateOf(0) }
     val deleteFadeResourceHrefs = remember { mutableStateMapOf<String, Unit>() }
+    val fadingState = rememberVisibilityExit(state)
     val pendingDeleteHrefs = remember(state.pendingMutationItems) {
         state.pendingMutationItems
             .filter { it.action == MutationAction.Delete }
@@ -105,49 +143,49 @@ private fun CalendarAppBody(
     }
     val retainedDeleteHrefs = deleteFadeResourceHrefs.keys.toSet() + pendingDeleteHrefs
     val smoothEvents = rememberSmoothRemoval(
-        state.events,
+        fadingState.state.events,
         EventEntity::smoothRemovalKey,
         EventEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothSearchEvents = rememberSmoothRemoval(
-        state.searchResults,
+        fadingState.state.searchResults,
         { "${it.resourceHref}:${it.occurrenceStartForEdit()}" },
         EventEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothDatedTasks = rememberSmoothRemoval(
-        state.datedTasks,
+        fadingState.state.datedTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothInboxTasks = rememberSmoothRemoval(
-        state.inboxTasks,
+        fadingState.state.inboxTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothScheduledOpenTasks = rememberSmoothRemoval(
-        state.scheduledOpenTasks,
+        fadingState.state.scheduledOpenTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothMissedTaskOccurrences = rememberSmoothRemoval(
-        state.missedTaskOccurrences,
+        fadingState.state.missedTaskOccurrences,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothCompletedTasks = rememberSmoothRemoval(
-        state.completedTasks,
+        fadingState.state.completedTasks,
         TaskEntity::smoothRemovalKey,
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
     )
     val smoothSearchTasks = rememberSmoothRemoval(
-        state.searchTaskResults,
+        fadingState.state.searchTaskResults,
         { "${it.resourceHref}:${it.occurrenceStartForEdit()}" },
         TaskEntity::resourceHref,
         retainedDeleteHrefs,
@@ -162,7 +200,7 @@ private fun CalendarAppBody(
         missedTaskOccurrences = smoothMissedTaskOccurrences.items,
         completedTasks = smoothCompletedTasks.items,
     )
-    val exitingResourceHrefs = smoothEvents.exitingResourceHrefs +
+    val exitingResourceHrefs = fadingState.hidden + smoothEvents.exitingResourceHrefs +
         smoothSearchEvents.exitingResourceHrefs +
         smoothDatedTasks.exitingResourceHrefs +
         smoothInboxTasks.exitingResourceHrefs +
@@ -196,6 +234,11 @@ private fun CalendarAppBody(
     }
     BackHandler(enabled = shell.canNavigateBack) {
         shell.navigateBack(closeSearch = ::closeSearch, selectView = viewModel::selectView)
+    }
+    // With items selected, Escape gives up the selection before it goes back to another view.
+    val selection = itemMenu.selection
+    BackHandler(enabled = selection.items.isNotEmpty() && !shell.anyOverlayOpen) {
+        if (!selection.saving) selection.items.clear()
     }
 
     LaunchedEffect(state.externalLoginUrl) {
@@ -284,19 +327,43 @@ private fun CalendarAppBody(
         onCreateSharedEvent = { openSharedEventCreationAfterRestore(it) },
         onCreateTask = { date, scheduledForDay -> openTaskCreation(date, scheduledForDay) },
         onOpenDetail = shell::openLaunchedDetail,
+        onOpenTaskList = shell::openTaskDrawer,
         onForegroundRecentered = { foregroundRecenterRequest += 1 },
     )
     val paneLayout = com.kgs.calendar.ui.desktop.LocalPaneLayout.current
+    val windowWidth = com.kgs.calendar.ui.layout.currentCalendarWindowLayout().widthDp.toFloat()
     fun showDate(date: LocalDate) {
         viewModel.selectDate(date)
         shell.requestDate(date)
     }
+    val controls = LocalViewControls.current
+    val options = LocalViewOptions.current
+    // Tablets have no year view: one that is still open when the window turns into a tablet's makes way
+    // for the selected view, and stays closed when it turns back.
+    val tablet = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Tablet
+    LaunchedEffect(tablet) { if (tablet) shell.yearViewOpen = false }
+    val editorSave by viewModel.edits.editorSave.collectAsState()
+    var replacementOfEditor by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    /** Opens another editor from the keyboard. One with unsaved input is only given up when the user says so. */
+    fun replaceEditor(open: () -> Unit) {
+        when {
+            shell.creationSheet == null -> open()
+            editorSave is EditorSaveState.Saving || editorSave is EditorSaveState.Saved -> Unit
+            shell.editorHasInput -> replacementOfEditor = open
+            else -> {
+                shell.closeCreationSheet()
+                open()
+            }
+        }
+    }
     ProvideCalendarShortcuts(
         shortcuts = CalendarShortcuts(
-            newEvent = { openEventCreation(state.defaultFabCreationDate()) },
-            newTask = { openTaskCreation(state.defaultFabCreationDate(), scheduledForDay = true) },
+            newEvent = { replaceEditor { openEventCreation(state.defaultFabCreationDate()) } },
+            newTask = { replaceEditor { openTaskCreation(state.defaultFabCreationDate(), scheduledForDay = true) } },
             search = shell::openSearch,
-            tasks = { if (paneLayout.tasksPanePinned) paneLayout.pinTasksPane(false) else shell.openTaskDrawer() },
+            focus = { controls?.toggle(options) },
+            tasks = { if (paneLayout.fitted(windowWidth).tasksWidthDp != null) paneLayout.pinTasksPane(false) else shell.openTaskDrawer() },
             menu = shell::openMenuDrawer,
             settings = { shell.openSettings(SettingsDestination.Main) },
             today = {
@@ -322,7 +389,7 @@ private fun CalendarAppBody(
                 shell.yearViewOpen = false
                 viewModel.selectView(view)
             },
-            yearView = { shell.yearViewOpen = true },
+            yearView = { if (!tablet) shell.yearViewOpen = true },
             changeDayCount = { delta ->
                 if (state.selectedView == CalendarViewMode.ThreeDay && !shell.yearViewOpen) {
                     viewModel.settings.setMultiDayCount((state.multiDayCount + delta).coerceMultiDayCount())
@@ -330,30 +397,57 @@ private fun CalendarAppBody(
             },
             refresh = viewModel.sources::syncNow,
         ),
-        // Only while nothing covers the calendar; a view switch (which back can undo) keeps them on.
-        enabled = !shell.anyOverlayOpen,
+        // Only while nothing covers the calendar; a view switch (which back can undo) keeps them on, and so
+        // does a floating window. Dialogs and menus take the keys before they get here.
+        enabled = !shell.calendarCovered && controls?.activateOnSave == null && state.welcomeCompleted,
     )
+    replacementOfEditor?.takeIf { shell.creationSheet != null }?.let { open ->
+        KgsAlertDialog(
+            onDismissRequest = { replacementOfEditor = null },
+            title = { Text(stringResource(Res.string.discard_input_title)) },
+            text = { Text(stringResource(Res.string.discard_input_body)) },
+            confirmButton = {
+                DialogConfirmButton(stringResource(Res.string.discard_input), destructive = true, onClick = {
+                    replacementOfEditor = null
+                    shell.closeCreationSheet()
+                    open()
+                })
+            },
+            dismissButton = { DialogDismissButton(stringResource(Res.string.keep_editing), onClick = { replacementOfEditor = null }) },
+        )
+    }
+    LaunchedEffect(shell.creationSheet == null) {
+        if (shell.creationSheet == null) replacementOfEditor = null
+    }
+
+    // The calendar's own callbacks stay the same objects, so that it is left alone while its state is.
+    val currentSelectView by rememberUpdatedState<(CalendarViewMode) -> Unit> { selectCalendarView(it) }
+    val currentCreateEvent by rememberUpdatedState<(LocalDate) -> Unit> { openEventCreation(it) }
+    val currentCreateTask by rememberUpdatedState<(LocalDate, Boolean, SheetOrigin) -> Unit> { date, useTaskDefaults, origin ->
+        openTaskCreation(date, scheduledForDay = false, useTaskDefaults = useTaskDefaults, origin = origin)
+    }
+    val currentCloseSearch by rememberUpdatedState<() -> Unit> { closeSearch() }
+    val calendar = calmWhileHidden(CalendarContent(state, renderState), shell.calendarHidden)
 
     CompositionLocalProvider(
         LocalPendingMutations provides state.pendingMutationItems,
         LocalExitingResourceHrefs provides exitingResourceHrefs,
     ) {
-        CalendarAppScaffold(
-            viewModel = viewModel,
-            state = state,
-            renderState = renderState,
-            shell = shell,
-            problemItems = problemItems,
-            today = today,
-            defaultWireframeColor = defaultWireframeColor,
-            foregroundRecenterRequest = foregroundRecenterRequest,
-            onViewSelected = { selectCalendarView(it) },
-            onCreateEvent = { openEventCreation(it) },
-            onCreateTask = { date, useTaskDefaults, origin ->
-                openTaskCreation(date, scheduledForDay = false, useTaskDefaults = useTaskDefaults, origin = origin)
-            },
-            onCloseSearch = ::closeSearch,
-        )
+        CalendarUnderPages(shell) {
+            CalendarAppScaffold(
+                viewModel = viewModel,
+                state = calendar.state,
+                renderState = calendar.renderState,
+                shell = shell,
+                today = today,
+                defaultWireframeColor = defaultWireframeColor,
+                foregroundRecenterRequest = foregroundRecenterRequest,
+                onViewSelected = { currentSelectView(it) },
+                onCreateEvent = { currentCreateEvent(it) },
+                onCreateTask = { date, useTaskDefaults, origin -> currentCreateTask(date, useTaskDefaults, origin) },
+                onCloseSearch = { currentCloseSearch() },
+            )
+        }
     }
 
     ProblemsOverlay(viewModel = viewModel, shell = shell, problemItems = problemItems)
@@ -363,6 +457,7 @@ private fun CalendarAppBody(
         shell = shell,
         today = today,
         showHiddenSaveNotice = { href, kind -> showHiddenSaveNotice(href, kind) },
+        onCloseSearch = ::closeSearch,
     )
     HiddenSaveNoticeDialog(viewModel = viewModel, state = state, shell = shell)
     CompletedTasksOverlay(viewModel = viewModel, renderState = renderState, shell = shell)
@@ -374,6 +469,9 @@ private fun CalendarAppBody(
         shell = shell,
         today = today,
     )
+    if (LocalItemContextMenu.current != null && shell.creationSheet == null && shell.detailSheet == null) {
+        SelectionBar(itemMenu.selection, state, viewModel.edits)
+    }
     ItemContextMenuHost(menu = itemMenu, viewModel = viewModel, state = state, shell = shell, today = today)
     SettingsOverlay(viewModel = viewModel, state = state, shell = shell, problemCount = problemItems.size)
     WelcomeOverlay(
@@ -393,12 +491,9 @@ private fun CalendarAppBody(
         showHiddenSaveNotice = { href, kind -> showHiddenSaveNotice(href, kind) },
     )
     val desktop = com.kgs.calendar.ui.desktop.LocalCalendarChrome.current == com.kgs.calendar.ui.desktop.CalendarChrome.Desktop
-    var startupDone by remember { mutableStateOf(false) }
-    if (desktop) {
-        IdleWarmUp(
-            active = startupDone,
-            views = com.kgs.calendar.ui.desktop.desktopWarmUpViews(viewModel, state, today),
-        )
+    StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop, onGone = onStartScreenGone)
+    val whatsNewPending by viewModel.settings.whatsNewPending.collectAsState(false)
+    if (state.initialDataLoaded && state.welcomeCompleted && whatsNewPending && !shell.anyOverlayOpen) {
+        WhatsNewDialog(onDismiss = viewModel.settings::dismissWhatsNew)
     }
-    StartupOverlay(ready = state.initialDataLoaded, alwaysShow = desktop, onGone = { startupDone = true })
 }

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import com.kgs.calendar.ui.desktopTooltip
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -29,7 +30,7 @@ import com.kgs.calendar.ui.res.Res
 fun ClearTextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.focusProperties { canFocus = false }.testTag("clear-text-button"),
+        modifier = modifier.desktopTooltip(stringResource(Res.string.clear_text)).focusProperties { canFocus = false }.testTag("clear-text-button"),
     ) {
         Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.clear_text))
     }

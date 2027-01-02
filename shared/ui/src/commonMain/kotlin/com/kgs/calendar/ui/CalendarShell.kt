@@ -28,9 +28,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,15 +80,22 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,9 +103,15 @@ import androidx.compose.ui.zIndex
 import com.kgs.calendar.ui.res.Res
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.domain.model.CalendarViewMode
+import com.kgs.calendar.domain.model.contains
 import com.kgs.calendar.ui.agenda.AgendaNavigationRequest
 import com.kgs.calendar.ui.calendar.DayStartHour
 import com.kgs.calendar.ui.calendar.overviewPanelHeight
+import com.kgs.calendar.ui.desktop.ColumnButtonSlot
+import com.kgs.calendar.ui.desktop.TabletViewSwitcher
+import com.kgs.calendar.ui.desktop.TabletViewSwitcherGap
+import com.kgs.calendar.ui.desktop.tabletViewSwitcherWidth
+import com.kgs.calendar.ui.desktop.tabletViews
 import com.kgs.calendar.ui.layout.FoldPosture
 import com.kgs.calendar.ui.layout.LocalFoldPosture
 import com.kgs.calendar.ui.layout.currentCalendarWindowLayout
@@ -167,6 +181,8 @@ fun CalendarShell(
     foregroundRecenterRequest: Int = 0,
     /** False where the window has its own toolbar and month navigation (the desktop). */
     showToolbar: Boolean = true,
+    /** On a tablet, what its columns change about the toolbar. */
+    tabletToolbar: TabletToolbar? = null,
     /** A date to move the month grid or agenda to, requested from outside, e.g. the desktop toolbar. */
     dateRequest: com.kgs.calendar.ui.shell.DateRequest? = null,
     /** The desktop's year view, shown instead of the selected view while [yearViewOpen]. */
@@ -184,6 +200,7 @@ fun CalendarShell(
     var overviewMonthText by rememberSaveable { mutableStateOf(YearMonth.from(state.selectedDate).toString()) }
     var monthMorphDayText by rememberSaveable { mutableStateOf(state.selectedDate.toString()) }
     var monthDayTransitionPending by remember { mutableStateOf(false) }
+    var dayRequestedFromYear by remember { mutableStateOf<LocalDate?>(null) }
     val overviewMonth = remember(overviewMonthText) { YearMonth.parse(overviewMonthText) }
     val monthMorphDay = remember(monthMorphDayText) { LocalDate.parse(monthMorphDayText) }
     val isMonthView = state.selectedView == CalendarViewMode.Month
@@ -324,6 +341,16 @@ fun CalendarShell(
         overviewMonthText = YearMonth.from(state.selectedDate).toString()
         if (!monthDayTransitionPending) monthMorphDayText = state.selectedDate.toString()
     }
+    // The year grid overlays the last selected view. Wait for both navigation
+    // changes before uncovering it, or a previous month/week flashes during the morph.
+    LaunchedEffect(dayRequestedFromYear, yearViewOpen, state.selectedView, state.selectedDate) {
+        val requested = dayRequestedFromYear ?: return@LaunchedEffect
+        if (!yearViewOpen || (state.selectedView == CalendarViewMode.Day && state.selectedDate == requested)) {
+            dayRequestedFromYear = null
+            monthDayTransitionPending = false
+            if (yearViewOpen) onYearViewDayOpened()
+        }
+    }
     LaunchedEffect(isMonthView) {
         if (isMonthView) {
             monthOverviewOpen = false
@@ -441,11 +468,7 @@ fun CalendarShell(
             else -> Unit
         }
     }
-    val timelineRenderState = retainedTimelineState[0] ?: state.copy(
-        events = emptyList(),
-        datedTasks = emptyList(),
-        loadedDataRange = null,
-    )
+    val timelineRenderState = state.timelineForTransition(retainedTimelineState[0])
     val agendaRenderState = retainedAgendaState[0] ?: state.copy(
         events = emptyList(),
         datedTasks = emptyList(),
@@ -478,6 +501,11 @@ fun CalendarShell(
         ) {
         if (showToolbar) CalendarToolbar(
             state = state,
+            tablet = tabletToolbar,
+            onViewSelected = { view ->
+                if (overdueTasksExpanded) onOverdueTasksExpandedChange(false)
+                onViewSelected(view)
+            },
             onMenu = {
                 if (overdueTasksExpanded) onOverdueTasksExpandedChange(false) else onMenu()
             },
@@ -502,7 +530,7 @@ fun CalendarShell(
             // The tabletop overview is always visible above the hinge, so it has no drop-down toggle.
             monthToggleEnabled = !tabletopSplit,
             // The book posture shows the task sidebar as a permanent pane, so it needs no button.
-            tasksButtonVisible = LocalFoldPosture.current !is FoldPosture.Book,
+            tasksButtonVisible = LocalFoldPosture.current !is FoldPosture.Book && tabletToolbar?.tasksPinned != true,
             showTimelineCompactControl = showLandscapeTimelineControl,
             timelineCompact = landscapeTimelineCompactRequested,
             onTimelineCompactToggle = {
@@ -553,14 +581,14 @@ fun CalendarShell(
                 fillHeight = tabletopOverviewPresentation,
                 onVerticalDismissDrag = if (dismissibleSideBySide) ::applyMonthOverviewDismissDrag else null,
                 onVerticalDismissEnd = if (dismissibleSideBySide) ::settleMonthOverviewDismissDrag else null,
-                onDaySelected = { day ->
+                onDaySelected = rememberHandler { day: LocalDate ->
                     overviewMonthText = YearMonth.from(day).toString()
                     if (state.selectedView == CalendarViewMode.Agenda) {
                         requestAgendaNavigation(day)
                     }
                     onDateSelected(day)
                 },
-                onMonthSelected = { month ->
+                onMonthSelected = rememberHandler { month: YearMonth ->
                     val selection = monthOverviewSelectionPlan(month, state.selectedView)
                     overviewMonthText = month.toString()
                     selection.agendaScrollTargetDate?.let { targetDate ->
@@ -590,9 +618,9 @@ fun CalendarShell(
                             withFrameNanos { }
                             onDateSelected(day)
                             withFrameNanos { }
-                            if (fromYear) onYearViewDayOpened()
+                            if (fromYear) dayRequestedFromYear = day
                             onViewSelected(CalendarViewMode.Day)
-                            monthDayTransitionPending = false
+                            if (!fromYear) monthDayTransitionPending = false
                         }
                     }
                     AnimatedContent(
@@ -775,9 +803,19 @@ fun Modifier.monthOverviewTimelineDismissGesture(
     }
 }
 
+/** A tablet's toolbar is the phone's with the views in it; a pinned column needs no button. */
+class TabletToolbar(
+    val sidebarPinned: Boolean,
+    val tasksPinned: Boolean,
+    /** Where the search button is, in the root: the search grows out of it. */
+    val onSearchBounds: (Rect) -> Unit,
+)
+
 @Composable
 private fun CalendarToolbar(
     state: CalendarUiState,
+    tablet: TabletToolbar?,
+    onViewSelected: (CalendarViewMode) -> Unit,
     onMenu: () -> Unit,
     onToday: () -> Unit,
     onSearch: () -> Unit,
@@ -790,7 +828,6 @@ private fun CalendarToolbar(
     onTimelineCompactToggle: () -> Unit,
     onMonthClick: () -> Unit,
 ) {
-    val quietInteraction = remember { MutableInteractionSource() }
     val statusTop = WindowInsets.appStatusBars.asPaddingValues().calculateTopPadding()
     val today = LocalCalendarTimeSnapshot.current.today
     val hasOpenTasks = remember(state.scheduledOpenTasks, state.missedTaskOccurrences, state.datedTasks, today) {
@@ -804,31 +841,48 @@ private fun CalendarToolbar(
         showCalendarWeeks = state.selectedView.group() == CalendarViewGroup.Timeline &&
             state.showCalendarWeeks,
     )
-    Box(
+    val labelledToggleMinWidth = if (showTimelineCompactControl) labelledTimelineToggleMinWidth() else 0.dp
+    val views = tablet?.let { tabletViews(state) }.orEmpty()
+    val viewSwitcherWidth = if (tablet != null) tabletViewSwitcherWidth(views.map { it.second }) else 0.dp
+    val monthWidth = if (tablet != null) widestToolbarMonth() else 0.dp
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("calendar-toolbar")
             .zIndex(30f)
             .height(58.dp + statusTop)
     ) {
+        // Without room in the middle the toggle is an icon among the buttons, and the month makes way.
+        val toggleInRow = showTimelineCompactControl && (tablet != null || maxWidth < labelledToggleMinWidth)
+        // A tablet's toolbar has the views in it while every month's name fits beside them and the buttons.
+        val buttons = 3 + (if (tasksButtonVisible) 1 else 0) + (if (tablet?.sidebarPinned == false) 1 else 0)
+        val widthWithoutViews = monthWidth + 42.dp * buttons + (if (toggleInRow) 34.dp else 0.dp) + 50.dp
+        val viewsShown = tablet != null && maxWidth >= widthWithoutViews + viewSwitcherWidth + TabletViewSwitcherGap
+        val shortMonth = if (tablet != null) maxWidth < widthWithoutViews else toggleInRow && maxWidth < 420.dp
+        val showMonthChevron = monthToggleEnabled && !(toggleInRow && maxWidth < 360.dp)
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(interactionSource = quietInteraction, indication = null, onClick = {})
+                .blockTaps()
                 .padding(start = 4.dp, top = statusTop, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(onClick = onMenu, modifier = Modifier.size(42.dp)) {
-                Icon(
-                    Icons.Default.Menu,
-                    contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.menu),
-                    tint = WarmInk,
-                    modifier = Modifier.size(25.dp),
-                )
+            val menu: @Composable () -> Unit = {
+                IconButton(onClick = onMenu, modifier = Modifier.size(42.dp).desktopTooltip(stringResource(Res.string.menu))) {
+                    Icon(
+                        Icons.Default.Menu,
+                        contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.menu),
+                        tint = WarmInk,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
             }
+            // An unpinned sidebar slides in from here; pinned, its own pin puts it away.
+            if (tablet == null) menu() else ColumnButtonSlot(visible = !tablet.sidebarPinned, fromStart = true, content = menu)
             Row(
                 modifier = Modifier
+                    .weight(1f)
                     .testTag("calendar-toolbar-month")
                     .offset(x = monthOffset.x, y = monthOffset.y)
                     .clip(RoundedCornerShape(22.dp))
@@ -842,8 +896,8 @@ private fun CalendarToolbar(
                         CalendarViewMode.Month -> state.selectedDate.year.toString()
                         CalendarViewMode.Agenda -> com.kgs.calendar.ui.res.stringResource(Res.string.agenda)
                         else -> state.selectedDate.format(
-                            DateTimeFormatter.ofPattern("MMMM", LocalAppLocale.current),
-                        )
+                            DateTimeFormatter.ofPattern(if (shortMonth) "MMM" else "MMMM", LocalAppLocale.current),
+                        ).removeSuffix(".")
                     },
                     transitionSpec = {
                         ((
@@ -858,15 +912,14 @@ private fun CalendarToolbar(
                 ) { month ->
                     Text(
                         text = month,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = toolbarMonthStyle(),
                         color = WarmInk,
-                        fontSize = 26.sp,
-                        lineHeight = 30.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 AnimatedVisibility(
-                    visible = monthToggleEnabled,
+                    visible = showMonthChevron,
                     enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
                     exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
                 ) {
@@ -886,8 +939,28 @@ private fun CalendarToolbar(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onSearch, modifier = Modifier.size(40.dp)) {
+            if (tablet != null) ColumnButtonSlot(visible = viewsShown, fromStart = false) {
+                TabletViewSwitcher(
+                    views = views,
+                    selected = state.selectedView,
+                    onSelected = onViewSelected,
+                    modifier = Modifier.padding(end = TabletViewSwitcherGap).width(viewSwitcherWidth),
+                )
+            }
+            AnimatedVisibility(
+                visible = toggleInRow,
+                enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
+                exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
+            ) {
+                TimelineCompactToggle(timelineCompact, showLabel = false, onClick = onTimelineCompactToggle)
+            }
+            IconButton(
+                onClick = onSearch,
+                modifier = Modifier
+                    .then(if (tablet != null) Modifier.onGloballyPositioned { tablet.onSearchBounds(it.boundsInRoot()) } else Modifier)
+                    .size(40.dp)
+                    .desktopTooltip(stringResource(Res.string.search)),
+            ) {
                 Icon(
                     Icons.Default.Search,
                     contentDescription = com.kgs.calendar.ui.res.stringResource(Res.string.search),
@@ -895,15 +968,20 @@ private fun CalendarToolbar(
                     modifier = Modifier.size(24.dp),
                 )
             }
-            IconButton(onClick = onToday, modifier = Modifier.size(40.dp)) {
-                TodayDateIcon(day = LocalCalendarTimeSnapshot.current.today.dayOfMonth, modifier = Modifier.size(24.dp))
+            FocusButton()
+            IconButton(onClick = onToday, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.today))) {
+                val description = stringResource(Res.string.today)
+                TodayDateIcon(
+                    day = LocalCalendarTimeSnapshot.current.today.dayOfMonth,
+                    modifier = Modifier.size(24.dp).semantics { contentDescription = description },
+                )
             }
             AnimatedVisibility(
                 visible = tasksButtonVisible,
-                enter = expandHorizontally(tween(MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
+                enter = expandHorizontally(tween(if (tablet != null) MotionLong else MotionMedium, easing = MotionEmphasized)) + fadeIn(tween(MotionShort)),
                 exit = shrinkHorizontally(tween(MotionMedium, easing = MotionStandardAccelerate)) + fadeOut(tween(MotionShort)),
             ) {
-                IconButton(onClick = onTasks, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onTasks, modifier = Modifier.size(40.dp).desktopTooltip(stringResource(Res.string.tasks))) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.CheckCircle,
@@ -933,7 +1011,7 @@ private fun CalendarToolbar(
             contentAlignment = Alignment.Center,
         ) {
             AnimatedVisibility(
-                visible = showTimelineCompactControl,
+                visible = showTimelineCompactControl && !toggleInRow,
                 enter = slideInVertically(
                     initialOffsetY = { -it * 2 },
                     animationSpec = tween(360, easing = MotionEmphasized),
@@ -943,58 +1021,136 @@ private fun CalendarToolbar(
                     animationSpec = tween(240, easing = MotionStandardAccelerate),
                 ) + fadeOut(tween(150, easing = MotionStandardAccelerate)),
             ) {
-                AnimatedContent(
-                    targetState = timelineCompact,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.92f, animationSpec = tween(220, easing = MotionEmphasized)) + fadeIn(tween(160))) togetherWith
-                            (scaleOut(targetScale = 0.92f, animationSpec = tween(180, easing = MotionStandardAccelerate)) + fadeOut(tween(120)))
-                    },
-                    label = "landscapeTimelineCompactAction",
-                ) { compact ->
-                    val actionLabel = com.kgs.calendar.ui.res.stringResource(
-                        if (compact) Res.string.show_timeline_all_day_section else Res.string.hide_timeline_all_day_section,
-                    )
-                    val pillShape = RoundedCornerShape(percent = 50)
-                    val pillBackground = multiDayCountRailColor()
-                    val pillContent = if (pillBackground.isDark()) {
-                        androidx.compose.ui.graphics.Color.White
-                    } else {
-                        androidx.compose.ui.graphics.Color(0xFF1C1A18)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .testTag("landscapeTimelineCompactToggle")
-                            .height(28.dp)
-                            .clip(pillShape)
-                            .background(pillBackground)
-                            .clickable(onClick = onTimelineCompactToggle)
-                            .padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (compact) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
-                            contentDescription = actionLabel,
-                            tint = pillContent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = actionLabel,
-                            color = pillContent,
-                            fontSize = 12.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                TimelineCompactToggle(timelineCompact, showLabel = true, onClick = onTimelineCompactToggle)
             }
         }
     }
 }
 
+/** Hides or shows the all-day section of a timeline in a low window. */
+@Composable
+private fun TimelineCompactToggle(compact: Boolean, showLabel: Boolean, onClick: () -> Unit) {
+    AnimatedContent(
+        targetState = compact,
+        transitionSpec = {
+            (scaleIn(initialScale = 0.92f, animationSpec = tween(220, easing = MotionEmphasized)) + fadeIn(tween(160))) togetherWith
+                (scaleOut(targetScale = 0.92f, animationSpec = tween(180, easing = MotionStandardAccelerate)) + fadeOut(tween(120)))
+        },
+        label = "landscapeTimelineCompactAction",
+    ) { isCompact ->
+        val actionLabel = stringResource(
+            if (isCompact) Res.string.show_timeline_all_day_section else Res.string.hide_timeline_all_day_section,
+        )
+        val pillBackground = multiDayCountRailColor()
+        val pillContent = if (pillBackground.isDark()) {
+            androidx.compose.ui.graphics.Color.White
+        } else {
+            androidx.compose.ui.graphics.Color(0xFF1C1A18)
+        }
+        Row(
+            modifier = Modifier
+                .testTag("landscapeTimelineCompactToggle")
+                .height(28.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(pillBackground)
+                .desktopTooltip(actionLabel)
+                .clickable(onClick = onClick)
+                .padding(horizontal = if (showLabel) TimelineCompactTogglePadding else 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TimelineCompactToggleSpacing),
+        ) {
+            Icon(
+                imageVector = if (isCompact) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                contentDescription = actionLabel,
+                tint = pillContent,
+                modifier = Modifier.size(TimelineCompactToggleIconSize),
+            )
+            if (showLabel) {
+                Text(
+                    text = actionLabel,
+                    color = pillContent,
+                    style = timelineCompactToggleStyle(),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private val TimelineCompactTogglePadding = 11.dp
+private val TimelineCompactToggleSpacing = 5.dp
+private val TimelineCompactToggleIconSize = 16.dp
+
+@Composable
+private fun timelineCompactToggleStyle() = LocalTextStyle.current.copy(
+    fontSize = 12.sp,
+    lineHeight = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+)
+
+@Composable
+private fun toolbarMonthStyle() = MaterialTheme.typography.headlineLarge.copy(
+    fontSize = 26.sp,
+    lineHeight = 30.sp,
+    fontWeight = FontWeight.SemiBold,
+)
+
+/** How wide the longest month's name is in the toolbar. */
+@Composable
+private fun widestToolbarMonth(): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val locale = LocalAppLocale.current
+    val style = toolbarMonthStyle()
+    return remember(measurer, density, locale, style) {
+        val format = DateTimeFormatter.ofPattern("MMMM", locale)
+        with(density) {
+            (1..12).maxOf { measurer.measure(LocalDate(2026, it, 1).format(format), style, softWrap = false, maxLines = 1).size.width }.toDp()
+        }
+    }
+}
+
+/** The narrowest toolbar whose middle has room for the labelled toggle, beside every month's name and the buttons. */
+@Composable
+private fun labelledTimelineToggleMinWidth(): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val month = widestToolbarMonth()
+    val toggleStyle = timelineCompactToggleStyle()
+    val hide = stringResource(Res.string.hide_timeline_all_day_section)
+    val show = stringResource(Res.string.show_timeline_all_day_section)
+    return remember(measurer, density, month, toggleStyle, hide, show) {
+        fun width(text: String, style: TextStyle) =
+            with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() }
+        val toggle = maxOf(width(hide, toggleStyle), width(show, toggleStyle)) +
+            TimelineCompactToggleIconSize + TimelineCompactToggleSpacing + TimelineCompactTogglePadding * 2
+        // The menu button, the month and its chevron on the left; four buttons on the right.
+        val side = maxOf(4.dp + 42.dp + 2.dp + 4.dp + month + 2.dp + 20.dp + 4.dp, 40.dp * 4 + 2.dp * 3 + 8.dp)
+        toggle + (side + 4.dp) * 2
+    }
+}
+
 /** The box holding the selected view; in the tabletop posture its top edge sits at the hinge. */
 const val CalendarViewContainerTag = "calendar-view-container"
+
+// Only an outgoing screen keeps its geometry. A header tap changes mode and then date,
+// each of which can request a new range while the previous window still covers the day.
+internal fun CalendarUiState.timelineForTransition(retained: CalendarUiState?): CalendarUiState {
+    if (retained === this) return this
+    if (retained != null) {
+        if (selectedView.group() != CalendarViewGroup.Timeline) return retained
+        if (retained.loadedDataRange?.contains(selectedDate) == true &&
+            retained.collectionVisibility == collectionVisibility && retained.accounts == accounts
+        ) {
+            return copy(
+                events = retained.events,
+                datedTasks = retained.datedTasks,
+                loadedDataRange = retained.loadedDataRange,
+            )
+        }
+    }
+    return copy(events = emptyList(), datedTasks = emptyList(), loadedDataRange = null)
+}
 
 private enum class CalendarViewGroup { Timeline, MonthGrid, Agenda, Tasks, Year }
 

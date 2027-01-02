@@ -31,6 +31,8 @@ class WidgetEntityPlacementTest {
             )
 
             assertEquals("$day", 600 to 690, event.widgetTimedPlacementOn(day, berlin))
+            val instant = event.copy(endsAtMillis = event.startsAtMillis)
+            assertEquals("$day", 600 to 615, instant.widgetTimedPlacementOn(day, berlin))
         }
     }
 

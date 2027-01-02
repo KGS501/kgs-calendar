@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.kgs.calendar.ui.platform.appStatusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.kgs.calendar.ui.fadingScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -44,7 +46,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ViewWeek
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +59,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -105,6 +113,10 @@ import kotlin.math.roundToInt
 import com.kgs.calendar.ui.platform.onSecondaryClick
 import com.kgs.calendar.ui.theme.LocalAppFontFamily
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.unit.Dp
+import com.kgs.calendar.ui.desktop.CalendarChrome
+import com.kgs.calendar.ui.desktop.LocalCalendarChrome
+import com.kgs.calendar.ui.desktop.PaneDrawer
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.mutableStateOf
@@ -113,8 +125,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.unit.LayoutDirection
+import com.kgs.calendar.ui.layout.sideCutout
 
 @Composable
 fun CalendarDrawer(
@@ -137,22 +155,15 @@ fun CalendarDrawer(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(listScroll)
+                        .fadingScroll(listScroll)
                         .padding(top = statusTop + 22.dp, bottom = 12.dp),
                 ) {
-                    SharedDrawerHeader("KGS Calendar")
-                    DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
-                    DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
-                    DrawerViewItem(
-                        stringResource(CalendarViewMode.ThreeDay.labelRes(state.weekViewEnabled)),
-                        Icons.Default.ViewWeek,
-                        CalendarViewMode.ThreeDay,
-                        state.selectedView,
-                        onViewSelected,
-                    )
-                    DrawerViewItem(stringResource(Res.string.month), Icons.Default.CalendarMonth, CalendarViewMode.Month, state.selectedView, onViewSelected)
-                    DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onSync)
-                    HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
+                    run {
+                        SharedDrawerHeader()
+                        DrawerViewItems(state, onViewSelected)
+                        DrawerRefreshItem(onSync)
+                        HorizontalDivider(color = WarmLine, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp))
+                    }
                     CalendarSourceList(
                         state = state,
                         onCollectionVisibleInViews = onCollectionVisibleInViews,
@@ -160,13 +171,30 @@ fun CalendarDrawer(
                         onGroupSettings = onGroupSettings,
                     )
                 }
-                // The line only shows while calendars scroll underneath the pinned rows.
-                HorizontalDivider(color = WarmLine.copy(alpha = if (listScroll.canScrollForward) 1f else 0f))
+                // The list's edge fades out above the pinned rows; no hairline on top of it.
                 Spacer(Modifier.height(6.dp))
                 DrawerActionRow(stringResource(Res.string.app_settings), Icons.Default.Settings, onAppSettings)
             }
     }
 }
+
+/** The views at the top of the drawer. */
+@Composable
+internal fun DrawerViewItems(state: CalendarUiState, onViewSelected: (CalendarViewMode) -> Unit) {
+    DrawerViewItem(stringResource(Res.string.agenda), Icons.Default.ViewAgenda, CalendarViewMode.Agenda, state.selectedView, onViewSelected)
+    DrawerViewItem(stringResource(Res.string.day), Icons.Default.ViewDay, CalendarViewMode.Day, state.selectedView, onViewSelected)
+    DrawerViewItem(
+        stringResource(CalendarViewMode.ThreeDay.labelRes(state.weekViewEnabled)),
+        Icons.Default.ViewWeek,
+        CalendarViewMode.ThreeDay,
+        state.selectedView,
+        onViewSelected,
+    )
+    DrawerViewItem(stringResource(Res.string.month), Icons.Default.CalendarMonth, CalendarViewMode.Month, state.selectedView, onViewSelected)
+}
+
+@Composable
+internal fun DrawerRefreshItem(onClick: () -> Unit) = DrawerActionRow(stringResource(Res.string.refresh), Icons.Default.Refresh, onClick)
 
 /** The calendars by source, each with its visibility switch and settings, as in the drawer. */
 @Composable
@@ -177,9 +205,10 @@ internal fun CalendarSourceList(
     onGroupSettings: (String) -> Unit,
 ) {
     val accounts = state.accounts.ifEmpty { state.account?.let(::listOf).orEmpty() }
-    val visibleGroups = state.calendarGroups
-        .map { group -> group to group.collections.filter { it.isEnabled } }
-        .filter { (_, collections) -> collections.isNotEmpty() }
+    val order = LocalViewOptions.current.sidebarOrder
+    val visibleGroups = remember(state.calendarGroups, order) { orderedSidebar(state.calendarGroups, order) }
+    val focus = state.collectionVisibility.focus
+    val controls = LocalViewControls.current
     visibleGroups.forEachIndexed { index, (group, collections) ->
         if (index > 0) {
             Spacer(Modifier.height(10.dp))
@@ -192,9 +221,18 @@ internal fun CalendarSourceList(
             feedStatus = { collection ->
                 readOnlyFeedStatus(accounts.firstOrNull { it.id == collection.accountId }, collection)
             },
-            hiddenCollectionHrefs = state.hiddenCollectionHrefs,
+            hiddenCollectionHrefs = state.hiddenCollectionHrefs + collections.filter {
+                state.collectionVisibility.focus?.contains(it.href) == false
+            }.map { it.href },
             onGroupSettings = { onGroupSettings(group.key) },
-            onCollectionVisibleInViews = onCollectionVisibleInViews,
+            onCollectionVisibleInViews = { href, visible ->
+                if (focus == null || href in state.hiddenCollectionHrefs) {
+                    onCollectionVisibleInViews(href, visible)
+                }
+                if (focus != null) {
+                    controls?.settings?.configureFocus(if (visible) focus + href else focus - href, true)
+                }
+            },
             onCollectionSettings = onCollectionSettings,
         )
     }
@@ -216,6 +254,7 @@ private fun DrawerSourceSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .desktopTooltip(stringResource(Res.string.calendar_group_edit))
             .clickable(onClickLabel = stringResource(Res.string.calendar_group_edit), onClick = onGroupSettings)
             .onSecondaryClick { onGroupSettings() }
             .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -234,16 +273,7 @@ private fun DrawerSourceSection(
             )
         }
     }
-    val sortedCollections = collections.sortedWith(
-        compareBy<CollectionEntity> {
-            when {
-                it.supportsEvents && it.supportsTasks -> 0
-                it.supportsEvents -> 1
-                else -> 2
-            }
-        }.thenBy { it.displayName.lowercase() },
-    )
-    sortedCollections.forEach { collection ->
+    collections.forEach { collection ->
         DrawerCollectionRow(
             collection = collection,
             feedStatus = feedStatus(collection),
@@ -290,6 +320,7 @@ private fun DrawerCollectionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .desktopTooltip(stringResource(Res.string.caldav_edit_calendar))
             .clickable(onClick = onSettings)
             .onSecondaryClick { onSettings() }
             // Indented under the group's picture, so each group's calendars read as one set.
@@ -297,7 +328,7 @@ private fun DrawerCollectionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CollectionToggle(color = Color(collection.color), checked = visibleInViews) {
+        CollectionToggle(collection.displayName, color = Color(collection.color), checked = visibleInViews) {
             onVisibleInViewsChanged(!visibleInViews)
         }
         // A hidden calendar fades back, with its labels.
@@ -362,6 +393,7 @@ fun HiddenCalendarCreationDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .dashedBorder(SyncPendingOrange, 18.dp)
+                        .clip(hiddenCalendarShape)
                         .clickable(onClick = onUnhide),
                     shape = hiddenCalendarShape,
                     color = MaterialTheme.colorScheme.surface,
@@ -371,7 +403,7 @@ fun HiddenCalendarCreationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        CollectionToggle(color = Color(collection.color), checked = false, onClick = onUnhide)
+                        CollectionToggle(collection.displayName, color = Color(collection.color), checked = false, onClick = onUnhide)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 collection.displayName,
@@ -437,7 +469,7 @@ fun CalendarCapabilityChip(label: String, color: Color) {
  * with a slight overshoot, unchecking shrinks it away.
  */
 @Composable
-fun CollectionToggle(color: Color, checked: Boolean, onClick: () -> Unit) {
+fun CollectionToggle(name: String, color: Color, checked: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val boxScale by animateFloatAsState(
@@ -460,7 +492,8 @@ fun CollectionToggle(color: Color, checked: Boolean, onClick: () -> Unit) {
                 indication = null,
                 role = Role.Checkbox,
                 onValueChange = { onClick() },
-            ),
+            )
+            .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -517,26 +550,44 @@ private fun DrawerGlyph(selected: Boolean, modifier: Modifier = Modifier) {
 fun TaskDrawer(
     visible: Boolean,
     state: CalendarUiState,
+    /** On tablets the drawer is as wide as the pane it becomes when it is pinned ([docking]). */
+    width: Dp = 336.dp,
+    docking: Boolean = false,
     onDismiss: () -> Unit,
     onTaskStatusChanged: (TaskEntity, String) -> Unit,
     onTaskClick: (TaskEntity) -> Unit,
     onShowCompleted: () -> Unit,
     onCreateTask: () -> Unit,
-    /** Pins the sidebar as a permanent pane (the desktop); null where it can't be pinned. */
+    /** Pins the sidebar as a permanent pane (desktop and tablets); null where it can't be pinned. */
     onPin: (() -> Unit)? = null,
     completedInline: Boolean = false,
 ) {
+    if (LocalCalendarChrome.current == CalendarChrome.Tablet) {
+        PaneDrawer(visible = visible, docking = docking, end = true, width = width, onDismiss = onDismiss) {
+            TaskSidebarContent(
+                state = state,
+                onTaskStatusChanged = onTaskStatusChanged,
+                onTaskClick = onTaskClick,
+                onShowCompleted = onShowCompleted,
+                onCreateTask = onCreateTask,
+                pinned = docking,
+                onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
+                completedInline = completedInline,
+            )
+        }
+        return
+    }
     val drawerProgress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(if (visible) 145 else 115, easing = if (visible) MotionStandard else MotionStandardAccelerate),
         label = "taskDrawerProgress",
     )
-    val quietInteraction = remember { MutableInteractionSource() }
     val density = LocalDensity.current
-    val drawerWidth = 336.dp
+    val drawerWidth = 336.dp + WindowInsets.sideCutout.asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
     val drawerWidthPx = with(density) { drawerWidth.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-    val effectiveProgress = (drawerProgress - dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)
+    val effectiveProgress = { (drawerProgress - dragOffsetPx / drawerWidthPx).coerceIn(0f, 1f) }
+    val open by remember(drawerWidthPx) { derivedStateOf { effectiveProgress() > 0.01f } }
     LaunchedEffect(visible) {
         if (visible) {
             dragOffsetPx = 0f
@@ -545,19 +596,17 @@ fun TaskDrawer(
             dragOffsetPx = 0f
         }
     }
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val clock = LocalPriorityClock.current
+    val drawerClock = remember(clock) { clock?.let(::HideablePriorityTime) }
+    SideEffect { drawerClock?.shown = visible || open }
     Box(Modifier.fillMaxSize()) {
-        if (effectiveProgress > 0.01f) {
+        if (open) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(effectiveProgress)
+                    .graphicsLayer { alpha = effectiveProgress() }
                     .background(Color.Black.copy(alpha = 0.42f))
-                    .clickable(
-                        interactionSource = quietInteraction,
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
+                    .dismissArea(onDismiss = onDismiss),
             )
         }
         Surface(
@@ -566,8 +615,10 @@ fun TaskDrawer(
                 .width(drawerWidth)
                 .align(Alignment.CenterEnd)
                 .offset {
-                    IntOffset((drawerWidthPx * (1f - effectiveProgress)).roundToInt(), 0)
+                    IntOffset((drawerWidthPx * (1f - effectiveProgress())).roundToInt(), 0)
                 }
+                // Closed, it only waits beside the window.
+                .drawWithContent { if (effectiveProgress() > 0f) drawContent() }
                 .pointerInput(visible, drawerWidthPx) {
                     detectHorizontalDragGestures(
                         onDragCancel = { dragOffsetPx = 0f },
@@ -589,16 +640,20 @@ fun TaskDrawer(
             color = MaterialTheme.colorScheme.background,
             shadowElevation = 0.dp,
         ) {
-            TaskSidebarContent(
-                state = state,
-                onTaskStatusChanged = onTaskStatusChanged,
-                onTaskClick = onTaskClick,
-                onShowCompleted = onShowCompleted,
-                onCreateTask = onCreateTask,
-                pinned = false,
-                onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
-                completedInline = completedInline,
-            )
+            CompositionLocalProvider(LocalPriorityClock provides drawerClock) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.sideCutout.only(WindowInsetsSides.Right))) {
+                    TaskSidebarContent(
+                        state = state,
+                        onTaskStatusChanged = onTaskStatusChanged,
+                        onTaskClick = onTaskClick,
+                        onShowCompleted = onShowCompleted,
+                        onCreateTask = onCreateTask,
+                        pinned = false,
+                        onPinnedChange = onPin?.let { pin -> { pinned: Boolean -> if (pinned) pin() } },
+                        completedInline = completedInline,
+                    )
+                }
+            }
         }
     }
 }
@@ -725,7 +780,9 @@ private fun TaskSidebarContent(
                 )
                 IconButton(
                     onClick = { onPinnedChange(!pinned) },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(38.dp).desktopTooltip(stringResource(
+                        if (pinned) Res.string.desktop_unpin_tasks else Res.string.desktop_pin_short,
+                    )),
                 ) {
                     Icon(
                         if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
@@ -737,7 +794,7 @@ private fun TaskSidebarContent(
             }
             IconButton(
                 onClick = onCreateTask,
-                modifier = Modifier
+                modifier = Modifier.desktopTooltip(stringResource(Res.string.new_task))
                     .size(38.dp)
                     .clip(CircleShape)
                     .background(accentContainerColor()),
@@ -745,7 +802,7 @@ private fun TaskSidebarContent(
                 Icon(
                     Icons.Default.Add,
                     contentDescription = stringResource(Res.string.new_task),
-                    tint = accentContainerContentColor(),
+                    tint = onAccentContainerColor(),
                     modifier = Modifier.size(22.dp),
                 )
             }

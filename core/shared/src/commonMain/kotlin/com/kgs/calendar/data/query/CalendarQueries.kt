@@ -14,7 +14,7 @@ import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.recurrence.RecurrenceExpander
 import com.kgs.calendar.data.recurrence.TaskRecurrenceExpander
 import com.kgs.calendar.data.search.CalendarOccurrenceSearch
-import com.kgs.calendar.data.search.CalendarSearchMode
+import com.kgs.calendar.data.search.SearchableItems
 import com.kgs.calendar.domain.event.ownCalendarAddresses
 import com.kgs.calendar.domain.event.remindsUser
 import com.kgs.calendar.domain.model.CalendarOccurrenceId
@@ -31,6 +31,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import com.kgs.calendar.time.ZoneId
 
+/**
+ * The database announces every write to a table, also one that leaves these items as they were. Such an
+ * answer ends here, in the background, and nothing on the screen is built again for it.
+ */
+private fun <T> Flow<T>.offMain(): Flow<T> = distinctUntilChanged().flowOn(Dispatchers.Default)
+
 /** Read side of the calendar data: observed and snapshot queries, search and reminder candidates. */
 class CalendarQueries(
     private val database: KgsDatabase,
@@ -44,7 +50,10 @@ class CalendarQueries(
 
     fun observeAccounts(): Flow<List<AccountEntity>> = database.accountDao().observeAll()
 
-    fun observeCollections(): Flow<List<CollectionEntity>> = database.collectionDao().observeAll()
+    fun observeCollections(): Flow<List<CollectionEntity>> = database.collectionDao().observeAll().offMain()
+
+    /** Emits after every change to stored events or tasks, and once at the start. */
+    fun observeItemChanges(): Flow<Unit> = database.invalidationTracker.createFlow("events", "tasks").map { }
 
     fun observeEvents(startMillis: Long, endMillis: Long): Flow<List<EventEntity>> =
         combine(
@@ -55,7 +64,7 @@ class CalendarQueries(
                 recurrenceExpander.expand(master, startMillis, endMillis)
             }
             (simple + expanded).sortedBy { it.startsAtMillis }
-        }.flowOn(Dispatchers.Default)
+        }.offMain()
 
     suspend fun eventsSnapshot(startMillis: Long, endMillis: Long): List<EventEntity> {
         val simple = database.eventDao().snapshotNonRecurringBetween(startMillis, endMillis)
@@ -66,43 +75,21 @@ class CalendarQueries(
         return (simple + expanded).sortedBy { it.startsAtMillis }
     }
 
+    /** All events of active calendars, ready to be searched, again after every change to them. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun searchEvents(
-        query: String,
-        mode: CalendarSearchMode,
-        rangeStartMillis: Long,
-        rangeEndMillis: Long,
-    ): Flow<List<EventEntity>> = database.eventDao().observeSearchCandidates()
+    fun searchableEvents(): Flow<SearchableItems<EventEntity>> = database.eventDao().observeSearchCandidates().distinctUntilChanged()
         .mapLatest { masters ->
             val coroutineContext = currentCoroutineContext()
-            occurrenceSearch.events(
-                masters = masters,
-                query = query,
-                mode = mode,
-                rangeStartMillis = rangeStartMillis,
-                rangeEndMillis = rangeEndMillis,
-                cancellationCheck = { coroutineContext.ensureActive() },
-            )
+            occurrenceSearch.searchableEvents(masters) { coroutineContext.ensureActive() }
         }
         .flowOn(Dispatchers.Default)
 
+    /** All tasks of active calendars, ready to be searched, again after every change to them. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun searchTasks(
-        query: String,
-        mode: CalendarSearchMode,
-        rangeStartMillis: Long,
-        rangeEndMillis: Long,
-    ): Flow<List<TaskEntity>> = database.taskDao().observeSearchCandidates()
+    fun searchableTasks(): Flow<SearchableItems<TaskEntity>> = database.taskDao().observeSearchCandidates().distinctUntilChanged()
         .mapLatest { masters ->
             val coroutineContext = currentCoroutineContext()
-            occurrenceSearch.tasks(
-                masters = masters,
-                query = query,
-                mode = mode,
-                rangeStartMillis = rangeStartMillis,
-                rangeEndMillis = rangeEndMillis,
-                cancellationCheck = { coroutineContext.ensureActive() },
-            )
+            occurrenceSearch.searchableTasks(masters) { coroutineContext.ensureActive() }
         }
         .flowOn(Dispatchers.Default)
 
@@ -113,7 +100,7 @@ class CalendarQueries(
         ) { simple, recurring ->
             (simple + recurring.flatMap { taskRecurrenceExpander.expand(it, startMillis, endMillis) })
                 .sortedBy { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
-        }.flowOn(Dispatchers.Default)
+        }.offMain()
 
     suspend fun datedTasksSnapshot(startMillis: Long, endMillis: Long): List<TaskEntity> {
         val simple = database.taskDao().snapshotDatedBetween(startMillis, endMillis)
@@ -122,7 +109,7 @@ class CalendarQueries(
             .sortedBy { it.startAtMillis ?: it.dueAtMillis ?: Long.MAX_VALUE }
     }
 
-    fun observeInboxTasks(): Flow<List<TaskEntity>> = database.taskDao().observeInbox()
+    fun observeInboxTasks(): Flow<List<TaskEntity>> = database.taskDao().observeInbox().offMain()
 
     /**
      * Open tasks with a date, for the task list and the overdue list. Each open recurring series
@@ -135,7 +122,7 @@ class CalendarQueries(
             todayStartMillis.distinctUntilChanged(),
         ) { tasks, todayStart ->
             taskRecurrenceExpander.withCurrentOccurrences(tasks, todayStart).sortedWith(scheduledTaskOrder)
-        }.flowOn(Dispatchers.Default)
+        }.offMain()
 
     /**
      * Missed occurrences of open recurring series for the overdue list: every open occurrence due
@@ -149,7 +136,7 @@ class CalendarQueries(
             todayStartMillis.distinctUntilChanged(),
         ) { tasks, todayStart ->
             taskRecurrenceExpander.missedOccurrences(tasks, todayStart)
-        }.flowOn(Dispatchers.Default)
+        }.offMain()
 
     /** Snapshot of [observeMissedTaskOccurrences], for widgets. */
     suspend fun missedTaskOccurrencesSnapshot(todayStartMillis: Long): List<TaskEntity> =
@@ -183,17 +170,17 @@ class CalendarQueries(
                     )
                 }
                 .sortedByDescending { it.completedAtMillis ?: it.dueAtMillis ?: it.startAtMillis ?: Long.MIN_VALUE }
-        }.flowOn(Dispatchers.Default)
+        }.offMain()
 
     fun observePendingMutationCount(): Flow<Int> = database.pendingMutationDao().observeCount()
 
     fun observePendingMutations(): Flow<List<PendingMutationEntity>> = database.pendingMutationDao().observeAll()
 
-    fun observeProblemResources(): Flow<List<CalendarResourceEntity>> = database.resourceDao().observeSyncErrors()
+    fun observeProblemResources(): Flow<List<CalendarResourceEntity>> = database.resourceDao().observeSyncErrors().offMain()
 
-    fun observeProblemEvents(): Flow<List<EventEntity>> = database.eventDao().observeProblemEvents()
+    fun observeProblemEvents(): Flow<List<EventEntity>> = database.eventDao().observeProblemEvents().offMain()
 
-    fun observeProblemTasks(): Flow<List<TaskEntity>> = database.taskDao().observeProblemTasks()
+    fun observeProblemTasks(): Flow<List<TaskEntity>> = database.taskDao().observeProblemTasks().offMain()
 
     /**
      * Returns all events and tasks (master rows) of active calendars that carry at least one

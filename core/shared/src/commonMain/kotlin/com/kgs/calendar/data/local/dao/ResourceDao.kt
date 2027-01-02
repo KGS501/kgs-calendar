@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 import com.kgs.calendar.data.local.entity.CalendarResourceEntity
+import com.kgs.calendar.data.local.entity.ResourceState
 import com.kgs.calendar.domain.model.ComponentType
 import kotlinx.coroutines.flow.Flow
 
@@ -11,6 +12,9 @@ import kotlinx.coroutines.flow.Flow
 interface ResourceDao {
     @Query("SELECT * FROM calendar_resources WHERE collectionHref = :collectionHref")
     suspend fun forCollection(collectionHref: String): List<CalendarResourceEntity>
+
+    @Query("SELECT href, etag, syncError, quarantinedEtag FROM calendar_resources WHERE collectionHref = :collectionHref")
+    suspend fun statesIn(collectionHref: String): List<ResourceState>
 
     @Query("SELECT * FROM calendar_resources")
     suspend fun all(): List<CalendarResourceEntity>

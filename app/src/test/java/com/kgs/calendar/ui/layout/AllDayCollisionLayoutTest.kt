@@ -3,7 +3,7 @@ package com.kgs.calendar.ui.layout
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.settings.TaskColorMode
-import com.kgs.calendar.ui.buildAllDayOverlayItems
+import com.kgs.calendar.ui.AllDayItems
 import com.kgs.calendar.ui.calendar.toDayPage
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
@@ -218,3 +218,11 @@ class AllDayCollisionLayoutTest {
             allDay = true, recurrenceRule = null, isRecurring = false, color = 0)
     }
 }
+
+internal fun buildAllDayOverlayItems(
+    events: List<EventEntity>,
+    tasks: List<TaskEntity>,
+    taskColorMode: TaskColorMode,
+    visibleStartPage: Int,
+    visibleEndPage: Int,
+) = AllDayItems(events, tasks).overlayItems(taskColorMode, visibleStartPage, visibleEndPage)

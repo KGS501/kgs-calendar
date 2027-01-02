@@ -85,8 +85,12 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          # Only app tests download the additional widget API levels.
-          key: robolectric-${{ runner.os }}-${{ contains(needs.changes.outputs.checks, 'app') && 'app' || 'data' }}-${{ hashFiles('gradle/libs.versions.toml', '**/robolectric.properties') }}
+          # The script below lists every SDK the tests use.
+          key: robolectric-${{ runner.os }}-${{ hashFiles('tools/fetch-robolectric-jars.sh') }}
+
+      - name: Fetch Robolectric SDKs
+        if: contains(needs.changes.outputs.checks, 'app') || contains(needs.changes.outputs.checks, 'data')
+        run: bash tools/fetch-robolectric-jars.sh
 
       - name: Run selected checks
         env:
@@ -109,6 +113,17 @@ jobs:
             shared/ui/build/reports/tests/
             shared/ui/build/test-results/
           if-no-files-found: ignore
+
+      # Written only when a test run is out of memory (see build.gradle.kts). Kept apart from the
+      # reports because a snapshot can be a few hundred megabytes.
+      - name: Upload memory snapshots
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-memory-snapshots
+          path: "**/build/heap-dumps/*.hprof"
+          if-no-files-found: ignore
+          retention-days: 14
 
   release:
     name: Android release build and lint
@@ -168,7 +183,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # Bounded to what JVM tests can't show: real SQLite upgrades, and the Android parts of
-      # incoming intents, reminder launches and editor recreation. The UI-heavy suites stay local.
+      # incoming intents, reminder launches, editor recreation and the day widget's list. The UI-heavy suites stay local.
       - name: Run migration and smoke tests on an emulator
         timeout-minutes: 40
         env:

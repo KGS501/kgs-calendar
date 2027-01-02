@@ -1,6 +1,7 @@
 package com.kgs.calendar.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -29,15 +30,23 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -54,14 +63,17 @@ import androidx.compose.ui.window.PopupProperties
 import com.kgs.calendar.data.local.entity.EventEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.trash.trashRetentionDays
+import com.kgs.calendar.ui.platform.detectSecondaryClicks
 import com.kgs.calendar.domain.source.isReadOnlyCollection
 import com.kgs.calendar.ui.res.stringResource
 import com.kgs.calendar.ui.model.occurrenceStartForEdit
-import com.kgs.calendar.ui.platform.onSecondaryClick
 import com.kgs.calendar.ui.shell.CalendarShellUiState
 import com.kgs.calendar.ui.shell.editorSchedule
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.ui.res.Res
@@ -77,36 +89,121 @@ internal data class ItemContextMenuRequest(val item: DetailSheet, val windowPosi
 
 @Stable
 internal class ItemContextMenuState {
+    val selection = CalendarSelection()
+    val anchors = PopupAnchors()
     var request by mutableStateOf<ItemContextMenuRequest?>(null)
 }
 
 internal val LocalItemContextMenu = staticCompositionLocalOf<ItemContextMenuState?> { null }
 
 /** A right click on this card opens [event]'s menu. */
-internal fun Modifier.itemContextMenu(event: EventEntity): Modifier = itemContextMenu { DetailSheet.Event(event) }
+@Composable
+internal fun Modifier.itemContextMenu(event: EventEntity): Modifier = itemContextMenu(event) { DetailSheet.Event(event) }
 
 /** A right click on this card opens [task]'s menu. */
+@Composable
 internal fun Modifier.itemContextMenu(task: TaskEntity): Modifier =
-    if (task.isChristmasSupport) this else itemContextMenu { DetailSheet.Task(task) }
+    if (task.isChristmasSupport) this else itemContextMenu(task) { DetailSheet.Task(task) }
 
-private class CoordinatesHolder {
-    var coordinates: LayoutCoordinates? = null
+// Keep hit testing and the selection ring inside the card’s layout modifiers.
+@Composable
+private fun Modifier.itemContextMenu(key: Any, item: () -> DetailSheet): Modifier {
+    val menu = LocalItemContextMenu.current ?: return this
+    return this then CardMenuElement(menu, key, item, ink = WarmInk, page = MaterialTheme.colorScheme.background)
 }
 
-// `Modifier.composed`, not a bare `composed`: inside this extension a bare one would already chain
-// onto `this`, and the `.then(this)` below would then add the card's modifiers a second time (two
-// drag detectors on every timeline card, fighting over each drag).
-private fun Modifier.itemContextMenu(item: () -> DetailSheet): Modifier = Modifier.composed {
-    val menu = LocalItemContextMenu.current ?: return@composed Modifier
-    val currentItem by rememberUpdatedState(item)
-    val holder = remember { CoordinatesHolder() }
-    Modifier
-        .onGloballyPositioned { holder.coordinates = it }
-        .onSecondaryClick { position ->
-            val coordinates = holder.coordinates?.takeIf { it.isAttached } ?: return@onSecondaryClick
-            menu.request = ItemContextMenuRequest(currentItem(), coordinates.localToWindow(position))
+private class CardMenuElement(
+    private val menu: ItemContextMenuState,
+    private val key: Any,
+    private val item: () -> DetailSheet,
+    private val ink: Color,
+    private val page: Color,
+) : ModifierNodeElement<CardMenuNode>() {
+    override fun create() = CardMenuNode(menu, item, ink, page)
+    override fun update(node: CardMenuNode) = node.update(menu, item, ink, page)
+    override fun equals(other: Any?) =
+        other is CardMenuElement && menu === other.menu && key === other.key && ink == other.ink && page == other.page
+
+    override fun hashCode() = key.hashCode()
+    override fun InspectorInfo.inspectableProperties() {
+        name = "itemContextMenu"
+    }
+}
+
+/**
+ * What every card of the calendar can do on a computer. One node for all of it, which only starts to work
+ * when the mouse comes or the card is selected: a page of a full week has hundreds of cards.
+ */
+private class CardMenuNode(
+    private var menu: ItemContextMenuState,
+    private var item: () -> DetailSheet,
+    private var ink: Color,
+    private var page: Color,
+) : DelegatingNode(), DrawModifierNode, LayoutAwareModifierNode, ObserverModifierNode {
+    private var coordinates: LayoutCoordinates? = null
+    private val place = PopupAnchors.CardPlace(key = { item().selectionKey }, coordinates = { coordinates })
+    private var selected = false
+    private var ring: Animatable<Float, AnimationVector1D>? = null
+    private val pointer = delegate(
+        SuspendingPointerInputModifierNode {
+            // At once, or they miss the press this was started for: a finger comes without moving there first.
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) { selectOnCtrlClick(menu.selection, menu.anchors, { coordinates }) { item() } }
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    detectSecondaryClicks { position ->
+                        coordinates?.takeIf { it.isAttached }?.let {
+                            menu.request = ItemContextMenuRequest(item(), it.localToWindow(position))
+                        }
+                    }
+                }
+            }
+        },
+    )
+
+    fun update(menu: ItemContextMenuState, item: () -> DetailSheet, ink: Color, page: Color) {
+        if (menu !== this.menu) {
+            this.menu.anchors.places -= place
+            menu.anchors.places += place
+            pointer.resetPointerInputHandler()
         }
-}.then(this)
+        this.menu = menu
+        this.item = item
+        this.ink = ink
+        this.page = page
+        followSelection()
+    }
+
+    override fun onAttach() {
+        menu.anchors.places += place
+        followSelection()
+    }
+
+    override fun onDetach() {
+        menu.anchors.places -= place
+        coordinates = null
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+    }
+
+    override fun onObservedReadsChanged() = followSelection()
+
+    private fun followSelection() {
+        var now = false
+        observeReads { now = menu.selection.items.let { it.isNotEmpty() && item().selectionKey in it } }
+        if (now == selected) return
+        selected = now
+        val ring = ring ?: Animatable(if (now) 0f else 1f).also { ring = it }
+        coroutineScope.launch { ring.animateTo(if (now) 1f else 0f, tween(MotionShort, easing = MotionStandard)) }
+        invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        val progress = ring?.value ?: 0f
+        if (progress <= 0.001f) drawContent() else drawSelected(progress, ink, page)
+    }
+}
 
 /** The open item menu, and the copy and delete dialogs it leads to. */
 @Composable
@@ -139,16 +236,9 @@ internal fun ItemContextMenuHost(
             Surface(
                 shape = ItemMenuShape,
                 color = popupSurfaceColor(),
-                shadowElevation = 10.dp,
                 modifier = Modifier
                     .padding(ItemMenuShadowRoom)
-                    .graphicsLayer {
-                        alpha = reveal.value
-                        val scale = 0.94f + 0.06f * reveal.value
-                        scaleX = scale
-                        scaleY = scale
-                        transformOrigin = TransformOrigin(0f, 0f)
-                    }
+                    .appearing({ reveal.value }, fromScale = 0.94f, elevation = 10.dp, shape = ItemMenuShape, origin = TransformOrigin(0f, 0f))
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.Escape) {
                             close()
@@ -280,14 +370,14 @@ private fun MenuIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tint
 }
 
 /** What the item's menu can do, as its details' "⋮" menu decides it. */
-private class ItemMenuActions(
+internal class ItemMenuActions(
     val copyTargets: List<com.kgs.calendar.data.local.entity.CollectionEntity>,
     val hiddenCollectionHrefs: Set<String>,
     val canDelete: Boolean,
     val trashRetentionDays: Int?,
 )
 
-private fun DetailSheet.menuActions(state: CalendarUiState): ItemMenuActions {
+internal fun DetailSheet.menuActions(state: CalendarUiState): ItemMenuActions {
     val href = when (this) {
         is DetailSheet.Event -> event.collectionHref
         is DetailSheet.Task -> task.collectionHref
@@ -296,7 +386,7 @@ private fun DetailSheet.menuActions(state: CalendarUiState): ItemMenuActions {
     val events = this is DetailSheet.Event
     return ItemMenuActions(
         copyTargets = state.collections.filter {
-            (if (events) it.supportsEvents else it.supportsTasks) && it.href != href && !it.isReadOnlyCollection()
+            it.isEnabled && (if (events) it.supportsEvents else it.supportsTasks) && it.href != href && !it.isReadOnlyCollection()
         },
         hiddenCollectionHrefs = if (events) state.collectionVisibility.hrefsHidingEvents else state.collectionVisibility.hrefsHidingTasks,
         canDelete = source?.isReadOnlyCollection() != true,

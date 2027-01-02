@@ -14,6 +14,8 @@ import com.kgs.calendar.data.local.entity.TrashedItemEntity
 import com.kgs.calendar.data.local.entity.withValidIcalSchedule
 import com.kgs.calendar.data.mutation.EventMutations
 import com.kgs.calendar.data.newResourceHref
+import com.kgs.calendar.data.newUid
+import com.kgs.calendar.data.recurrence.RecurrenceExpander
 import com.kgs.calendar.data.sync.RemoteReconciliationGuard
 import com.kgs.calendar.data.sync.RemoteSyncLock
 import com.kgs.calendar.domain.model.ComponentType
@@ -21,8 +23,10 @@ import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.source.isAndroidProviderCollection
 import com.kgs.calendar.domain.source.isReadOnlyCollection
+import com.kgs.calendar.domain.sync.PendingOccurrenceScope
 import com.kgs.calendar.domain.trash.TrashOrigin
 import com.kgs.calendar.domain.trash.TrashRetention
+import com.kgs.calendar.domain.trash.TrashScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
@@ -70,14 +74,15 @@ sealed interface TrashRestoreResult {
 
 /**
  * "Recently deleted", one list over two kinds of items ([TrashedItemEntity.origin]):
- * - [TrashOrigin.LocalSnapshot]: whole events and tasks the user deleted in the app, for every
- *   source. The deletes themselves write the snapshots ([TrashSnapshots]); remote deletes found by
+ * - [TrashOrigin.LocalSnapshot]: what the user deleted in the app, for every source: whole events
+ *   and tasks, single dates of a repeating event, or such a date with every later one
+ *   ([TrashedItemEntity.scope]). The deletes themselves write the snapshots ([TrashSnapshots]); remote deletes found by
  *   a sync only become snapshots when they look like a server fault ([RemoteReconciliationGuard]).
  *   They are purged [TrashRetention.DAYS] days after the delete.
  * - [TrashOrigin.ServerTrashBin]: the objects of Nextcloud CalDAV trash bins ([ServerTrashBin]),
  *   including ones deleted elsewhere. The server expires them; the cache follows on refresh.
  * A snapshot is dropped in favour of the server's copy once its DELETE has been uploaded, unless it
- * holds changes that never reached the server.
+ * holds changes that never reached the server. Parts of a series always stay local.
  */
 class TrashBin internal constructor(
     private val database: KgsDatabase,
@@ -86,6 +91,7 @@ class TrashBin internal constructor(
     private val eventMutations: EventMutations,
     private val serverTrash: ServerTrashBin,
     private val syncLock: RemoteSyncLock,
+    private val recurrenceExpander: RecurrenceExpander,
 ) {
     /** Every item, newest delete first. */
     fun observeItems(): Flow<List<TrashedItemEntity>> = database.trashDao().observeAll()
@@ -170,10 +176,15 @@ class TrashBin internal constructor(
      * CalDAV items are queued as a create (If-None-Match) with the same UID; a queued DELETE that
      * hasn't been uploaded yet is withdrawn instead. Device calendar events are inserted into the
      * provider again.
+     *
+     * A part of a series goes back into the series, wherever that is now. When the series is gone or
+     * has no place for it any more, the part becomes an event of its own, in a calendar chosen as for
+     * any other item.
      */
     suspend fun restore(id: Long): TrashRestoreResult {
         val item = database.trashDao().get(id) ?: return TrashRestoreResult.NotFound
         if (item.origin == TrashOrigin.ServerTrashBin) return serverTrash.restore(item)
+        if (item.scope != TrashScope.All) rejoinSeries(item)?.let { return it }
         val target = restoreTarget(item) ?: return TrashRestoreResult.NoWritableCalendar
         val result = if (target.isAndroidProviderCollection()) {
             restoreIntoAndroidCalendar(item, target)
@@ -186,6 +197,76 @@ class TrashBin internal constructor(
             inOriginalCalendar = target.href == item.collectionHref && target.accountId == item.accountId,
         )
     }
+
+    /** Puts a part back into its series. Null when there is no such series or it has no place for it. */
+    private suspend fun rejoinSeries(item: TrashedItemEntity): TrashRestoreResult? {
+        val series = seriesOf(item) ?: return null
+        val collection = database.collectionDao().get(series.collectionHref) ?: return null
+        val restored = TrashRestoreResult.Restored(collection.href, collection.displayName, inOriginalCalendar = true)
+        if (collection.isAndroidProviderCollection()) {
+            val fits = when (val rejoin = item.rejoin(series)) {
+                is SeriesRejoin.Fits -> rejoin
+                SeriesRejoin.AlreadyThere -> return TrashRestoreResult.AlreadyExists
+                SeriesRejoin.NoPlace -> return null
+            }
+            val forget: suspend () -> Unit = { database.trashDao().delete(item.id) }
+            if (item.scope == TrashScope.Following) {
+                eventMutations.persistAndroidEventUpdate(fits.series, forget)
+                return restored
+            }
+            val occurrence = item.parsedEvent(collection) ?: return TrashRestoreResult.Unreadable
+            return restored.takeIf {
+                eventMutations.restoreAndroidOccurrence(fits.series, fits.recurrenceIdMillis, occurrence, forget)
+            }
+        }
+        return localWrites.writeTransaction {
+            // Read again: a sync may have changed the series since.
+            val current = database.eventDao().byResource(series.resourceHref) ?: return@writeTransaction null
+            when (val rejoin = item.rejoin(current)) {
+                is SeriesRejoin.Fits -> {
+                    val single = item.scope == TrashScope.Single
+                    eventMutations.storeRestoredSeries(
+                        series = rejoin.series,
+                        partRawIcs = item.rawIcs,
+                        changedDateMillis = rejoin.recurrenceIdMillis.takeIf { single },
+                        occurrenceScope = rejoin.recurrenceIdMillis.let { if (single) PendingOccurrenceScope.single(it) else PendingOccurrenceScope.following(it) },
+                    )
+                    database.trashDao().delete(item.id)
+                    restored
+                }
+                SeriesRejoin.AlreadyThere -> TrashRestoreResult.AlreadyExists
+                SeriesRejoin.NoPlace -> null
+            }
+        }
+    }
+
+    private fun TrashedItemEntity.rejoin(series: EventEntity): SeriesRejoin {
+        val start = occurrenceMillis ?: return SeriesRejoin.NoPlace
+        val part = SeriesPart.decode(seriesJson)
+        return if (scope == TrashScope.Following) withRestRestored(series, start, part) else recurrenceExpander.withDateRestored(series, start, part)
+    }
+
+    /**
+     * The item's series where it is now: where the user moved or restored it to, in any account
+     * (`TrashDao.relinkSeriesParts`), else the same UID in its calendar, else elsewhere in its account.
+     * Another account can hold a series with the same UID; an item never ends up there by itself.
+     */
+    private suspend fun seriesOf(item: TrashedItemEntity): EventEntity? {
+        val dao = database.eventDao()
+        val linked = dao.byResource(item.resourceHref)?.takeIf { it.uid == item.uid }
+        val ownCalendars = database.collectionDao().forAccount(item.accountId).mapTo(HashSet()) { it.href }
+        val sameUid = listOfNotNull(linked, dao.byUidInCollection(item.collectionHref, item.uid)) + dao.allByUid(item.uid)
+        val candidates = listOfNotNull(linked?.takeIf { it.collectionHref != item.collectionHref }) +
+            sameUid.filter { it.collectionHref in ownCalendars }
+        return candidates.firstOrNull { series ->
+            // A deleted remote series keeps its row until the server has confirmed it.
+            !localWrites.isReadOnlyCollectionHref(series.collectionHref) &&
+                database.pendingMutationDao().forResource(series.resourceHref).none { it.action == MutationAction.Delete }
+        }
+    }
+
+    private fun TrashedItemEntity.parsedEvent(collection: CollectionEntity): EventEntity? =
+        icalCodec.parse(rawIcs, collection.href, resourceHref, collection.color)?.event?.restoredColor(this)
 
     private suspend fun restoreTarget(item: TrashedItemEntity): CollectionEntity? {
         val collections = database.collectionDao().all()
@@ -220,6 +301,7 @@ class TrashBin internal constructor(
         item: TrashedItemEntity,
         target: CollectionEntity,
     ): TrashRestoreResult? = localWrites.writeTransaction {
+        if (item.scope != TrashScope.All) return@writeTransaction restoreAsOwnEvent(item, target)
         val sameCalendar = target.href == item.collectionHref && target.accountId == item.accountId
         val remainingResource = database.resourceDao().get(item.resourceHref)
             ?.takeIf { it.collectionHref == target.href }
@@ -247,6 +329,9 @@ class TrashBin internal constructor(
                 val event = parsed.event ?: return@writeTransaction TrashRestoreResult.Unreadable
                 localWrites.upsertLocalResource(target.href, resourceHref, baseEtag, ComponentType.Event, event.uid, item.rawIcs)
                 database.eventDao().upsert(event.restoredColor(item))
+                if (resourceHref != item.resourceHref) {
+                    database.trashDao().relinkSeriesParts(item.resourceHref, event.uid, resourceHref)
+                }
             }
             ComponentType.Task -> {
                 val task = parsed.task ?: return@writeTransaction TrashRestoreResult.Unreadable
@@ -260,16 +345,36 @@ class TrashBin internal constructor(
         null
     }
 
+    /** A part of a series without the series: under a new UID, as the series may still come back. */
+    private suspend fun restoreAsOwnEvent(item: TrashedItemEntity, target: CollectionEntity): TrashRestoreResult? {
+        val parsed = item.parsedEvent(target) ?: return TrashRestoreResult.Unreadable
+        val uid = newUid()
+        val event = parsed.copy(uid = uid, resourceHref = target.newResourceHref(uid), sequence = 0)
+        val raw = icalCodec.serializeEvent(event, item.rawIcs)
+        localWrites.upsertLocalResource(target.href, event.resourceHref, null, ComponentType.Event, uid, raw)
+        database.eventDao().upsert(event)
+        localWrites.enqueuePut(target.href, event.resourceHref, ComponentType.Event, raw, null)
+        database.trashDao().delete(item.id)
+        return null
+    }
+
     /** Device calendars: a new provider event (new id), then the local rows. Null on success. */
     private suspend fun restoreIntoAndroidCalendar(
         item: TrashedItemEntity,
         target: CollectionEntity,
     ): TrashRestoreResult? {
         if (item.componentType != ComponentType.Event) return TrashRestoreResult.NoWritableCalendar
-        val event = icalCodec.parse(item.rawIcs, target.href, item.resourceHref, target.color)?.event
-            ?: return TrashRestoreResult.Unreadable
-        eventMutations.insertAndroidEvent(target, event.restoredColor(item)) {
+        val event = item.parsedEvent(target) ?: return TrashRestoreResult.Unreadable
+        eventMutations.insertAndroidEvent(target, event) { inserted ->
             database.trashDao().delete(item.id)
+            // The series has a new identity; dates deleted from it before follow it.
+            if (item.scope == TrashScope.All) {
+                database.trashDao().relinkSeriesParts(
+                    oldResourceHref = item.resourceHref,
+                    uid = inserted.uid,
+                    resourceHref = inserted.resourceHref,
+                )
+            }
         }
         return null
     }
@@ -345,8 +450,46 @@ internal class TrashSnapshots(
             ),
         )
 
-    private fun String?.usableIcs(): String? = this?.takeIf { it.contains("BEGIN:VCALENDAR", ignoreCase = true) }
+    /**
+     * A part of the repeating event [series]: [event] with [rawIcs] is that part as an event of its
+     * own, [part] what putting it back needs. Null when the calendar is already gone.
+     */
+    suspend fun recordSeriesPart(
+        scope: TrashScope,
+        series: EventEntity,
+        collection: CollectionEntity?,
+        occurrenceMillis: Long,
+        event: EventEntity,
+        rawIcs: String,
+        part: SeriesPart,
+    ): Long? {
+        collection ?: return null
+        return database.trashDao().insert(
+            TrashedItemEntity(
+                componentType = ComponentType.Event,
+                uid = series.uid,
+                collectionHref = collection.href,
+                accountId = collection.accountId,
+                sourceType = collection.sourceType,
+                resourceHref = series.resourceHref,
+                rawIcs = rawIcs,
+                title = event.title,
+                startMillis = event.startsAtMillis,
+                hasTime = !event.allDay,
+                collectionName = collection.displayName,
+                collectionColor = collection.color,
+                manualColor = series.manualColor,
+                deletedAtMillis = nowMillis(),
+                scope = scope,
+                occurrenceMillis = occurrenceMillis,
+                seriesJson = part.encode(),
+            ),
+        )
+    }
 }
+
+/** The cached resource when it is iCalendar data; device calendar events only have a marker. */
+internal fun String?.usableIcs(): String? = this?.takeIf { it.contains("BEGIN:VCALENDAR", ignoreCase = true) }
 
 /** The date a trashed task is listed with: its due date, else its start. */
 internal fun TaskEntity.trashStartMillis(): Long? = dueAtMillis ?: startAtMillis

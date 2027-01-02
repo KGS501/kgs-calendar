@@ -1,0 +1,8 @@
+<!-- Before Android 12 the launcher supplies clicks instead of checked changes. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_task_status"
+    android:layout_width="30dp"
+    android:layout_height="match_parent"
+    android:layout_marginEnd="6dp"
+    android:scaleType="center"
+    android:visibility="gone" />

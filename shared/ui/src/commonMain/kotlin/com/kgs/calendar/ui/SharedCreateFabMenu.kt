@@ -14,7 +14,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +48,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sqrt
+import com.kgs.calendar.ui.layout.sideCutoutPadding
 
 @Composable
 fun SharedCreateFabMenu(
@@ -60,8 +61,9 @@ fun SharedCreateFabMenu(
     onExpandedChange: (Boolean) -> Unit,
     onCreateTask: () -> Unit,
     onCreateEvent: () -> Unit,
+    /** What is right of the area the button belongs to, such as a tablet's tasks column. */
+    endInset: Dp = 0.dp,
 ) {
-    val quietInteraction = remember { MutableInteractionSource() }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val fabSize by animateDpAsState(
         targetValue = if (expanded) 62.dp else 56.dp,
@@ -104,14 +106,10 @@ fun SharedCreateFabMenu(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(
-                        interactionSource = quietInteraction,
-                        indication = null,
-                        onClick = { onExpandedChange(false) },
-                    ),
+                    .dismissArea(named = false) { onExpandedChange(false) },
             ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val center = Offset(size.width - 56.dp.toPx(), size.height - 52.dp.toPx())
+                Canvas(Modifier.fillMaxSize().sideCutoutPadding()) {
+                    val center = Offset(size.width - 56.dp.toPx() - endInset.toPx(), size.height - 52.dp.toPx())
                     val maxRadius = sqrt(size.width * size.width + size.height * size.height) * 1.08f
                     drawCircle(
                         color = overlayColor.copy(alpha = 0.54f * overlayProgress),
@@ -138,7 +136,8 @@ fun SharedCreateFabMenu(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(end = 24.dp, bottom = navBottom + 108.dp),
+                    .sideCutoutPadding()
+                    .padding(end = 24.dp + endInset, bottom = navBottom + 108.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End,
             ) {
@@ -155,7 +154,8 @@ fun SharedCreateFabMenu(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 28.dp, bottom = navBottom + 28.dp)
+                .sideCutoutPadding()
+                .padding(end = 28.dp + endInset, bottom = navBottom + 28.dp)
                 .size(fabSize)
                 .shadow(fabElevation, RoundedCornerShape(fabCorner))
                 .clip(RoundedCornerShape(fabCorner))
@@ -190,9 +190,7 @@ private fun CreateMenuButton(icon: ImageVector, text: String, onClick: () -> Uni
         label = "createMenuButtonScale",
     )
     val container = accentContainerColor()
-    // The accent container is light in both themes, so text/icon must be a dark glyph to stay
-    // legible (WarmInk/WarmBrown turn light in dark mode and disappeared into the fill).
-    val onContainer = if (container.isDark()) Color.White else Color(0xFF1C1A18)
+    val onContainer = onAccentContainerColor()
     Surface(
         onClick = onClick,
         modifier = Modifier

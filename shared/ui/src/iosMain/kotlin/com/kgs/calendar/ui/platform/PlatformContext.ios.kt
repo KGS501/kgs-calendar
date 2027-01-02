@@ -270,6 +270,8 @@ actual fun PlatformContext.systemLocale(): AppLocale = com.kgs.calendar.time.def
 
 private val dateTimePatterns = com.kgs.calendar.platform.LockedMap<String, String>()
 
+actual fun AppLocale.toCalendarLocale(): androidx.compose.material3.CalendarLocale = NSLocale(localeIdentifier = toLanguageTag())
+
 actual fun bestDateTimePattern(locale: AppLocale, skeleton: String): String =
     dateTimePatterns.getOrPut("${locale.toLanguageTag()}|$skeleton") {
         NSDateFormatter.dateFormatFromTemplate(skeleton, options = 0u, locale = platform.Foundation.NSLocale(localeIdentifier = locale.toLanguageTag())) ?: skeleton

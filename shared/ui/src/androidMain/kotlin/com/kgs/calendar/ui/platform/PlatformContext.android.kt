@@ -209,6 +209,8 @@ actual fun PlatformContext.is24HourFormat(): Boolean = android.text.format.DateF
 actual fun PlatformContext.systemLocale(): AppLocale =
     resources.configuration.locales[0] ?: java.util.Locale.getDefault()
 
+actual fun AppLocale.toCalendarLocale(): androidx.compose.material3.CalendarLocale = this
+
 actual fun bestDateTimePattern(locale: AppLocale, skeleton: String): String =
     android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
 

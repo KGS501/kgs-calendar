@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
@@ -99,6 +101,7 @@ import com.kgs.calendar.ui.labels.recurrencePart
 import com.kgs.calendar.ui.labels.toIsoUntilDate
 import com.kgs.calendar.ui.labels.toRecurrenceUntilValue
 import com.kgs.calendar.ui.labels.toReminderAmountUnit
+import com.kgs.calendar.ui.platform.dialogAboveKeyboard
 import kotlinx.coroutines.flow.map
 
 private val ReminderPresets = listOf(0, 5, 10, 15, 30, 60, 120, 1440)
@@ -142,11 +145,12 @@ fun EventIcalOption.localizedLabel(): String = when (value.uppercase()) {
 fun SharedEventEditor(
     organizerJson: String?,
     attendeesJson: String?,
+    newEmailState: MutableState<String>,
     onAttendeesJsonChange: (String?) -> Unit,
 ) {
     val organizer = remember(organizerJson) { organizerJson.toCalendarParticipant() }
     val attendees = remember(attendeesJson) { attendeesJson.toCalendarParticipants() }
-    var newEmail by remember { mutableStateOf("") }
+    var newEmail by newEmailState
     fun addParticipant() {
         val email = newEmail.trim()
         if (!email.isLikelyEmailAddress()) return
@@ -214,6 +218,7 @@ fun SharedEventEditor(
                     },
             )
             IconButton(
+                modifier = Modifier.desktopTooltip(stringResource(Res.string.add_participant)),
                 enabled = newEmail.trim().isLikelyEmailAddress(),
                 onClick = { addParticipant() },
             ) {
@@ -243,7 +248,7 @@ fun ParticipantEditorRow(
                     Text(attendee.displayName, color = WarmInk, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(attendee.email, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp).desktopTooltip(stringResource(Res.string.remove_participant))) {
                     Icon(Icons.Default.Delete, contentDescription = stringResource(Res.string.remove_participant), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                 }
             }
@@ -335,13 +340,16 @@ fun ModalEditorDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = WideDialogProperties) {
         Surface(
-            modifier = Modifier.wideDialogWidth().dialogEntrance(),
+            modifier = Modifier.wideDialogWidth().dialogAboveKeyboard().dialogEntrance(),
             shape = DialogShape,
             color = popupSurfaceColor(),
         ) {
             ProvidePopupSurface {
+                // In a low window, such as above the keyboard of a phone held sideways, all of it scrolls.
                 Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 22.dp),
+                    modifier = Modifier
+                        .fadingScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(title, color = WarmInk, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
@@ -391,7 +399,7 @@ fun CompactEditorHeaderLine(
                 Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = onAction, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onAction, modifier = Modifier.size(36.dp).desktopTooltip(actionDescription)) {
             Icon(actionIcon, contentDescription = actionDescription, tint = WarmBrown, modifier = Modifier.size(20.dp))
         }
     }
@@ -410,7 +418,7 @@ fun EditorValuePill(value: String, onClick: () -> Unit, onRemove: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(value, color = WarmInk, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
-        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp).desktopTooltip(stringResource(Res.string.delete))) {
             Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
     }
@@ -660,7 +668,7 @@ fun SettingsReminderEditor(
                     Text(reminderMinuteLabel(minutes), color = WarmInk, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
                     IconButton(
                         onClick = { onSelectedChange((selected - minutes).normalizedReminderOffsets().toSet()) },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(32.dp).desktopTooltip(stringResource(Res.string.delete)),
                     ) {
                         Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }

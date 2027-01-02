@@ -56,3 +56,27 @@ private val overdueTaskComparator =
 fun Iterable<TaskEntity>.highestOverduePriority(): Int? =
     mapNotNull { it.priority?.takeIf { priority -> priority in 1..9 } }
         .minOrNull()
+
+/** Merge by occurrence, keeping the range's version (including any recent completion).
+ * Only the presentation moves to today. Editors and toggles still receive the original task.
+ */
+fun agendaTasks(
+    dated: List<TaskEntity>,
+    scheduled: List<TaskEntity>,
+    missed: List<TaskEntity>,
+    today: LocalDate,
+    zoneId: ZoneId,
+): List<TaskEntity> = buildList {
+    val seen = HashSet<String>()
+    for (task in dated) if (seen.add(task.overdueEntryKey())) add(task)
+    for (source in listOf(scheduled, missed)) {
+        for (task in source) {
+            if (task.isOverdueTask(today, zoneId) && seen.add(task.overdueEntryKey())) add(task)
+        }
+    }
+}
+
+fun TaskEntity.agendaDisplayMillis(today: LocalDate, zoneId: ZoneId): Long? =
+    if (isOverdueTask(today, zoneId) || isOngoingOn(today, zoneId)) {
+        today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+    } else agendaSortMillis()

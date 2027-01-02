@@ -38,10 +38,16 @@ interface CollectionDao {
     @Query("DELETE FROM collections WHERE href = :href")
     suspend fun delete(href: String)
 
-    @Query("UPDATE collections SET syncToken = :syncToken, ctag = :ctag WHERE href = :href")
+    // Most syncs bring nothing new. Writing what is there already would still have all lists read again.
+    @Query(
+        """
+        UPDATE collections SET syncToken = :syncToken, ctag = :ctag
+        WHERE href = :href AND (syncToken IS NOT :syncToken OR ctag IS NOT :ctag)
+        """,
+    )
     suspend fun updateSyncMarkers(href: String, syncToken: String?, ctag: String?)
 
-    @Query("UPDATE collections SET capabilitiesJson = :capabilitiesJson WHERE href = :href")
+    @Query("UPDATE collections SET capabilitiesJson = :capabilitiesJson WHERE href = :href AND capabilitiesJson IS NOT :capabilitiesJson")
     suspend fun updateCapabilitiesJson(href: String, capabilitiesJson: String)
 
     @Query("UPDATE collections SET isEnabled = :enabled WHERE href = :href")

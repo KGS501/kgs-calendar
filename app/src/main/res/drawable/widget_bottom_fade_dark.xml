@@ -4,4 +4,7 @@
         android:angle="270"
         android:startColor="#00101923"
         android:endColor="#101923" />
+    <corners
+        android:bottomLeftRadius="@dimen/widget_bottom_fade_corner_radius"
+        android:bottomRightRadius="@dimen/widget_bottom_fade_corner_radius" />
 </shape>
