@@ -1,6 +1,27 @@
 package com.kgs.calendar.platform
 
-actual fun canonicalHttpUrlOrNull(url: String): String? = url.toHttpUrlOrNull()?.toString()
+import platform.Foundation.NSURL
+
+actual fun canonicalHttpUrlOrNull(url: String): String? {
+    val trimmed = url.trim()
+    val parts = trimmed.toHttpUrlOrNull() ?: return null
+    val normalized = parts.toString()
+    // Cross-check against NSURL (the transport parser on iOS) so origin checks never suffer a
+    // parser differential between toHttpUrlOrNull() and NSURLSession.
+    val nsUrl = NSURL.URLWithString(normalized) ?: return null
+    if (parts.username.isEmpty() && parts.password.isEmpty() && (nsUrl.user != null || nsUrl.password != null)) {
+        return null
+    }
+    val nsScheme = nsUrl.scheme?.lowercase() ?: return null
+    val nsHost = nsUrl.host?.removeSurrounding("[", "]")?.lowercase() ?: return null
+    val nsPort = nsUrl.port?.intValue ?: HttpUrlParts.defaultPort(nsScheme)
+    if (nsScheme != parts.scheme || nsPort != parts.port) return null
+    if (nsHost == parts.host) return normalized
+    // Allow NSURL's IDNA (punycode) and IPv6 canonicalization while rejecting ASCII host differentials.
+    val mayCanonicalizeHost = parts.host.any { it.code > 0x7F } || ':' in parts.host
+    if (!mayCanonicalizeHost || nsHost.isEmpty() || '@' in nsHost) return null
+    return parts.copy(host = nsHost).toString()
+}
 
 /** Second-level public suffixes common enough to matter for calendar feeds. */
 private val MULTI_PART_SUFFIXES = setOf(

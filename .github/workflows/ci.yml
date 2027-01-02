@@ -25,18 +25,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      android: ${{ steps.select.outputs.android }}
-      shared: ${{ steps.select.outputs.shared }}
+      checks: ${{ steps.select.outputs.checks }}
+      integration: ${{ steps.select.outputs.integration }}
+      release: ${{ steps.select.outputs.release }}
       ios: ${{ steps.select.outputs.ios }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Test CI selection and verification commands
-        run: python3 -m unittest discover -s tools/ci -p 'test_*.py' -v
+        run: |
+          python3 -m compileall -q tools
+          for script in tools/*.sh tools/ios/*.sh; do bash -n "$script"; done
+          python3 -m unittest discover -s tools/ci -p 'test_*.py' -v
 
       # Fast and offline, so it runs on every change instead of being a build to select.
       - name: Test Play publishing tools
         run: python3 -m unittest discover -s tools -p 'test_play_publisher.py' -v
+
+      - name: Test Microsoft Store publishing tools
+        run: python3 -m unittest discover -s tools -p 'test_microsoft_store.py' -v
 
       - name: Select affected builds
         id: select
@@ -45,50 +52,55 @@ jobs:
           CI_TARGET: ${{ inputs.target }}
         run: python3 tools/ci/select_builds.py
 
+      # These tests also run in the archive job if iOS build inputs changed.
+      - name: Test standalone Apple publishing changes
+        if: steps.select.outputs.ios_tools == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ios-tools"
+          source "$RUNNER_TEMP/ios-tools/bin/activate"
+          python3 -m pip install -r tools/ios/requirements.txt
+          python3 -m unittest discover -s tools/ios -p 'test_*.py' -v
+
   build:
     name: Android and shared checks
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.shared == 'true'
+    if: needs.changes.outputs.checks != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
-      - name: Cache Robolectric's Android jars
-        uses: actions/cache@v4
+      # Robolectric downloads its Android runtimes outside Gradle's cache.
+      - name: Cache Robolectric SDKs
+        if: contains(needs.changes.outputs.checks, 'app') || contains(needs.changes.outputs.checks, 'data')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-${{ hashFiles('tools/fetch-robolectric-jars.sh') }}
+          # The script below lists every SDK the tests use.
+          key: robolectric-${{ runner.os }}-${{ hashFiles('tools/fetch-robolectric-jars.sh') }}
 
-      - name: Fetch Robolectric's Android jars
+      - name: Fetch Robolectric SDKs
+        if: contains(needs.changes.outputs.checks, 'app') || contains(needs.changes.outputs.checks, 'data')
         run: bash tools/fetch-robolectric-jars.sh
 
-      # One Gradle invocation shares compilation work when both groups are selected.
       - name: Run selected checks
         env:
-          CHECK_ANDROID: ${{ needs.changes.outputs.android }}
-          CHECK_SHARED: ${{ needs.changes.outputs.shared }}
-        run: |
-          if [[ "$CHECK_ANDROID" == true && "$CHECK_SHARED" == true ]]; then
-            bash tools/verify-port.sh --console=plain
-          elif [[ "$CHECK_ANDROID" == true ]]; then
-            bash tools/verify-port.sh --android-only --console=plain
-          else
-            bash tools/verify-port.sh --shared-only --console=plain
-          fi
+          CI_CHECKS: ${{ needs.changes.outputs.checks }}
+          KGS_GRADLE_WORKERS: 2
+        run: bash tools/verify-port.sh --ci --console=plain
 
       - name: Upload unit test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unit-test-reports
           path: |
@@ -106,7 +118,7 @@ jobs:
       # reports because a snapshot can be a few hundred megabytes.
       - name: Upload memory snapshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-memory-snapshots
           path: "**/build/heap-dumps/*.hprof"
@@ -116,20 +128,20 @@ jobs:
   release:
     name: Android release build and lint
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       # Unsigned: this checks R8, resource shrinking and lint, and needs no release credentials.
       - name: Build minified release and run lint
@@ -137,7 +149,7 @@ jobs:
 
       - name: Upload lint and shrinker diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-diagnostics
           path: |
@@ -149,20 +161,20 @@ jobs:
   integration:
     name: Android integration suite
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.shared == 'true'
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Enable KVM for the emulator
         run: |
@@ -174,20 +186,20 @@ jobs:
       # incoming intents, reminder launches, editor recreation and the day widget's list. The UI-heavy suites stay local.
       - name: Run migration and smoke tests on an emulator
         timeout-minutes: 40
-        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          KGS_GRADLE_WORKERS: 2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            ./gradlew --no-daemon --max-workers=2 --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kgs.calendar.data.local.KgsDatabaseMigrationTest
-            ./gradlew --no-daemon --max-workers=2 --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kgs.calendar.MainActivityIntentFilterInstrumentedTest,com.kgs.calendar.reminder.ReminderLaunchInstrumentedTest,com.kgs.calendar.ui.EditorRecreationInstrumentedTest,com.kgs.calendar.widget.DayWidgetScrollInstrumentedTest
+          script: bash tools/verify-port.sh --integration-only --console=plain
 
       - name: Upload integration test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: integration-test-reports
           path: |
@@ -208,9 +220,9 @@ jobs:
       # Pin the Xcode generation supported by the current Kotlin/Native toolchain.
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
           cache: pip
@@ -222,23 +234,23 @@ jobs:
           python3 -m unittest discover -s tools/ios -p 'test_*.py' -v
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Cache Kotlin Native toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-xcode26.0.1-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
 
       # Root Gradle configuration still includes Android modules.
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           # v3 defaults to the retired "tools" package; install only what we need below.
           packages: ''
@@ -265,7 +277,7 @@ jobs:
 
       - name: Upload Apple build log
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-build-log
           path: ${{ runner.temp }}/kgs-ios-build.log
@@ -282,20 +294,20 @@ jobs:
       - name: Check selected results
         env:
           SELECTION_RESULT: ${{ needs.changes.result }}
-          LINUX_REQUIRED: ${{ needs.changes.outputs.android == 'true' || needs.changes.outputs.shared == 'true' }}
-          IOS_REQUIRED: ${{ needs.changes.outputs.ios }}
+          LINUX_REQUIRED: ${{ needs.changes.outputs.checks != '' }}
           LINUX_RESULT: ${{ needs.build.result }}
-          RELEASE_REQUIRED: ${{ needs.changes.outputs.android }}
+          RELEASE_REQUIRED: ${{ needs.changes.outputs.release }}
           RELEASE_RESULT: ${{ needs.release.result }}
+          INTEGRATION_REQUIRED: ${{ needs.changes.outputs.integration }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
+          IOS_REQUIRED: ${{ needs.changes.outputs.ios }}
           IOS_RESULT: ${{ needs.build-ios.result }}
         run: |
           [[ "$SELECTION_RESULT" == success ]] || exit 1
-          expected_linux=skipped
-          expected_ios=skipped
-          if [[ "$LINUX_REQUIRED" == true ]]; then expected_linux=success; fi
-          if [[ "$IOS_REQUIRED" == true ]]; then expected_ios=success; fi
-          expected_release=skipped
-          if [[ "$RELEASE_REQUIRED" == true ]]; then expected_release=success; fi
-          [[ "$LINUX_RESULT" == "$expected_linux" && "$IOS_RESULT" == "$expected_ios" ]]
-          [[ "$RELEASE_RESULT" == "$expected_release" && "$INTEGRATION_RESULT" == "$expected_linux" ]]
+          check_result() {
+            [[ "$1" == true && "$2" == success || "$1" == false && "$2" == skipped ]]
+          }
+          check_result "$LINUX_REQUIRED" "$LINUX_RESULT"
+          check_result "$RELEASE_REQUIRED" "$RELEASE_RESULT"
+          check_result "$INTEGRATION_REQUIRED" "$INTEGRATION_RESULT"
+          check_result "$IOS_REQUIRED" "$IOS_RESULT"

@@ -52,21 +52,25 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
      */
     internal fun expandEntries(master: EventEntity, rangeStartMillis: Long, rangeEndMillis: Long): List<RecurrenceEntry> {
         val overrides = RecurrenceOverrideCodec.decodeEvents(master.recurrenceOverridesJson)
+            .take(MAX_OVERRIDES_PER_SERIES)
         val zone = master.seriesZone()
         val following = overrides.filter { it.thisAndFuture }.sortedBy { it.recurrenceIdMillis }
         // A RANGE exception can bring occurrences into the window from outside of it.
+        // Clamp widening so a hostile THISANDFUTURE shift cannot expand a multi-millennium window.
         val shifts = following.map { it.startsAtMillis - it.recurrenceIdMillis }
+        val maxForwardShift = (shifts.maxOrNull() ?: 0L).coerceIn(0L, MAX_RANGE_SHIFT_MILLIS)
+        val maxBackwardShift = (shifts.minOrNull() ?: 0L).coerceIn(-MAX_RANGE_SHIFT_MILLIS, 0L)
         // A local day can be longer than the master's day. Include candidates across
         // clock changes, then check their actual local end below. A RANGE change may
         // also lengthen later occurrences without moving their start.
         val durationGrowth = following.maxOfOrNull {
             (it.endsAtMillis - it.startsAtMillis) - (master.endsAtMillis - master.startsAtMillis)
-        }?.coerceAtLeast(0L) ?: 0L
+        }?.coerceIn(0L, MAX_RANGE_SHIFT_MILLIS) ?: 0L
         val padding = if (master.allDay || following.isNotEmpty()) DAY_MILLIS else 0L
         val originals = originalOccurrences(
             master,
-            rangeStartMillis - (shifts.maxOrNull() ?: 0L).coerceAtLeast(0L) - durationGrowth - padding,
-            rangeEndMillis - (shifts.minOrNull() ?: 0L).coerceAtMost(0L) + if (following.isEmpty()) 0L else padding,
+            rangeStartMillis - maxForwardShift - durationGrowth - padding,
+            rangeEndMillis - maxBackwardShift + if (following.isEmpty()) 0L else padding,
         ).distinctBy { it.startsAtMillis }
         val exact = overrides.associateBy { it.recurrenceIdMillis }
         val entries = originals.mapNotNull { occurrence ->
@@ -81,14 +85,10 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             }
         }
         val listed = originals.mapTo(HashSet()) { it.startsAtMillis }
-        val detached = overrides
+        val detachedCandidates = overrides
             .filter { it.recurrenceIdMillis !in listed && !it.isCancelled() }
             .filter { intersects(it.startsAtMillis, it.endsAtMillis, rangeStartMillis, rangeEndMillis) }
-            .mapNotNull { override ->
-                val original = originalOccurrences(master, override.recurrenceIdMillis - 1, override.recurrenceIdMillis + 1)
-                    .firstOrNull { it.startsAtMillis == override.recurrenceIdMillis }
-                original?.let { RecurrenceEntry(override.recurrenceIdMillis, override.applyTo(it)) }
-            }
+        val detached = resolveDetachedOverrides(master, detachedCandidates)
         return (entries + detached)
             .filter { intersects(it.occurrence.startsAtMillis, it.occurrence.endsAtMillis, rangeStartMillis, rangeEndMillis) }
             .sortedBy { it.occurrence.startsAtMillis }
@@ -121,6 +121,59 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             ?: original
     }
 
+    private class DetachedBudget(
+        var remainingIterations: Int = MAX_ITERATIONS,
+        var remainingLookups: Int = MAX_DETACHED_LOOKUPS,
+        var rruleBudgetExhausted: Boolean = false,
+    )
+
+    private fun resolveDetachedOverrides(
+        master: EventEntity,
+        candidates: List<EventRecurrenceOverride>,
+    ): List<RecurrenceEntry> {
+        if (candidates.isEmpty()) return emptyList()
+        val sorted = candidates.sortedBy { it.recurrenceIdMillis }
+        val maxClusterSpan = detachedClusterSpanMillis(master)
+        val clusters = mutableListOf<MutableList<EventRecurrenceOverride>>()
+        for (override in sorted) {
+            val current = clusters.lastOrNull()
+            if (current != null) {
+                val span = override.recurrenceIdMillis - current.first().recurrenceIdMillis
+                if (span in 0L..maxClusterSpan) {
+                    current += override
+                    continue
+                }
+            }
+            clusters += mutableListOf(override)
+        }
+        val budget = DetachedBudget()
+        val out = ArrayList<RecurrenceEntry>(candidates.size)
+        for (cluster in clusters) {
+            if (budget.remainingLookups <= 0 || budget.remainingIterations <= 0 || budget.rruleBudgetExhausted) break
+            budget.remainingLookups--
+            val minId = cluster.first().recurrenceIdMillis
+            val maxId = cluster.last().recurrenceIdMillis
+            val clusterStart = if (minId > Long.MIN_VALUE) minId - 1 else minId
+            val clusterEnd = if (maxId < Long.MAX_VALUE) maxId + 1 else maxId
+            val byStart = originalOccurrences(master, clusterStart, clusterEnd, budget)
+                .associateBy { it.startsAtMillis }
+            for (override in cluster) {
+                val original = byStart[override.recurrenceIdMillis] ?: continue
+                out += RecurrenceEntry(override.recurrenceIdMillis, override.applyTo(original))
+            }
+        }
+        return out
+    }
+
+    private fun detachedClusterSpanMillis(master: EventEntity): Long {
+        val rule = master.recurrenceRule?.takeIf { it.isNotBlank() } ?: return Long.MAX_VALUE / 2
+        val parts = parseRrule(rule)
+        val freq = parts["FREQ"]?.uppercase()
+        val singleOccurrencePerDay = freq in setOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY") &&
+            parts.keys.none { it in setOf("BYHOUR", "BYMINUTE", "BYSECOND") }
+        return if (singleOccurrencePerDay) MAX_RANGE_SHIFT_MILLIS else DAY_MILLIS
+    }
+
     private fun EventRecurrenceOverride.isCancelled(): Boolean = status.equals("CANCELLED", ignoreCase = true)
 
     /** The occurrence moves as far on the clock as the exception that starts its range. */
@@ -136,7 +189,12 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         timezoneId?.let { runCatching { zoneOf(it) }.getOrNull() } ?: zoneId
 
     /** The series without its exceptions; ones starting outside the range may be included. */
-    private fun originalOccurrences(master: EventEntity, rangeStartMillis: Long, rangeEndMillis: Long): List<EventEntity> {
+    private fun originalOccurrences(
+        master: EventEntity,
+        rangeStartMillis: Long,
+        rangeEndMillis: Long,
+        detachedBudget: DetachedBudget? = null,
+    ): List<EventEntity> {
         val rule = master.recurrenceRule?.takeIf { it.isNotBlank() }
         val eventZone = master.seriesZone()
         if (rule == null) {
@@ -153,13 +211,14 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         }
         val parts = parseRrule(rule)
         val freq = parts["FREQ"]?.uppercase() ?: return masterIfInRange(master, rangeStartMillis, rangeEndMillis)
-        val interval = parts["INTERVAL"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-        val count = parts["COUNT"]?.toIntOrNull()
+        val rawInterval = parts["INTERVAL"]?.removePrefix("+")?.toLongOrNull()
+        val interval = rawInterval?.takeIf { it in 1L..MAX_MANUAL_INTERVAL.toLong() }?.toInt() ?: 1
+        val count = parts["COUNT"]?.removePrefix("+")?.toLongOrNull()?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt()
         val until = parts["UNTIL"]?.let { parseUntil(it, eventZone) }
         val wkst = parts["WKST"]?.let { dayCode(it) } ?: DayOfWeek.MONDAY
-        val byDay = parts["BYDAY"]?.split(",")?.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() } }.orEmpty()
-        val byMonthDay = parts["BYMONTHDAY"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
-        val byMonth = parts["BYMONTH"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
+        val byDay = parts["BYDAY"]?.splitToSequence(",")?.mapNotNull { it.trim().uppercase().takeIf { s -> s.isNotEmpty() } }?.distinct()?.toList().orEmpty()
+        val byMonthDay = parts["BYMONTHDAY"]?.splitToSequence(",")?.mapNotNull { it.trim().removePrefix("+").toIntOrNull() }?.distinct()?.toList().orEmpty()
+        val byMonth = parts["BYMONTH"]?.splitToSequence(",")?.mapNotNull { it.trim().removePrefix("+").toIntOrNull() }?.distinct()?.toList().orEmpty()
 
         val exDates = master.exDatesCsv
             ?.split(',')
@@ -193,9 +252,10 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             exDatesAsLocalDate = exDatesAsLocalDate,
             zone = eventZone,
             out = out,
+            maxIterations = detachedBudget?.remainingIterations ?: MAX_ITERATIONS,
         )
 
-        if (canExpandManually(freq, parts, byDay, byMonthDay, byMonth)) {
+        if (canExpandManually(freq, parts, rawInterval, byDay, byMonthDay, byMonth)) {
             runCatching {
                 when (freq) {
                     "DAILY" -> expandDaily(masterDate, masterTime, interval, state)
@@ -210,6 +270,10 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
                 out.clear()
                 out.addAll(masterIfInRange(master, rangeStartMillis, rangeEndMillis))
             }
+            if (detachedBudget != null) {
+                val spent = maxOf(state.iterations, state.periodSteps)
+                detachedBudget.remainingIterations = (detachedBudget.remainingIterations - spent).coerceAtLeast(0)
+            }
         } else {
             val standardsExpansion = expandRuleWithIcal4j(
                 master = master,
@@ -223,6 +287,7 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             if (standardsExpansion != null) {
                 out += standardsExpansion
             } else {
+                detachedBudget?.rruleBudgetExhausted = true
                 out.addAll(masterIfInRange(master, rangeStartMillis, rangeEndMillis))
             }
         }
@@ -274,6 +339,7 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
     private fun canExpandManually(
         freq: String,
         parts: Map<String, String>,
+        rawInterval: Long?,
         byDay: List<String>,
         byMonthDay: List<Int>,
         byMonth: List<Int>,
@@ -281,11 +347,25 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         if (freq !in setOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY")) return false
         val supportedKeys = setOf("FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY", "BYMONTH")
         if (parts.keys.any { it !in supportedKeys }) return false
+        if (parts.containsKey("INTERVAL") && (rawInterval == null || rawInterval !in 1L..MAX_MANUAL_INTERVAL.toLong())) {
+            return false
+        }
+        if (parts["BYMONTHDAY"]?.isNotBlank() == true && byMonthDay.isEmpty()) return false
+        if (byMonthDay.any { it !in -31..31 || it == 0 }) return false
+        if (parts["BYMONTH"]?.isNotBlank() == true && byMonth.isEmpty()) return false
+        if (byMonth.any { it !in 1..12 }) return false
+        if (parts["BYDAY"]?.isNotBlank() == true && byDay.isEmpty()) return false
         return when (freq) {
             "DAILY" -> byDay.isEmpty() && byMonthDay.isEmpty() && byMonth.isEmpty()
-            "WEEKLY" -> byMonthDay.isEmpty() && byMonth.isEmpty() && byDay.all { parseByDay(it)?.first == null }
+            "WEEKLY" -> byMonthDay.isEmpty() && byMonth.isEmpty() && byDay.all {
+                val (ord, _) = parseByDay(it) ?: return@all false
+                ord == null
+            }
             // Both BY parts intersect (RFC 5545 3.3.10); the standards expansion handles that.
-            "MONTHLY" -> byMonth.isEmpty() && (byMonthDay.isEmpty() || byDay.isEmpty()) && byDay.all { parseByDay(it) != null }
+            "MONTHLY" -> byMonth.isEmpty() && (byMonthDay.isEmpty() || byDay.isEmpty()) && byDay.all {
+                val (ord, _) = parseByDay(it) ?: return@all false
+                ord == null || (ord in -5..5 && ord != 0)
+            }
             "YEARLY" -> byDay.isEmpty() && byMonthDay.isEmpty() && byMonth.isEmpty()
             else -> false
         }
@@ -305,9 +385,11 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         val exDatesAsLocalDate: Set<LocalDate>,
         val zone: ZoneId,
         val out: MutableList<EventEntity>,
+        val maxIterations: Int = MAX_ITERATIONS,
     ) {
         var emitted: Int = 0
         var iterations: Int = 0
+        var periodSteps: Int = 0
 
         /** The earliest start that still reaches into the range: fast-forwards stop here, not at its start. */
         val searchStart: Long get() = rangeStart - duration
@@ -315,7 +397,7 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
 
     /** Returns false to signal the outer loop must stop (count/until exhausted or safety cap). */
     private fun emitAt(startLdt: LocalDateTime, zone: ZoneId, state: EmitState): Boolean {
-        if (++state.iterations > MAX_ITERATIONS) return false
+        if (++state.iterations > state.maxIterations) return false
         val startMillis = startLdt.atZone(zone).toInstant().toEpochMilli()
         if (state.until != null && startMillis > state.until) return false
         if (state.count != null && state.emitted >= state.count) return false
@@ -365,9 +447,12 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             }
         }
         while (true) {
+            if (++state.periodSteps > state.maxIterations) return
+            if (cursor.year > MAX_YEAR) return
             val ldt = cursor.atTime(masterTime)
             val millis = ldt.atZone(state.zone).toInstant().toEpochMilli()
             if (millis >= state.rangeEnd) return
+            if (state.until != null && millis > state.until) return
             if (!emitAt(ldt, state.zone, state)) return
             cursor = cursor.plusDays(interval.toLong())
         }
@@ -397,6 +482,11 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             }
         }
         while (true) {
+            if (++state.periodSteps > state.maxIterations) return
+            if (weekStart.year > MAX_YEAR) return
+            val weekStartMillis = weekStart.atTime(masterTime).atZone(state.zone).toInstant().toEpochMilli()
+            if (weekStartMillis >= state.rangeEnd) return
+            if (state.until != null && weekStartMillis > state.until) return
             for (dow in daysOfWeek) {
                 val date = weekStart.plusDays(offsetFromWeekStart(dow, wkst).toLong())
                 if (date.isBefore(masterDate)) continue
@@ -428,8 +518,12 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             }
         }
         while (true) {
+            if (++state.periodSteps > state.maxIterations) return
+            if (cursor.year > MAX_YEAR) return
             // A month can yield nothing (BYMONTHDAY=31), so no occurrence is guaranteed to end this.
-            if (cursor.atTime(masterTime).atZone(state.zone).toInstant().toEpochMilli() >= state.rangeEnd) return
+            val cursorMillis = cursor.atTime(masterTime).atZone(state.zone).toInstant().toEpochMilli()
+            if (cursorMillis >= state.rangeEnd) return
+            if (state.until != null && cursorMillis > state.until) return
             if (byMonth.isEmpty() || cursor.monthValue in byMonth) {
                 val dates = monthlyDatesFor(cursor, masterDate, byMonthDay, byDayRaw)
                 for (date in dates) {
@@ -463,7 +557,11 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
             }
         }
         while (true) {
-            if (cursor.atTime(masterTime).atZone(state.zone).toInstant().toEpochMilli() >= state.rangeEnd) return
+            if (++state.periodSteps > state.maxIterations) return
+            if (cursor.year > MAX_YEAR) return
+            val cursorMillis = cursor.atTime(masterTime).atZone(state.zone).toInstant().toEpochMilli()
+            if (cursorMillis >= state.rangeEnd) return
+            if (state.until != null && cursorMillis > state.until) return
             val months = if (byMonth.isNotEmpty()) byMonth else listOf(masterDate.monthValue)
             for (m in months.sorted()) {
                 val monthStart = LocalDate.of(cursor.year, monthOf(m), 1)
@@ -519,10 +617,12 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
 
     private fun parseByDay(raw: String): Pair<Int?, DayOfWeek>? {
         val token = raw.trim().uppercase().ifEmpty { return null }
-        val day = dayCode(token) ?: return null
-        if (token.length <= 2) return null to day
-        val prefix = token.dropLast(2)
-        val ordinal = prefix.toIntOrNull() ?: return null to day
+        if (token.length < 2) return null
+        val day = dayCode(token.takeLast(2)) ?: return null
+        if (token.length == 2) return null to day
+        val prefix = token.dropLast(2).removePrefix("+")
+        val ordinal = prefix.toIntOrNull() ?: return null
+        if (ordinal == 0) return null
         return ordinal to day
     }
 
@@ -580,7 +680,12 @@ class RecurrenceExpander(private val fixedZoneId: ZoneId? = null) {
         private val DATE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
         private const val HOUR_MILLIS = 60L * 60L * 1000L
         private const val DAY_MILLIS = 24L * HOUR_MILLIS
+        private const val MAX_RANGE_SHIFT_MILLIS = 10L * 366L * DAY_MILLIS
         // Safety cap; far above realistic occurrence counts within any UI window.
         private const val MAX_ITERATIONS = 20000
+        private const val MAX_MANUAL_INTERVAL = 10_000
+        private const val MAX_OVERRIDES_PER_SERIES = 2_000
+        private const val MAX_DETACHED_LOOKUPS = 16
+        private const val MAX_YEAR = 9_000
     }
 }

@@ -64,11 +64,10 @@ class CalendarTrashActionsTest {
     }
 
     /** Waits in wall-clock time for the exact state an assertion depends on. */
-    private fun awaitState(predicate: (TrashUiState) -> Boolean): TrashUiState = runBlocking {
+    private suspend fun awaitState(predicate: (TrashUiState) -> Boolean): TrashUiState =
         withTimeout(30_000) { actions.state.first(predicate) }
-    }
 
-    private fun awaitCondition(condition: () -> Boolean) = runBlocking {
+    private suspend fun awaitCondition(condition: () -> Boolean) {
         withTimeout(30_000) {
             while (!condition()) kotlinx.coroutines.delay(20)
         }
@@ -80,7 +79,6 @@ class CalendarTrashActionsTest {
         repository.createEvent(eventPayload("Older", day))
         repository.createTask(taskPayload("Newer"))
         repository.deleteEvent(harness.eventsIn(LOCAL_COLLECTION).single().uid)
-        Thread.sleep(5)
         repository.deleteTask(harness.tasksIn(LOCAL_COLLECTION).single().uid)
 
         val listed = awaitState { it.items.size == 2 }
@@ -238,13 +236,13 @@ class CalendarTrashActionsTest {
     }
 
     /** A Nextcloud account with one event deleted in its web UI, listed in the trash. */
-    private fun serverTrashItem(): TrashedItemEntity = runBlocking {
+    private suspend fun serverTrashItem(): TrashedItemEntity {
         val server = harness.server
         server.trashBinEnabled = true
         val href = server.putRemote(server.eventsHref, "kickoff.ics", SampleIcs.event("remote-event", "Kickoff"))
         harness.addSyncedCalDavAccount()
         server.trashRemote(href)
         assertTrue(repository.refreshTrash())
-        awaitState { it.items.size == 1 }.items.single()
+        return awaitState { it.items.size == 1 }.items.single()
     }
 }

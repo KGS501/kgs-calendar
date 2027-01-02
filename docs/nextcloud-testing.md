@@ -1,6 +1,7 @@
 # Nextcloud integration testing
 
-Run from the repository root with Docker available:
+The normal offline test tasks exclude live tests. The runner uses the repository Gradle
+wrapper and requires JDK 17, Android SDK 36 and Docker. Run it from the repository root.
 
 ```sh
 python3 tools/test_nextcloud.py
@@ -12,8 +13,7 @@ The runner uses a disposable `nextcloud:34.0.0-apache` container.
 `--image nextcloud:<version>-apache` selects another server version when testing upgrades.
 Docker must be available to the current user, directly or through non-interactive sudo.
 Do not run another Gradle invocation concurrently.
-The runner forces test execution for each new server instead of accepting cached
-test results; compilation caches remain enabled.
+Each new server gets a fresh test run. Gradle can still reuse compiled code.
 
 The server binds only to a random loopback port, has generated temporary credentials,
 and is limited to one CPU and 1 GiB RAM. SQLite is sufficient for these small protocol

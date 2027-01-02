@@ -34,6 +34,7 @@ import com.kgs.calendar.domain.model.ComponentType
 import com.kgs.calendar.domain.model.EventEditPayload
 import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.domain.model.ParticipantJson
+import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.model.normalizedReminderOffsets
 import com.kgs.calendar.domain.source.isAndroidProviderCollection
 import com.kgs.calendar.domain.source.isLocalCollectionHref
@@ -60,10 +61,25 @@ class EventMutations internal constructor(
     private val zoneId: ZoneId get() = fixedZoneId.orDeviceZone()
     private val expander = RecurrenceExpander(fixedZoneId)
 
-    private suspend fun writableEventCollectionOrNull(requestedHref: String?): CollectionEntity? =
-        requestedHref?.let { database.collectionDao().get(it) }
-            ?.takeUnless { !it.supportsEvents || it.isReadOnlyCollection() || !it.canCreateResources() }
-            ?: database.collectionDao().eventCollections().firstOrNull { !it.isReadOnlyCollection() && it.canCreateResources() }
+    private suspend fun writableEventCollectionOrNull(requestedHref: String?): CollectionEntity? {
+        if (requestedHref == null) {
+            return database.collectionDao().eventCollections()
+                .firstOrNull { !it.isReadOnlyCollection() && it.canCreateResources() }
+        }
+        val requested = database.collectionDao().get(requestedHref) ?: return null
+        if (requested.sourceType == SourceType.ReadOnlyUrl) {
+            // Subscribed URL feeds never accept writes; fall back only to the private on-device
+            // local calendar so nothing is silently uploaded to a remote account.
+            return database.collectionDao().eventCollections()
+                .firstOrNull { it.sourceType == SourceType.Local && !it.isReadOnlyCollection() && it.canCreateResources() }
+        }
+        if (requested.isReadOnlyCollection() || !requested.canCreateResources()) return null
+        if (requested.supportsEvents) return requested
+        // Stay strictly within the same account if the caller passed a writable non-event collection
+        // (e.g. a task list); never silently redirect across accounts.
+        return database.collectionDao().eventCollections()
+            .firstOrNull { it.accountId == requested.accountId && !it.isReadOnlyCollection() && it.canCreateResources() }
+    }
 
     suspend fun createEvent(payload: EventEditPayload) {
         val collection = writableEventCollectionOrNull(payload.collectionHref)
@@ -122,21 +138,28 @@ class EventMutations internal constructor(
         val resource = database.resourceDao().get(existing.resourceHref)
         val existingCollection = database.collectionDao().get(existing.collectionHref)
             ?: error("Calendar not found.")
-        val targetCollection = payload.collectionHref?.let { database.collectionDao().get(it) }
-            ?: database.collectionDao().get(existing.collectionHref)
-            ?: error("Calendar not found.")
+        if (existingCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
+        val targetCollection = payload.collectionHref?.let {
+            database.collectionDao().get(it) ?: error("Calendar not found.")
+        } ?: existingCollection
         if (targetCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
-        if (targetCollection.href != existing.collectionHref && !targetCollection.supportsEvents) error("This calendar cannot hold events.")
         val moved = targetCollection.href != existing.collectionHref
+        if (moved && !targetCollection.supportsEvents) error("This calendar cannot hold events.")
+        if (moved && !existingCollection.canDeleteResources()) error("Items cannot be removed from this calendar.")
+        if (moved && !targetCollection.canCreateResources()) error("Items cannot be added to this calendar.")
         val targetIsAndroid = targetCollection.isAndroidProviderCollection()
         val existingIsAndroid = existingCollection.isAndroidProviderCollection()
+        val uidCollision = moved && !targetIsAndroid &&
+            database.eventDao().byUidInCollection(targetCollection.href, existing.uid) != null
+        val targetUid = if (uidCollision) newUid() else existing.uid
         val resourceHref = when {
             targetIsAndroid -> existing.resourceHref
-            moved -> targetCollection.newResourceHref(existing.uid)
+            moved -> freeResourceHref(targetCollection, targetUid)
             else -> existing.resourceHref
         }
         val (start, end) = payload.timeSpanMillis()
         val updated = existing.withExceptionsFollowing(existing.copy(
+            uid = targetUid,
             collectionHref = targetCollection.href,
             resourceHref = resourceHref,
             title = payload.title.ifBlank { "Untitled event" },
@@ -246,14 +269,18 @@ class EventMutations internal constructor(
             updateEvent(uid, payload)
             return
         }
-        if (localWrites.isReadOnlyCollectionHref(existing.collectionHref)) error("Read-only calendars cannot be edited.")
-        val targetCollection = payload.collectionHref?.let { database.collectionDao().get(it) }
-            ?: database.collectionDao().get(existing.collectionHref)
+        val existingCollection = database.collectionDao().get(existing.collectionHref)
             ?: error("Calendar not found.")
+        if (existingCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
+        val targetCollection = payload.collectionHref?.let {
+            database.collectionDao().get(it) ?: error("Calendar not found.")
+        } ?: existingCollection
+        if (targetCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
         if (targetCollection.href != existing.collectionHref && !targetCollection.supportsEvents) error("This calendar cannot hold events.")
         if (targetCollection.href != existing.collectionHref || targetCollection.isAndroidProviderCollection()) {
+            if (!targetCollection.canCreateResources()) error("Items cannot be added to this calendar.")
             deleteEventOccurrence(uid, occurrenceStartMillis, moveToTrash = false)
-            createEvent(payload.copy(recurrenceRule = null))
+            createEvent(payload.copy(collectionHref = targetCollection.href, recurrenceRule = null))
             return
         }
         val resource = database.resourceDao().get(existing.resourceHref)
@@ -309,8 +336,17 @@ class EventMutations internal constructor(
                 updateEvent(uid, payload)
                 return@localWriteUnit
             }
+            val existingCollection = database.collectionDao().get(existing.collectionHref)
+                ?: error("Calendar not found.")
+            if (existingCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
+            val targetCollection = payload.collectionHref?.let {
+                database.collectionDao().get(it) ?: error("Calendar not found.")
+            } ?: existingCollection
+            if (targetCollection.isReadOnlyCollection()) error("Read-only calendars cannot be edited.")
+            if (!targetCollection.supportsEvents) error("This calendar cannot hold events.")
+            if (!targetCollection.canCreateResources()) error("Items cannot be added to this calendar.")
             deleteEventFollowing(uid, occurrenceStartMillis, moveToTrash = false)
-            createEvent(payload)
+            createEvent(payload.copy(collectionHref = targetCollection.href))
         }
     }
 
@@ -807,6 +843,24 @@ class EventMutations internal constructor(
             allDay = eventWithExDate.allDay,
         )
         storeAndroidEvent(eventWithExDate.sanitizedFor(collection), eventId)
+    }
+
+    private suspend fun freeResourceHref(collection: CollectionEntity, uid: String): String {
+        val preferred = collection.newResourceHref(uid)
+        if (database.resourceDao().get(preferred) == null &&
+            database.eventDao().byResource(preferred) == null &&
+            database.taskDao().byResource(preferred) == null
+        ) {
+            return preferred
+        }
+        var candidate = collection.newResourceHref(newUid())
+        while (database.resourceDao().get(candidate) != null ||
+            database.eventDao().byResource(candidate) != null ||
+            database.taskDao().byResource(candidate) != null
+        ) {
+            candidate = collection.newResourceHref(newUid())
+        }
+        return candidate
     }
 
     private companion object {

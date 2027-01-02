@@ -1,13 +1,11 @@
 package com.kgs.calendar.widget
 
-import com.kgs.calendar.data.settings.WidgetWeekSpan
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import com.kgs.calendar.KgsCalendarApplication
-import com.kgs.calendar.widget.model.MonthCommand
 import com.kgs.calendar.widget.update.WidgetUpdateCause
 import com.kgs.calendar.widget.update.WidgetTarget
 import com.kgs.calendar.widget.update.WidgetDayRollover
@@ -56,7 +54,7 @@ abstract class KgsWidgetProvider(
             try {
                 if (KgsWidgetKind.entries.none(scheduler::installed)) WidgetDayRollover.cancel(context)
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
@@ -77,92 +75,19 @@ abstract class KgsWidgetProvider(
                     state.bitmapUris.clear(id)
                 }
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
         super.onDeleted(context, appWidgetIds)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val widgets = widgetDependencies(context)
-        if (intent.action?.startsWith("com.kgs.calendar.widget.") == true) {
-            WidgetLog.d(context, "Received widget action ${intent.action}")
-        }
+        // Internal widget actions (navigation, sort, all-day toggle, manual refresh) are handled
+        // exclusively by the non-exported KgsWidgetActionReceiver; this exported AppWidgetProvider
+        // only processes standard AppWidget and system configuration broadcasts.
         when (intent.action) {
-            ACTION_MONTH_PREVIOUS,
-            ACTION_MONTH_NEXT,
-            ACTION_MONTH_TODAY -> {
-                val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                if ((kind == KgsWidgetKind.Month || kind == KgsWidgetKind.Multi) && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val command = when (intent.action) {
-                        ACTION_MONTH_PREVIOUS -> MonthCommand.Previous
-                        ACTION_MONTH_NEXT -> MonthCommand.Next
-                        else -> MonthCommand.Today
-                    }
-                    val span = WidgetWeekSpan.fromWeeks(intent.getIntExtra(EXTRA_WEEK_COUNT, 0))
-                    navigate(widgets, appWidgetId) { widgets.state.month.apply(appWidgetId, command, span = span) }
-                } else {
-                    super.onReceive(context, intent)
-                }
-            }
-
-            ACTION_DAY_PREVIOUS,
-            ACTION_DAY_NEXT,
-            ACTION_DAY_TODAY -> {
-                val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                if (kind == KgsWidgetKind.Day && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    navigate(widgets, appWidgetId) {
-                        if (intent.action == ACTION_DAY_TODAY) widgets.state.day.resetToToday(appWidgetId)
-                        else widgets.state.day.offset(appWidgetId, if (intent.action == ACTION_DAY_PREVIOUS) -1 else 1)
-                    }
-                } else {
-                    super.onReceive(context, intent)
-                }
-            }
-
-            ACTION_DAY_TOGGLE_ALL_DAY -> {
-                val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                if (kind == KgsWidgetKind.Day && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    navigate(widgets, appWidgetId) {
-                        val day = widgets.state.day
-                        day.setAllDayExpanded(appWidgetId, !day.isAllDayExpanded(appWidgetId))
-                    }
-                } else {
-                    super.onReceive(context, intent)
-                }
-            }
-
-            ACTION_TASKS_SORT_NEXT -> {
-                if (kind == KgsWidgetKind.Tasks) {
-                    val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                    val pending = goAsync()
-                    widgets.scheduler.navigation.submit { release ->
-                        try {
-                            widgets.cycleTasksSort()
-                            release()
-                            if (id > 0) widgets.scheduler.updateAndAwait(kind, intArrayOf(id), WidgetUpdateCause.Interaction)
-                            // The shared settings observer updates the remaining instances.
-                        } finally {
-                            pending.finish()
-                        }
-                    }
-                } else {
-                    super.onReceive(context, intent)
-                }
-            }
-
-            ACTION_REFRESH -> {
-                val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                updateAsync(
-                    widgets = widgets,
-                    appWidgetIds = appWidgetId
-                        .takeIf { it != AppWidgetManager.INVALID_APPWIDGET_ID }
-                        ?.let { intArrayOf(it) },
-                    cause = WidgetUpdateCause.Manual,
-                )
-            }
-
             Intent.ACTION_CONFIGURATION_CHANGED -> {
+                val widgets = widgetDependencies(context)
                 updateAsync(
                     widgets = widgets,
                     forceFullDayUpdate = kind == KgsWidgetKind.Day,
@@ -171,6 +96,7 @@ abstract class KgsWidgetProvider(
             }
 
             AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
+                val widgets = widgetDependencies(context)
                 widgets.scheduler.presenceChanged(kind)
                 updateAsync(
                     widgets = widgets,
@@ -182,13 +108,14 @@ abstract class KgsWidgetProvider(
             AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED -> {
                 val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    val widgets = widgetDependencies(context)
                     val pending = goAsync()
                     widgets.scheduler.update(
                         kind,
                         intArrayOf(appWidgetId),
                         debounceMillis = if (kind == KgsWidgetKind.Month) WIDGET_MONTH_RESIZE_DEBOUNCE_MS else 160,
                         cause = WidgetUpdateCause.Resize,
-                        onCompletion = pending::finish,
+                        onCompletion = { pending?.finish() },
                     )
                 } else {
                     super.onReceive(context, intent)
@@ -196,21 +123,6 @@ abstract class KgsWidgetProvider(
             }
 
             else -> super.onReceive(context, intent)
-        }
-    }
-
-    private fun navigate(widgets: WidgetDependencies, id: Int, change: () -> Unit) {
-        val pending = goAsync()
-        widgets.scheduler.navigation.submit {
-            try {
-                change()
-                widgets.returnToToday.onTap()
-                widgets.scheduler.update(kind, intArrayOf(id), cause = WidgetUpdateCause.Navigation, onCompletion = pending::finish)
-            } catch (error: Exception) {
-                android.util.Log.e(TAG, "Widget navigation failed", error)
-                pending.finish()
-                widgets.scheduler.refresh.retry()
-            }
         }
     }
 
@@ -226,7 +138,7 @@ abstract class KgsWidgetProvider(
             appWidgetIds = appWidgetIds,
             forceFullDayUpdate = forceFullDayUpdate,
             cause = cause,
-            onCompletion = pendingResult::finish,
+            onCompletion = { pendingResult?.finish() },
         )
     }
 

@@ -762,9 +762,14 @@ class CalendarViewModelTest {
         harness.repository.ensureLocalCalendar()
         val viewModel = viewModel()
 
-        val adopted = viewModel.awaitState { state -> state.accounts.singleOrNull { it.id == "local" }?.displayName == "Named in the sidebar" }
+        // Room publishes the rename before DataStore removes the old sidebar override.
+        // Wait for both updates on the view model's existing subscription.
+        val adopted = viewModel.awaitState { state ->
+            state.accounts.singleOrNull { it.id == "local" }?.displayName == "Named in the sidebar" &&
+                state.calendarGroupSettings.names.isEmpty()
+        }
         assertEquals("Named in the sidebar", adopted.calendarGroups.single { it.key == "local" }.name)
-        withContext(Dispatchers.Default) { withTimeout(30_000) { settingsStore.calendarGroupSettings.first { it.names.isEmpty() } } }
+        assertTrue(settingsStore.calendarGroupSettings.first().names.isEmpty())
 
         // Renaming the group from the sidebar renames the source shown in the settings.
         viewModel.sources.renameGroup("local", "Home")

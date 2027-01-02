@@ -2,6 +2,7 @@ package com.kgs.calendar.json
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -31,5 +32,25 @@ class JsonTest {
         assertNull(o.optJSONObject("s"))
         assertEquals("""{"s":"t","i":"42","l":12345678901,"b":"TRUE","n":null,"o":{"x":[1,2]}}""", o.toString())
         assertEquals("é\u0001", JSONObject("""{"u":"é\u0001"}""").getString("u"))
+    }
+
+    @Test
+    fun enforcesMaximumNestingDepth() {
+        val validArray = "[".repeat(64) + "]".repeat(64)
+        assertEquals(1, JSONArray(validArray).length())
+        val tooDeepArray = "[".repeat(65) + "]".repeat(65)
+        assertFailsWith<JSONException> { JSONArray(tooDeepArray) }
+
+        val validObject = "{\"a\":".repeat(64) + "1" + "}".repeat(64)
+        assertTrue(JSONObject(validObject).has("a"))
+        val tooDeepObject = "{\"a\":".repeat(65) + "1" + "}".repeat(65)
+        assertFailsWith<JSONException> { JSONObject(tooDeepObject) }
+    }
+
+    @Test
+    fun rejectsMalformedUnicodeEscapesWithJsonException() {
+        assertFailsWith<JSONException> { JSONObject("""{"u":"\uZZZZ"}""") }
+        assertFailsWith<JSONException> { JSONObject("""{"u":"\u+041"}""") }
+        assertFailsWith<JSONException> { JSONObject("""{"u":"\u-041"}""") }
     }
 }

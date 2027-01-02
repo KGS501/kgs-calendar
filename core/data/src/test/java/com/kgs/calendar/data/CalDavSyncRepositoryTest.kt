@@ -158,6 +158,24 @@ class CalDavSyncRepositoryTest {
     }
 
     @Test
+    fun incrementalSyncBatchesLargeChangesWithoutDroppingTheTail() = runTest {
+        harness.addSyncedCalDavAccount()
+        server.clearRequests()
+        val uids = List(301) { "bulk-$it" }
+        uids.forEach { uid -> server.putRemote(server.eventsHref, "$uid.ics", SampleIcs.event(uid, uid)) }
+
+        repository.syncNow()
+
+        val batches = server.requests("REPORT").filter { "calendar-multiget" in it.body }
+        val href = Regex("<d:href>(.*?)</d:href>")
+        val requested = batches.map { batch -> href.findAll(batch.body).map { it.groupValues[1] }.toList() }
+        // Several are on their way at once, so they can arrive in any order.
+        assertEquals(listOf(50, 50, 50, 50, 50, 50, 1), requested.map { it.size }.sortedDescending())
+        assertEquals(uids.map { "${server.eventsHref}$it.ics" }.sorted(), requested.flatten().sorted())
+        assertEquals(uids.sorted(), harness.database.eventDao().forCollection(server.eventsHref).map { it.uid }.sorted())
+    }
+
+    @Test
     fun incrementalSyncAppliesRemoteChangeAndDeletion() = runTest {
         val (eventHref, taskHref) = seedRemote()
         harness.addSyncedCalDavAccount()

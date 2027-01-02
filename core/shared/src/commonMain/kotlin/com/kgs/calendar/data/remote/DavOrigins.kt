@@ -3,6 +3,7 @@ package com.kgs.calendar.data.remote
 import com.kgs.calendar.data.local.entity.AccountEntity
 import com.kgs.calendar.platform.canonicalHttpUrlOrNull
 import com.kgs.calendar.platform.parseUri
+import com.kgs.calendar.platform.toHttpUrlOrNull
 
 /**
  * Where an account's credentials and calendar data may be sent. The origin of the server URL the
@@ -29,11 +30,16 @@ class CalDavOriginNotApprovedException(
     val origin: String,
     /** The request would have left HTTPS for plain HTTP, which can't be approved. */
     val isDowngrade: Boolean,
+    /** False when the target URL itself is invalid or carries embedded userinfo and cannot be approved. */
+    val approvable: Boolean = !isDowngrade,
 ) : IllegalStateException(
-    if (isDowngrade) {
-        "The server tried to move this account from HTTPS to the unencrypted address $origin. Nothing was sent there."
-    } else {
-        "The server asked this app to send your login to $origin, which this account hasn't approved. Reconnect the account to review it."
+    when {
+        isDowngrade ->
+            "The server tried to move this account from HTTPS to the unencrypted address $origin. Nothing was sent there."
+        !approvable ->
+            "The server returned an invalid address ($origin). Nothing was sent there."
+        else ->
+            "The server asked this app to send your login to $origin, which this account hasn't approved. Reconnect the account to review it."
     },
 )
 
@@ -67,23 +73,34 @@ fun List<AccountEntity>.originApprovalNotices(): List<OriginApprovalNotice> = ma
 
 private val UNAPPROVED_ORIGIN = Regex("""send your login to (https?://\S+), which this account hasn't approved""")
 
+/** True when [url] carries embedded userinfo (`user@host` or `user:pass@host`) in its authority. */
+internal fun hasUrlUserInfo(url: String): Boolean {
+    val trimmed = url.trim()
+    val rawAuthority = parseUri(trimmed).authority
+    if (rawAuthority != null && '@' in rawAuthority) return true
+    val canonical = canonicalHttpUrlOrNull(trimmed) ?: return false
+    val canonicalAuthority = parseUri(canonical).authority
+    return canonicalAuthority != null && '@' in canonicalAuthority
+}
+
 /** `scheme://host:port` with the effective port, or null when [url] isn't an HTTP(S) URL. */
 fun canonicalOrigin(url: String): String? {
     // The same parser the transport uses decides what a URL's host is.
-    val parsed = parseUri(canonicalHttpUrlOrNull(url) ?: return null)
-    val scheme = parsed.scheme?.lowercase() ?: return null
-    val host = parsed.host?.lowercase() ?: return null
-    val port = parsed.port.takeIf { it > 0 } ?: when (scheme) {
-        "https" -> 443
-        "http" -> 80
-        else -> return null
-    }
-    return "$scheme://$host:$port"
+    val parts = canonicalHttpUrlOrNull(url)?.toHttpUrlOrNull() ?: return null
+    val host = if (':' in parts.host) "[${parts.host}]" else parts.host
+    return "${parts.scheme}://$host:${parts.port}"
 }
 
 /** Throws unless the account of [serverUrl] may send credentials and data to [targetUrl]. */
 fun requireApprovedDavOrigin(targetUrl: String, serverUrl: String, origins: DavOrigins) {
-    val target = canonicalOrigin(targetUrl) ?: throw CalDavOriginNotApprovedException(targetUrl, isDowngrade = false)
+    if (hasUrlUserInfo(targetUrl)) {
+        val target = canonicalOrigin(targetUrl)
+        val entered = canonicalOrigin(serverUrl)
+        val leavesHttps = entered?.startsWith("https:") == true && target?.startsWith("http:") == true
+        throw CalDavOriginNotApprovedException(target ?: "URL with embedded credentials", isDowngrade = leavesHttps, approvable = false)
+    }
+    val target = canonicalOrigin(targetUrl)
+        ?: throw CalDavOriginNotApprovedException(targetUrl, isDowngrade = false, approvable = false)
     val entered = canonicalOrigin(serverUrl)
     if (target == entered || target in origins.approved) return
     if (entered != null && isHttpsUpgrade(entered, target)) return

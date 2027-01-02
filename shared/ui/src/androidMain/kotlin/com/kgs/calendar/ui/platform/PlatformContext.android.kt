@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import com.kgs.calendar.platform.toHttpUrlOrNull
 import com.kgs.calendar.time.AppLocale
 import com.kgs.calendar.ui.LocationAnchor
 import com.kgs.calendar.ui.LocationSuggestion
@@ -38,13 +39,39 @@ actual typealias PlatformContext = Context
 
 actual val LocalPlatformContext: ProvidableCompositionLocal<PlatformContext> get() = LocalContext
 
-private fun Context.startViewing(url: String): Boolean =
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+internal fun isAllowedWebUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isISOControl() || it.isWhitespace() }) return false
+    if (trimmed.toHttpUrlOrNull() == null) return false
+    val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT) ?: return false
+    if (scheme != "http" && scheme != "https") return false
+    if (uri.isOpaque || uri.host.isNullOrBlank()) return false
+    if (uri.port != -1 && uri.port !in 1..65535) return false
+    if ('\\' in uri.encodedAuthority.orEmpty()) return false
+    return true
+}
 
-actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean = startViewing(url)
+private fun Context.startViewingWeb(url: String): Boolean {
+    val trimmed = url.trim()
+    if (!isAllowedWebUrl(trimmed)) return false
+    return runCatching {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+}
+
+private fun Context.startViewingGeo(geoUri: String): Boolean {
+    val uri = runCatching { Uri.parse(geoUri) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("geo", ignoreCase = true)) return false
+    return runCatching {
+        startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+}
+
+actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean = startViewingWeb(url)
 
 actual fun PlatformContext.openUrl(url: String) {
-    startViewing(url)
+    startViewingWeb(url)
 }
 
 actual fun PlatformContext.shareText(text: String): Boolean {
@@ -56,15 +83,15 @@ actual fun PlatformContext.shareText(text: String): Boolean {
 actual fun PlatformContext.openMapLocation(suggestion: LocationSuggestion) {
     val latLng = "${suggestion.latitude},${suggestion.longitude}"
     val encodedLabel = Uri.encode(suggestion.primaryName.ifBlank { suggestion.displayName })
-    if (!startViewing("geo:${suggestion.latitude},${suggestion.longitude}?q=$latLng($encodedLabel)")) {
-        startViewing("https://www.openstreetmap.org/?mlat=${suggestion.latitude}&mlon=${suggestion.longitude}#map=16/${suggestion.latitude}/${suggestion.longitude}")
+    if (!startViewingGeo("geo:${suggestion.latitude},${suggestion.longitude}?q=$latLng($encodedLabel)")) {
+        startViewingWeb("https://www.openstreetmap.org/?mlat=${suggestion.latitude}&mlon=${suggestion.longitude}#map=16/${suggestion.latitude}/${suggestion.longitude}")
     }
 }
 
 actual fun PlatformContext.openMapQuery(query: String) {
     val encodedQuery = Uri.encode(query)
-    if (!startViewing("geo:0,0?q=$encodedQuery")) {
-        startViewing("https://www.openstreetmap.org/search?query=$encodedQuery")
+    if (!startViewingGeo("geo:0,0?q=$encodedQuery")) {
+        startViewingWeb("https://www.openstreetmap.org/search?query=$encodedQuery")
     }
 }
 

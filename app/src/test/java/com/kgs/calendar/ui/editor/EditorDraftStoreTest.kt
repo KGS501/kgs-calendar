@@ -47,6 +47,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Robolectric provides android.util.Log for the logged write failures.
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class EditorDraftStoreTest {
     @get:Rule
@@ -139,10 +140,9 @@ class EditorDraftStoreTest {
             assertTrue(blocked.started.await(5, TimeUnit.SECONDS))
             store.put(draftId, "title", "Newer")
 
-            // The write in flight holds the file lock for up to five seconds; flush() still returns at once.
-            val flushStarted = System.nanoTime()
+            // flush() must return while the first write is still blocked.
             store.flush()
-            assertTrue(System.nanoTime() - flushStarted < TimeUnit.SECONDS.toNanos(1))
+            assertNull(fileDraft(draftId))
             blocked.release.countDown()
             withTimeout(5_000) { ioScope.coroutineContext.job.children.forEach { it.join() } }
 

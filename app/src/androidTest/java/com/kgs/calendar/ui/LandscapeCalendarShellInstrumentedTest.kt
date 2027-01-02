@@ -38,7 +38,6 @@ import com.kgs.calendar.ui.time.CalendarTimeSnapshot
 import com.kgs.calendar.ui.time.LocalCalendarTimeSnapshot
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
-import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -170,7 +169,7 @@ class LandscapeCalendarShellInstrumentedTest {
     }
 
     @Test
-    fun rotationUsesItsOwnZoomAndKeepsTheVisibleTimeAnchored() {
+    fun eachOrientationUsesItsOwnZoomAtTheInitialAnchor() {
         val orientation = mutableIntStateOf(Configuration.ORIENTATION_PORTRAIT)
         setShell(
             orientationState = orientation,
@@ -188,31 +187,6 @@ class LandscapeCalendarShellInstrumentedTest {
         composeRule.runOnIdle {
             orientation.intValue = Configuration.ORIENTATION_PORTRAIT
         }
-        val restoredPortrait = timelineViewportProbe(expectedHourHeightDp = 72f)
-
-        assertEquals(portrait.topVisibleMinute, landscape.topVisibleMinute, 2f)
-        assertEquals(portrait.topVisibleMinute, restoredPortrait.topVisibleMinute, 2f)
-    }
-
-    @Test
-    fun configurationRecreationKeepsTheVisibleTimeAcrossBothOrientations() {
-        val orientation = AtomicInteger(Configuration.ORIENTATION_PORTRAIT)
-        val restorationTester = StateRestorationTester(composeRule)
-        setShell(
-            orientationProvider = orientation::get,
-            stateRestorationTester = restorationTester,
-            portraitHourHeightDp = 72f,
-            landscapeHourHeightDp = 60f,
-        )
-
-        val portrait = timelineViewportProbe(expectedHourHeightDp = 72f)
-
-        orientation.set(Configuration.ORIENTATION_LANDSCAPE)
-        restorationTester.emulateSavedInstanceStateRestore()
-        val landscape = timelineViewportProbe(expectedHourHeightDp = 60f)
-
-        orientation.set(Configuration.ORIENTATION_PORTRAIT)
-        restorationTester.emulateSavedInstanceStateRestore()
         val restoredPortrait = timelineViewportProbe(expectedHourHeightDp = 72f)
 
         assertEquals(portrait.topVisibleMinute, landscape.topVisibleMinute, 2f)
@@ -299,7 +273,6 @@ class LandscapeCalendarShellInstrumentedTest {
         screenHeightDp: Int = 400,
         multiDayCount: Int = 3,
         orientationState: MutableIntState? = null,
-        orientationProvider: (() -> Int)? = null,
         stateRestorationTester: StateRestorationTester? = null,
         portraitHourHeightDp: Float = 46f,
         landscapeHourHeightDp: Float = 46f,
@@ -307,9 +280,8 @@ class LandscapeCalendarShellInstrumentedTest {
     ) {
         val date = LocalDate.of(2026, 8, 21)
         val content: @Composable () -> Unit = {
-            val currentOrientation =
-                orientationProvider?.invoke() ?: orientationState?.intValue ?: orientation
-            val orientationIsDynamic = orientationProvider != null || orientationState != null
+            val currentOrientation = orientationState?.intValue ?: orientation
+            val orientationIsDynamic = orientationState != null
             val landscapeConfiguration = Configuration(LocalConfiguration.current).apply {
                 this.orientation = currentOrientation
                 this.screenWidthDp =

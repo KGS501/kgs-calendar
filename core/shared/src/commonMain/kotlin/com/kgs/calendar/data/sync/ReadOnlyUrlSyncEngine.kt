@@ -16,8 +16,11 @@ import com.kgs.calendar.data.local.entity.AccountEntity
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.readOnlyCalendarTransportUrl
 import com.kgs.calendar.data.looksLikeHtmlResponse
+import com.kgs.calendar.data.remote.DavOrigins
 import com.kgs.calendar.data.remote.HttpStatusException
 import com.kgs.calendar.data.remote.MAX_FEED_RESPONSE_BYTES
+import com.kgs.calendar.data.remote.canonicalOrigin
+import com.kgs.calendar.data.remote.requireApprovedDavOrigin
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.model.SyncState
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +32,7 @@ import kotlinx.coroutines.withContext
 import com.kgs.calendar.platform.HttpRequest
 import com.kgs.calendar.platform.HttpRequestBuilder
 import com.kgs.calendar.platform.HttpTransport
+import com.kgs.calendar.platform.resolveUri
 import com.kgs.calendar.platform.use
 import com.kgs.calendar.json.JSONObject
 import kotlin.math.abs
@@ -237,7 +241,8 @@ class ReadOnlyUrlSyncEngine internal constructor(
         val now = nowMillis()
         if (!sourceImages.isRefreshDue(key, now, IMAGE_REFRESH_INTERVAL_MILLIS)) return
         runCatching {
-            val bytes = properties.imageBytes ?: properties.imageUrl?.let { downloadImage(it) }
+            val feedTransportUrl = readOnlyCalendarTransportUrl(account.serverUrl)
+            val bytes = properties.imageBytes ?: properties.imageUrl?.let { downloadImage(it, feedTransportUrl) }
             when {
                 // A rejected image leaves the previous one in place.
                 bytes != null -> sourceImages.save(key, bytes)
@@ -250,23 +255,50 @@ class ReadOnlyUrlSyncEngine internal constructor(
     private fun CollectionEntity.hasCurrentFeedKeys(): Boolean =
         runCatching { JSONObject(capabilitiesJson ?: "{}").optInt(FEED_KEY_VERSION_KEY, 0) }.getOrDefault(0) >= FEED_KEY_VERSION
 
-    private suspend fun downloadImage(url: String): ByteArray? {
-        val response = runCatching {
-            readOnlyHttpClient.execute(
-                HttpRequestBuilder().url(url).get()
-                    .maxResponseBytes(MAX_IMAGE_BYTES.toLong())
-                    .totalTimeoutMillis(downloadTimeoutMillis)
-                    .build(),
-            )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
-        if (!response.isSuccessful) return null
-        return response.body.takeIf { it.size <= MAX_IMAGE_BYTES }
+    private suspend fun downloadImage(url: String, feedServerUrl: String): ByteArray? {
+        var currentUrl = url
+        repeat(MAX_IMAGE_REDIRECTS + 1) {
+            if (!isAllowedFeedImageUrl(currentUrl, feedServerUrl)) return null
+            val response = runCatching {
+                readOnlyHttpClient.execute(
+                    HttpRequestBuilder()
+                        .url(currentUrl)
+                        .get()
+                        .followRedirects(false)
+                        .maxResponseBytes(MAX_IMAGE_BYTES.toLong())
+                        .totalTimeoutMillis(downloadTimeoutMillis)
+                        .build(),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
+            val location = response.header("Location")?.takeIf { it.isNotBlank() }
+            if (response.code in IMAGE_REDIRECT_STATUSES && location != null) {
+                val nextUrl = resolveUri(response.url, location)
+                if (!isAllowedFeedImageUrl(nextUrl, feedServerUrl)) return null
+                if (canonicalOrigin(currentUrl)?.startsWith("https:") == true &&
+                    !isAllowedFeedImageUrl(nextUrl, currentUrl)
+                ) {
+                    return null
+                }
+                currentUrl = nextUrl
+                return@repeat
+            }
+            if (!response.isSuccessful) return null
+            val contentType = response.header("Content-Type").orEmpty()
+            if (!contentType.startsWith("image/", ignoreCase = true)) return null
+            return response.body.takeIf { it.isNotEmpty() && it.size <= MAX_IMAGE_BYTES }
+        }
+        return null
     }
+
+    private fun isAllowedFeedImageUrl(targetUrl: String, baseUrl: String): Boolean =
+        runCatching { requireApprovedDavOrigin(targetUrl, baseUrl, DavOrigins.None) }.isSuccess
 
     internal companion object {
         private const val READ_ONLY_CALENDAR_ACCEPT = "text/calendar, application/calendar+ics, text/plain, */*"
         private const val IMAGE_REFRESH_INTERVAL_MILLIS = 24L * 60L * 60L * 1000L
         private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
+        private const val MAX_IMAGE_REDIRECTS = 5
+        private val IMAGE_REDIRECT_STATUSES = setOf(300, 301, 302, 303, 307, 308)
 
         /** How many events and tasks the feed held at its last successful download (in capabilitiesJson). */
         const val FEED_ITEM_COUNT_KEY = "feedItemCount"

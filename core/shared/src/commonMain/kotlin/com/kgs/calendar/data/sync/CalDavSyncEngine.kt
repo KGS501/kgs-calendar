@@ -5,7 +5,9 @@ import kotlinx.datetime.*
 import com.kgs.calendar.domain.time.orDeviceZone
 import com.kgs.calendar.platform.DatabaseException
 import com.kgs.calendar.data.DEFAULT_COLORS
+import com.kgs.calendar.data.LOCAL_COLLECTION_PREFIX
 import com.kgs.calendar.data.LocalWriteSupport
+import com.kgs.calendar.data.READ_ONLY_PREFIX
 import com.kgs.calendar.data.account.SourceImageKeys
 import com.kgs.calendar.data.account.SourceImageStore
 import com.kgs.calendar.data.ical.IcalCodec
@@ -34,6 +36,7 @@ import com.kgs.calendar.domain.model.MutationAction
 import com.kgs.calendar.json.JSONObject
 import com.kgs.calendar.platform.parseUri
 import com.kgs.calendar.platform.resolveUri
+import com.kgs.calendar.platform.toHttpUrlOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -115,7 +118,7 @@ class CalDavSyncEngine internal constructor(
      */
     internal suspend fun syncStoredCollection(collectionHref: String): Boolean {
         val collection = database.collectionDao().get(collectionHref)
-            ?.takeIf { it.sourceType == SourceType.CalDav && it.isEnabled }
+            ?.takeIf { it.sourceType == SourceType.CalDav && it.isEnabled && it.href.isAllowedCalDavHref() }
             ?: return false
         val credentials = credentialsStore.get(collection.accountId) ?: return false
         val supportsSyncCollection = collection.capabilitiesJson
@@ -146,13 +149,21 @@ class CalDavSyncEngine internal constructor(
      * because an incremental sync wouldn't list a version that arrived while the change was queued.
      */
     internal suspend fun replaceWithServerVersion(collectionHref: String, resourceHref: String, expectedMutationIds: Set<Long>) {
+        if (!collectionHref.isAllowedCalDavHref() || !resourceHref.isAllowedCalDavHref()) {
+            error("Invalid calendar resource.")
+        }
         val collection = database.collectionDao().get(collectionHref) ?: error("Calendar not found.")
+        val existingBeforeFetch = database.resourceDao().get(resourceHref)
+        if (existingBeforeFetch != null && existingBeforeFetch.collectionHref != collection.href) {
+            error("Resource belongs to another calendar.")
+        }
         val credentials = credentialsStore.get(collection.accountId) ?: error("Missing account credentials. Reconnect this calendar account.")
         val remote = try {
             calDavClient.getResourceWithEtag(credentials.serverUrl, resourceHref, credentials.username, credentials.appPassword, credentials.origins)
         } catch (error: HttpStatusException) {
             if (error.statusCode != 404 && error.statusCode != 410) throw error
             localWrites.writeTransaction {
+                if (!ownsOrCanClaimResource(collection.href, resourceHref)) return@writeTransaction
                 dropQueuedChanges(resourceHref, expectedMutationIds)
                 database.eventDao().deleteByResource(resourceHref)
                 database.taskDao().deleteByResource(resourceHref)
@@ -209,15 +220,18 @@ class CalDavSyncEngine internal constructor(
         )
         val previousCollectionsByHref = database.collectionDao().forAccount(account.id).associateBy { it.href }
         val previousByPath = previousCollectionsByHref.values.associateBy { it.href.davHrefKey() }
-        val remoteCollections = discoveredCollections.map { remote ->
-            val owned = previousByPath[remote.href.davHrefKey()]
-            val taken = database.collectionDao().get(remote.href)?.accountId?.let { it != account.id } == true
-            val href = owned?.href ?: if (taken) resolveUri(credentials.origins.davOrigin ?: credentials.serverUrl, remote.href) else remote.href
-            check(database.collectionDao().get(href)?.accountId?.let { it != account.id } != true) {
-                "This calendar is already connected through another account."
+        val remoteCollections = discoveredCollections
+            .filter { it.href.isAllowedCalDavHref() }
+            .mapNotNull { remote ->
+                val owned = previousByPath[remote.href.davHrefKey()]
+                val taken = database.collectionDao().get(remote.href)?.accountId?.let { it != account.id } == true
+                val href = owned?.href ?: if (taken) resolveUri(credentials.origins.davOrigin ?: credentials.serverUrl, remote.href) else remote.href
+                if (!href.isAllowedCalDavHref()) return@mapNotNull null
+                check(database.collectionDao().get(href)?.accountId?.let { it != account.id } != true) {
+                    "This calendar is already connected through another account."
+                }
+                remote.copy(href = href)
             }
-            remote.copy(href = href)
-        }
         val collectionEntities = remoteCollections.mapIndexed { index, remote ->
             val existing = previousCollectionsByHref[remote.href]
             val automaticColor = remote.color
@@ -298,6 +312,8 @@ class CalDavSyncEngine internal constructor(
         discovered: RemoteCollection?,
         forceFullRefresh: Boolean,
     ): String? {
+        if (!collection.href.isAllowedCalDavHref()) return null
+        val davBaseUrl = credentials.origins.davOrigin ?: credentials.serverUrl
         val localResources = database.resourceDao().statesIn(collection.href)
         val reconcileFull = forceFullRefresh || (collection.reconciliationVersion() < RECONCILIATION_VERSION &&
             (collection.syncToken != null || collection.ctag != null || localResources.isNotEmpty()))
@@ -359,7 +375,7 @@ class CalDavSyncEngine internal constructor(
                     username = credentials.username,
                     appPassword = credentials.appPassword,
                     origins = credentials.origins,
-                )
+                ).filter { it.href.isWithinCollectionHref(collection.href, davBaseUrl) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -369,13 +385,13 @@ class CalDavSyncEngine internal constructor(
         } else {
             emptyList()
         }
-        val listedResources = incremental?.changedResources ?: calDavClient.listResources(
+        val listedResources = (incremental?.changedResources ?: calDavClient.listResources(
             collectionHref = collection.href,
             serverUrl = credentials.serverUrl,
             username = credentials.username,
             appPassword = credentials.appPassword,
             origins = credentials.origins,
-        )
+        )).filter { it.href.isWithinCollectionHref(collection.href, davBaseUrl) }
         // An incremental sync lists nothing new for a version quarantined earlier; ask for it again.
         val retriedQuarantined = if (incremental != null) {
             localResources.filter { it.quarantinedEtag != null && it.href !in incremental.deletedHrefs }
@@ -384,9 +400,11 @@ class CalDavSyncEngine internal constructor(
             emptyList()
         }
         val remoteResources = (listedResources + retriedQuarantined + queriedResources.map { RemoteResource(it.href, it.etag) })
+            .filter { it.href.isWithinCollectionHref(collection.href, davBaseUrl) }
             .map { remote ->
                 if (parseUri(collection.href).isAbsolute) remote.copy(href = resolveUri(collection.href, remote.href)) else remote
             }
+            .filter { it.href.isAllowedCalDavHref() && it.href.isWithinCollectionHref(collection.href, davBaseUrl) }
             .distinctBy { it.href.davHrefKey() }
         val remoteByKey = remoteResources.associateBy { it.href.davHrefKey() }
         val changedResources = remoteResources.filter { remote ->
@@ -410,7 +428,7 @@ class CalDavSyncEngine internal constructor(
                         username = credentials.username,
                         appPassword = credentials.appPassword,
                         origins = credentials.origins,
-                    )
+                    ).filter { it.href.isWithinCollectionHref(collection.href, davBaseUrl) }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
@@ -427,10 +445,12 @@ class CalDavSyncEngine internal constructor(
             val fetched = fetchedByHref[remote.href.davHrefKey()]
             if (!reconcileFull && local != null && local.syncError == null && fetched?.etag != null && fetched.etag == local.etag) return@mapNotNull null
             val localHref = local?.href ?: remote.href
+            if (!localHref.isAllowedCalDavHref()) return@mapNotNull null
             val outcome = downloadOutcome(credentials, collection, remote.href, localHref, fetched)
             RemoteCalDavDownload(remote, localHref, fetched?.etag ?: remote.etag, outcome)
         }
         val deletedKeys = incremental?.deletedHrefs
+            ?.filter { it.isWithinCollectionHref(collection.href, davBaseUrl) }
             ?.map { it.davHrefKey() }
             ?.toSet()
             ?: localByKey.keys.minus(remoteByKey.keys)
@@ -451,6 +471,7 @@ class CalDavSyncEngine internal constructor(
             }
             removable.forEach { deletedResource ->
                 val deletedHref = deletedResource.href
+                if (!ownsOrCanClaimResource(collection.href, deletedHref)) return@forEach
                 // The server has confirmed the absence a queued DELETE was after.
                 database.pendingMutationDao().deleteForResource(deletedHref)
                 database.eventDao().deleteByResource(deletedHref)
@@ -509,6 +530,8 @@ class CalDavSyncEngine internal constructor(
 
     private suspend fun applyRemoteCalDavDownload(collection: CollectionEntity, download: RemoteCalDavDownload) {
         val localHref = download.localHref
+        if (!localHref.isAllowedCalDavHref()) return
+        if (!ownsOrCanClaimResource(collection.href, localHref)) return
         // A local edit queued while this batch was downloading wins; the push path reconciles it with the server.
         if (database.pendingMutationDao().forResource(localHref).isNotEmpty()) return
         // A temporary fetch failure says nothing about the cached item's validity. Keep both its
@@ -569,10 +592,11 @@ class CalDavSyncEngine internal constructor(
      */
     private suspend fun repairMissingCalDavEtags(credentials: StoredCredentials, accountId: String) {
         database.collectionDao().forAccount(accountId)
-            .filter { it.sourceType == SourceType.CalDav && it.isEnabled }
+            .filter { it.sourceType == SourceType.CalDav && it.isEnabled && it.href.isAllowedCalDavHref() }
             .forEach { collection ->
                 database.resourceDao().missingEtagForCollection(collection.href)
                     .forEach { resource ->
+                        if (!resource.href.isAllowedCalDavHref()) return@forEach
                         // A remote ETag cannot become the base of an unsent local edit.
                         if (database.pendingMutationDao().forResource(resource.href).isNotEmpty()) return@forEach
                         val fetched = try {
@@ -622,6 +646,8 @@ class CalDavSyncEngine internal constructor(
         remoteRawIcs: String?,
         error: String,
     ) {
+        if (!resourceHref.isAllowedCalDavHref()) return
+        if (!ownsOrCanClaimResource(collectionHref, resourceHref)) return
         val message = error.take(MAX_SYNC_ERROR_LENGTH)
         val existing = database.resourceDao().get(resourceHref)
         if (existing != null) {
@@ -650,6 +676,17 @@ class CalDavSyncEngine internal constructor(
         )
     }
 
+    /** Confirms [resourceHref] is not owned by a different collection before any upsert or delete. */
+    private suspend fun ownsOrCanClaimResource(collectionHref: String, resourceHref: String): Boolean {
+        val existingGlobal = database.resourceDao().get(resourceHref)
+        if (existingGlobal != null && existingGlobal.collectionHref != collectionHref) return false
+        val existingEvent = database.eventDao().byResource(resourceHref)
+        if (existingEvent != null && existingEvent.collectionHref != collectionHref) return false
+        val existingTask = database.taskDao().byResource(resourceHref)
+        if (existingTask != null && existingTask.collectionHref != collectionHref) return false
+        return true
+    }
+
     private fun CollectionEntity.reconciliationVersion(): Int =
         runCatching { JSONObject(capabilitiesJson ?: "{}").optInt(RECONCILIATION_VERSION_KEY, 0) }.getOrDefault(0)
 
@@ -675,6 +712,53 @@ private suspend fun <T, R> List<T>.mapSideBySide(limit: Int, transform: suspend 
     val first = transform(firstOrNull() ?: return emptyList())
     val free = Semaphore(limit)
     return listOf(first) + coroutineScope { drop(1).map { async { free.withPermit { transform(it) } } }.awaitAll() }
+}
+
+private const val ANDROID_SCHEME_PREFIX = "android://"
+
+private fun String.isAllowedCalDavHref(): Boolean {
+    val candidate = trim()
+    if (candidate.isEmpty()) return false
+    if (candidate.startsWith(READ_ONLY_PREFIX, ignoreCase = true)) return false
+    if (candidate.startsWith(LOCAL_COLLECTION_PREFIX, ignoreCase = true)) return false
+    if (candidate.startsWith(ANDROID_SCHEME_PREFIX, ignoreCase = true)) return false
+    val parsed = runCatching { parseUri(candidate) }.getOrNull() ?: return false
+    val scheme = parsed.scheme
+    if (scheme != null && !scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true)) {
+        return false
+    }
+    if (scheme == null && parsed.authority != null) return false
+    return true
+}
+
+private fun String.isWithinCollectionHref(collectionHref: String, baseUrl: String): Boolean {
+    if (!isAllowedCalDavHref() || !collectionHref.isAllowedCalDavHref()) return false
+    val candidate = trim()
+    val rawCandidatePath = runCatching { parseUri(candidate).rawPath }.getOrNull() ?: return false
+    if (rawCandidatePath.split('/').any { it == ".." }) return false
+    val normalizedBase = if (baseUrl.endsWith('/')) baseUrl else "$baseUrl/"
+    val rawCollectionUrl = if (parseUri(collectionHref).isAbsolute) {
+        collectionHref
+    } else {
+        resolveUri(normalizedBase, collectionHref)
+    }
+    val collectionUrl = if (rawCollectionUrl.endsWith('/')) rawCollectionUrl else "$rawCollectionUrl/"
+    val collectionUri = runCatching { parseUri(collectionUrl).resolve(".") }.getOrNull() ?: return false
+    val resolvedRemote = runCatching { collectionUri.resolve(candidate) }.getOrNull() ?: return false
+    val collectionHttp = collectionUri.toString().toHttpUrlOrNull() ?: return false
+    val remoteHttp = resolvedRemote.toString().toHttpUrlOrNull() ?: return false
+    if (remoteHttp.username.isNotEmpty() || remoteHttp.password.isNotEmpty()) return false
+    if (remoteHttp.scheme != collectionHttp.scheme || remoteHttp.host != collectionHttp.host || remoteHttp.port != collectionHttp.port) {
+        return false
+    }
+    val decodedRemotePath = resolvedRemote.path
+    if ('\\' in decodedRemotePath || decodedRemotePath.split('/').any { it == "." || it == ".." }) {
+        return false
+    }
+    val collectionPrefix = collectionUri.path.trimEnd('/') + "/"
+    if (!decodedRemotePath.startsWith(collectionPrefix)) return false
+    val remainder = decodedRemotePath.removePrefix(collectionPrefix)
+    return remainder.isNotEmpty() && !remainder.endsWith('/')
 }
 
 private fun String.davHrefKey(): String =

@@ -2,10 +2,11 @@ package com.kgs.calendar.data.secure
 
 import com.kgs.calendar.data.remote.DavOrigins
 import com.kgs.calendar.json.JSONObject
+import com.kgs.calendar.platform.KgsLock
 import com.kgs.calendar.platform.toByteArray
 import com.kgs.calendar.platform.toNSData
+import com.kgs.calendar.platform.withLock
 import kotlinx.cinterop.BetaInteropApi
-import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
@@ -14,6 +15,7 @@ import platform.CoreFoundation.CFDictionaryAddValue
 import platform.CoreFoundation.CFDictionaryCreateMutable
 import platform.CoreFoundation.CFDictionaryRef
 import platform.CoreFoundation.CFMutableDictionaryRef
+import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFTypeRef
 import platform.CoreFoundation.CFTypeRefVar
 import platform.CoreFoundation.kCFBooleanTrue
@@ -43,10 +45,11 @@ class KeychainCredentialsStore(
     private val service: String = "com.kgs501.kgscalendar.credentials",
 ) : CredentialsStore {
     private val knownAccountsKey = "__accounts__"
+    private val lock = KgsLock()
 
     override fun save(credentials: StoredCredentials) = save(CredentialsStore.PRIMARY_ID, credentials)
 
-    override fun save(accountId: String, credentials: StoredCredentials) {
+    override fun save(accountId: String, credentials: StoredCredentials) = lock.withLock {
         val json = JSONObject()
             .put("server", credentials.serverUrl)
             .put("username", credentials.username)
@@ -59,9 +62,9 @@ class KeychainCredentialsStore(
         write(knownAccountsKey, accounts.joinToString("\n").encodeToByteArray())
     }
 
-    override fun get(accountId: String): StoredCredentials? {
-        val json = read(accountId)?.decodeToString() ?: return null
-        return runCatching {
+    override fun get(accountId: String): StoredCredentials? = lock.withLock {
+        val json = read(accountId)?.decodeToString() ?: return@withLock null
+        runCatching {
             val o = JSONObject(json)
             StoredCredentials(
                 o.getString("server"),
@@ -75,49 +78,92 @@ class KeychainCredentialsStore(
         }.getOrNull()
     }
 
-    override fun clear() {
-        knownAccounts().forEach(::delete)
-        delete(knownAccountsKey)
+    override fun clear() = lock.withLock {
+        withQuery(account = null) {
+            SecItemDelete(dict as CFDictionaryRef)
+        }
+        Unit
     }
 
-    override fun clear(accountId: String) {
+    override fun clear(accountId: String) = lock.withLock {
         delete(accountId)
-        write(knownAccountsKey, (knownAccounts() - accountId).joinToString("\n").encodeToByteArray())
+        val remaining = knownAccounts() - accountId
+        if (remaining.isEmpty()) {
+            delete(knownAccountsKey)
+        } else {
+            write(knownAccountsKey, remaining.joinToString("\n").encodeToByteArray())
+        }
     }
 
     private fun knownAccounts(): Set<String> =
         read(knownAccountsKey)?.decodeToString()?.split('\n')?.filter { it.isNotBlank() }?.toSet().orEmpty()
 
-    private fun query(account: String): CFMutableDictionaryRef {
-        val dict = CFDictionaryCreateMutable(null, 0, null, null)!!
-        CFDictionaryAddValue(dict, kSecClass, kSecClassGenericPassword)
-        CFDictionaryAddValue(dict, kSecAttrService, CFBridgingRetain(service))
-        CFDictionaryAddValue(dict, kSecAttrAccount, CFBridgingRetain(account))
-        return dict
+    private fun <T> withQuery(
+        account: String? = null,
+        block: QueryBuilder.() -> T,
+    ): T {
+        val builder = QueryBuilder()
+        return try {
+            builder.addRaw(kSecClass, kSecClassGenericPassword)
+            builder.addObject(kSecAttrService, service)
+            if (account != null) builder.addObject(kSecAttrAccount, account)
+            builder.block()
+        } finally {
+            builder.release()
+        }
+    }
+
+    private class QueryBuilder {
+        val dict: CFMutableDictionaryRef = checkNotNull(CFDictionaryCreateMutable(null, 0, null, null)) {
+            "Failed to allocate Keychain query dictionary"
+        }
+        private val retained = mutableListOf<CFTypeRef>()
+
+        fun addRaw(key: CFTypeRef?, value: CFTypeRef?) {
+            CFDictionaryAddValue(dict, key, value)
+        }
+
+        fun addObject(key: CFTypeRef?, value: Any) {
+            val ref = checkNotNull(CFBridgingRetain(value)) { "Failed to bridge Keychain value" }
+            retained += ref
+            CFDictionaryAddValue(dict, key, ref)
+        }
+
+        fun release() {
+            CFRelease(dict)
+            for (ref in retained) {
+                CFRelease(ref)
+            }
+            retained.clear()
+        }
     }
 
     private fun write(account: String, bytes: ByteArray) {
         delete(account)
-        val dict = query(account)
-        CFDictionaryAddValue(dict, kSecValueData, CFBridgingRetain(bytes.toNSData()))
-        CFDictionaryAddValue(dict, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-        val status = SecItemAdd(dict as CFDictionaryRef, null)
-        check(status == errSecSuccess) { "Keychain write failed ($status)" }
+        withQuery(account) {
+            addObject(kSecValueData, bytes.toNSData())
+            addRaw(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            val status = SecItemAdd(dict as CFDictionaryRef, null)
+            check(status == errSecSuccess) { "Keychain write failed ($status)" }
+        }
     }
 
     @OptIn(BetaInteropApi::class)
-    private fun read(account: String): ByteArray? = memScoped {
-        val dict = query(account)
-        CFDictionaryAddValue(dict, kSecReturnData, kCFBooleanTrue)
-        CFDictionaryAddValue(dict, kSecMatchLimit, kSecMatchLimitOne)
-        val result = alloc<CFTypeRefVar>()
-        val status = SecItemCopyMatching(dict as CFDictionaryRef, result.ptr)
-        if (status != errSecSuccess) return@memScoped null
-        val data = CFBridgingRelease(result.value) as? NSData ?: return@memScoped null
-        data.toByteArray()
+    private fun read(account: String): ByteArray? = withQuery(account) {
+        addRaw(kSecReturnData, kCFBooleanTrue)
+        addRaw(kSecMatchLimit, kSecMatchLimitOne)
+        memScoped {
+            val result = alloc<CFTypeRefVar>()
+            val status = SecItemCopyMatching(dict as CFDictionaryRef, result.ptr)
+            if (status != errSecSuccess) return@memScoped null
+            val data = CFBridgingRelease(result.value) as? NSData ?: return@memScoped null
+            data.toByteArray()
+        }
     }
 
     private fun delete(account: String) {
-        SecItemDelete(query(account) as CFDictionaryRef)
+        withQuery(account) {
+            SecItemDelete(dict as CFDictionaryRef)
+        }
     }
 }

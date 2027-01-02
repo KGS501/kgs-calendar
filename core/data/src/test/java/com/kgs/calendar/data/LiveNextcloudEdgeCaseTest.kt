@@ -4,6 +4,7 @@ import com.kgs.calendar.time.*
 import kotlinx.datetime.*
 import com.kgs.calendar.data.remote.CalDavHttpClient
 import com.kgs.calendar.data.remote.isSyncConflictError
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
@@ -91,7 +92,7 @@ class LiveNextcloudEdgeCaseTest {
         val week = occurrences("series", LocalDate.of(2026, 10, 12), LocalDate.of(2026, 10, 19))
         assertEquals(
             listOf("12 09:00 Standup", "13 15:00 Standup (moved)", "15 09:00 Standup", "16 09:00 Standup"),
-            week.map { "${it.first.dayOfMonth} ${it.first.toLocalTime()} ${it.second}" },
+            week.map { "${it.first.day} ${it.first.toLocalTime()} ${it.second}" },
         )
     }
 
@@ -410,26 +411,16 @@ class LiveNextcloudEdgeCaseTest {
         assertTrue(list(calendarHref).none { it.endsWith("/gone.ics") || it.endsWith("/stay.ics") })
     }
 
-    @Test fun aLargeCalendarSyncsCompletely() = runBlocking {
-        val body = buildString {
-            repeat(300) { index ->
-                append(
-                    SampleIcs.calendar(
-                        "BEGIN:VEVENT",
-                        "UID:bulk-$index",
-                        "DTSTAMP:20260901T000000Z",
-                        "DTSTART:202611%02dT%02d0000Z".format(index % 28 + 1, index % 20),
-                        "DTEND:202611%02dT%02d3000Z".format(index % 28 + 1, index % 20),
-                        "SUMMARY:Bulk $index",
-                        "END:VEVENT",
-                    ),
-                )
-                append('\u0000')
-            }
-        }
-        body.split('\u0000').filter { it.isNotBlank() }.forEachIndexed { index, ics -> put("bulk-$index.ics", ics) }
+    @Test fun incrementalSyncFetchesMultipleBatchesAndAPartialTail() = runBlocking {
+        // Two full 50-resource requests plus one more item. The offline CalDAV suite
+        // checks the exact request boundaries with a larger collection.
+        val uids = List(101) { "bulk-$it" }
+        uids.forEach { uid -> put("$uid.ics", SampleIcs.event(uid, uid)) }
+
         repository.syncNow()
-        assertEquals(300, harness.eventsIn(calendarHref).count { it.uid.startsWith("bulk-") })
+
+        val actual = harness.database.eventDao().forCollection(calendarHref).map { it.uid }.filter { it.startsWith("bulk-") }
+        assertEquals(uids.sorted(), actual.sorted())
         assertTrue(harness.database.resourceDao().all().none { it.syncError != null })
     }
 
@@ -451,26 +442,25 @@ class LiveNextcloudEdgeCaseTest {
 
     private suspend fun push() = harness.components.syncOrchestrator.pushAllPendingChanges()
 
-    private fun occurrences(uid: String, from: LocalDate, until: LocalDate) = runBlocking {
+    private suspend fun occurrences(uid: String, from: LocalDate, until: LocalDate) =
         repository.eventsSnapshot(harness.startOfDay(from), harness.startOfDay(until))
             .filter { it.uid == uid }
             .map { kotlin.time.Instant.ofEpochMilli(it.startsAtMillis).atZone(harness.zone).toLocalDateTime() to it.title }
-    }
 
     private fun url(path: String) = URI(base).resolve(path).toString()
 
     private fun resourceUrl(name: String) = url(calendarHref.trimEnd('/') + "/" + name)
 
     /** Stores [ics] as another client would; a busy shared test server may answer a 5xx now and then. */
-    private fun put(name: String, ics: String) {
+    private suspend fun put(name: String, ics: String) {
         var code = 0
         for (attempt in 1..3) {
             code = harness.httpClient.newCall(
                 Request.Builder().url(resourceUrl(name)).header("Authorization", Credentials.basic(user, password))
                     .put(ics.toRequestBody("text/calendar; charset=utf-8".toMediaType())).build(),
             ).execute().use { it.code }
-            if (code < 500) break
-            Thread.sleep(500L * attempt)
+            if (code < 500 || attempt == 3) break
+            delay(500L * attempt)
         }
         assertTrue("PUT $name failed: $code", code in 200..299)
     }

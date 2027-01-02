@@ -15,15 +15,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 
-private val LINK_PATTERN = Regex("""(https?://[^\s<>"]+|www\.[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})""")
-
 @Composable
 actual fun LinkableSelectableText(value: String, onClick: (() -> Unit)?) {
     val linkColor = MaterialTheme.colorScheme.primary
     val text = remember(value, linkColor) {
         buildAnnotatedString {
             var last = 0
-            for (match in LINK_PATTERN.findAll(value)) {
+            for (match in LinkableTextPattern.findAll(value)) {
                 append(value.substring(last, match.range.first))
                 val raw = match.value.trimEnd('.', ',', ')', ';', ':')
                 val url = when {

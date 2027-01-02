@@ -54,7 +54,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
+import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileSize
+import platform.Foundation.NSFileType
+import platform.Foundation.NSFileTypeRegular
+import platform.Foundation.fileHandleForReadingAtPath
+import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
@@ -196,7 +202,7 @@ class IosAppGraph private constructor() {
 
     val pickedContentReader = PickedContentReader { uri ->
         withContext(Dispatchers.IO) {
-            NSData.create(contentsOfFile = uri.value)?.toByteArray()?.takeIf { it.size <= MAX_PICKED_IMAGE_BYTES }
+            readBoundedRegularFile(uri.value, MAX_PICKED_IMAGE_BYTES)
         }
     }
 
@@ -207,16 +213,61 @@ class IosAppGraph private constructor() {
         sources = calendarData.sources,
         settings = settingsStore,
         readAttachment = { uri ->
-            val bytes = requireNotNull(NSData.create(contentsOfFile = uri.value)?.toByteArray()) { "The file can't be read." }
-            require(bytes.size <= MAX_ICS_BYTES) { "Calendar file is too large" }
+            val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(uri.value, null)
+            require(attrs != null && attrs[NSFileType] == NSFileTypeRegular) { "The file can't be read." }
+            val size = fileSizeOrNull(attrs)
+            require(size != null) { "The file can't be read." }
+            require(size in 0L..MAX_ICS_BYTES.toLong()) { "Calendar file is too large" }
+            val bytes = requireNotNull(readBoundedRegularFile(uri.value, MAX_ICS_BYTES)) { "Calendar file is too large" }
             bytes.decodeToString()
         },
         onImported = { reminders.reschedule() },
     )
 
+    private fun readBoundedRegularFile(path: String, maxBytes: Int): ByteArray? {
+        val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(path, null) ?: return null
+        if (attrs[NSFileType] != NSFileTypeRegular) return null
+        val declaredSize = fileSizeOrNull(attrs) ?: return null
+        if (declaredSize < 0L || declaredSize > maxBytes.toLong()) return null
+        val handle = NSFileHandle.fileHandleForReadingAtPath(path) ?: return null
+        return try {
+            val chunks = mutableListOf<ByteArray>()
+            var total = 0
+            while (true) {
+                val remaining = maxBytes - total
+                val toRead = minOf(FILE_READ_CHUNK_BYTES, remaining + 1)
+                val data = handle.readDataUpToLength(toRead.toULong(), error = null) ?: break
+                if (data.length == 0uL) break
+                val chunk = data.toByteArray()
+                if (chunk.isEmpty()) break
+                if (total + chunk.size > maxBytes) return null
+                chunks += chunk
+                total += chunk.size
+            }
+            val result = ByteArray(total)
+            var offset = 0
+            for (chunk in chunks) {
+                chunk.copyInto(result, destinationOffset = offset)
+                offset += chunk.size
+            }
+            result
+        } finally {
+            handle.closeAndReturnError(null)
+        }
+    }
+
+    private fun fileSizeOrNull(attributes: Map<Any?, *>): Long? =
+        when (val size = attributes[NSFileSize]) {
+            is NSNumber -> size.longLongValue
+            is Number -> size.toLong()
+            is ULong -> if (size <= Long.MAX_VALUE.toULong()) size.toLong() else Long.MAX_VALUE
+            else -> null
+        }
+
     fun newEditorDraftStore(): EditorDraftStore = EditorDraftStore(IosDraftFiles("$appSupportDirectory/editor-drafts"))
 
     companion object {
+        private const val FILE_READ_CHUNK_BYTES = 64 * 1024
         private const val MAX_PICKED_IMAGE_BYTES = 25 * 1024 * 1024
         private const val MAX_ICS_BYTES = 2 * 1024 * 1024
         private const val START_COLORS_TIMEOUT_MILLIS = 500L

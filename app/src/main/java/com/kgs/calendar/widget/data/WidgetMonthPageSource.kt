@@ -65,7 +65,7 @@ internal class WidgetMonthPageSource(
                 if (itemEnd < start || !itemStart.isBefore(endExclusive)) return@forEach
                 candidates += WidgetMonthCandidate(
                     id = "event:${event.monthOccurrenceKey(uidFallbackForBlankHref = true)}",
-                    title = event.title.ifBlank { labels.getString(R.string.no_title) },
+                    title = event.title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
                     color = event.displayColor(),
                     sortMillis = event.startsAtMillis,
                     start = itemStart,
@@ -89,7 +89,7 @@ internal class WidgetMonthPageSource(
                 if (itemEnd < start || !itemStart.isBefore(endExclusive)) return@forEach
                 candidates += WidgetMonthCandidate(
                     id = "task:${task.resourceHref.ifBlank { task.uid }}",
-                    title = task.title.ifBlank { labels.getString(R.string.no_title) },
+                    title = task.title.ifBlank { labels.getString(R.string.no_title) }.truncateForWidget(),
                     color = task.displayColor(settings.taskColorMode),
                     sortMillis = task.startAtMillis ?: task.dueAtMillis ?: Long.MAX_VALUE,
                     start = itemStart,

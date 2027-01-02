@@ -15,4 +15,7 @@ data class StoredCredentials(
         val homeOrigin = canonicalOrigin(calendarHomeUrl)?.takeUnless { it == canonicalOrigin(serverUrl) }
         return if (homeOrigin == origins.davOrigin) this else copy(origins = origins.copy(davOrigin = homeOrigin))
     }
+
+    override fun toString(): String =
+        "StoredCredentials(serverUrl=$serverUrl, username=$username, appPassword=[REDACTED], origins=$origins)"
 }

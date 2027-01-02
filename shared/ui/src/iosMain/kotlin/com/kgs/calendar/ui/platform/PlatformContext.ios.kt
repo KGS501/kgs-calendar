@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.kgs.calendar.time.AppLocale
 import com.kgs.calendar.data.provider.IosEventStore
+import com.kgs.calendar.platform.canonicalHttpUrlOrNull
+import com.kgs.calendar.platform.randomUuidString
 import com.kgs.calendar.platform.toByteArray
 import com.kgs.calendar.ui.LocationAnchor
 import com.kgs.calendar.ui.LocationSuggestion
@@ -55,18 +57,30 @@ object IosPlatformContext : PlatformContext()
 
 actual val LocalPlatformContext: ProvidableCompositionLocal<PlatformContext> = staticCompositionLocalOf { IosPlatformContext }
 
+private val ALLOWED_URL_SCHEMES = setOf("http", "https")
+
+private fun allowedWebUrl(url: String): NSURL? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isISOControl() || it.isWhitespace() }) return null
+    val canonical = canonicalHttpUrlOrNull(trimmed) ?: return null
+    val nsUrl = NSURL.URLWithString(canonical) ?: return null
+    val scheme = nsUrl.scheme?.lowercase() ?: return null
+    if (scheme !in ALLOWED_URL_SCHEMES || nsUrl.host.isNullOrBlank()) return null
+    return nsUrl
+}
+
 private fun open(url: String) {
-    val nsUrl = NSURL.URLWithString(url) ?: return
+    val nsUrl = allowedWebUrl(url) ?: return
     UIApplication.sharedApplication.openURL(nsUrl, options = emptyMap<Any?, Any>(), completionHandler = null)
 }
 
 actual fun PlatformContext.openUrl(url: String) = open(url)
 
 actual suspend fun PlatformContext.tryOpenUrl(url: String): Boolean {
-    val target = NSURL.URLWithString(url) ?: return false
+    val target = allowedWebUrl(url) ?: return false
     return suspendCancellableCoroutine { continuation ->
         UIApplication.sharedApplication.openURL(target, options = emptyMap<Any?, Any>()) { accepted ->
-            continuation.resume(accepted)
+            if (continuation.isActive) continuation.resume(accepted)
         }
     }
 }
@@ -150,6 +164,18 @@ actual fun rememberDeviceCalendarPermissionRequest(onResult: (Boolean) -> Unit):
     }
 }
 
+private fun sanitizeExportFileName(name: String): String {
+    var safe = name
+        .replace('/', '-')
+        .replace('\\', '-')
+        .replace("\u0000", "")
+    while (".." in safe) {
+        safe = safe.replace("..", "_")
+    }
+    safe = safe.trim().trimStart('.')
+    return safe.ifEmpty { "calendar.ics" }
+}
+
 /**
  * iOS writes exports to a temporary file first; [IosDocumentExport] then offers it to Files or
  * another app once it is written.
@@ -159,9 +185,9 @@ actual fun rememberCreateDocumentLauncher(mimeType: String, onResult: (PlatformU
     val callback = rememberUpdatedState(onResult)
     return remember(mimeType) {
         { name ->
-            val directory = NSTemporaryDirectory() + "exports/"
+            val directory = NSTemporaryDirectory() + "exports/" + randomUuidString() + "/"
             NSFileManager.defaultManager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)
-            callback.value(PlatformUri(directory + name.replace('/', '-')))
+            callback.value(PlatformUri(directory + sanitizeExportFileName(name)))
         }
     }
 }

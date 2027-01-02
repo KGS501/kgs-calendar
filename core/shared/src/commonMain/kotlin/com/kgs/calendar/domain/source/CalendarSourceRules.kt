@@ -6,8 +6,11 @@ import com.kgs.calendar.data.READ_ONLY_PREFIX
 import com.kgs.calendar.data.local.entity.AccountEntity
 import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.provider.AndroidCalendarProviderClient
+import com.kgs.calendar.data.remote.hasUrlUserInfo
 import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.json.JSONObject
+import com.kgs.calendar.platform.parseUri
+import com.kgs.calendar.platform.toHttpUrlOrNull
 
 fun String.isLocalCollectionHref(): Boolean = startsWith(LOCAL_COLLECTION_PREFIX)
 
@@ -25,7 +28,8 @@ fun AccountEntity.isAndroidProviderAccount(): Boolean =
 
 /**
  * The read-only address others can subscribe to this calendar at: a feed's own URL, or the address a
- * CalDAV server publishes it at. Null when it has none; publishing stays the server's business.
+ * CalDAV server publishes it at. Null when it has none, uses an unsupported scheme, or contains
+ * embedded credentials; publishing stays the server's business.
  */
 fun CollectionEntity.publicCalendarUrl(): String? {
     val url = when (sourceType) {
@@ -33,8 +37,17 @@ fun CollectionEntity.publicCalendarUrl(): String? {
         SourceType.CalDav -> capabilitiesJson
             ?.let { runCatching { JSONObject(it).optString("publicUrl") }.getOrNull() }
         else -> null
+    }?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (PUBLIC_URL_SCHEMES.none { scheme -> url.startsWith(scheme, ignoreCase = true) }) return null
+    val transportUrl = when {
+        url.startsWith("webcal://", ignoreCase = true) -> "http://${url.substringAfter("://")}"
+        url.startsWith("webcals://", ignoreCase = true) -> "https://${url.substringAfter("://")}"
+        else -> url
     }
-    return url?.takeIf { PUBLIC_URL_SCHEMES.any { scheme -> it.startsWith(scheme, ignoreCase = true) } }
+    if (parseUri(transportUrl).userInfo != null || hasUrlUserInfo(transportUrl)) return null
+    val parts = transportUrl.toHttpUrlOrNull() ?: return null
+    if (parts.username.isNotEmpty() || parts.password.isNotEmpty()) return null
+    return url
 }
 
 private val PUBLIC_URL_SCHEMES = listOf("https://", "http://", "webcal://", "webcals://")
