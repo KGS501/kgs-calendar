@@ -22,6 +22,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.kgs.calendar.data.settings.inSafeRange
 import com.kgs.calendar.domain.model.CalendarViewMode
 import com.kgs.calendar.reminder.ReminderScheduler
 import com.kgs.calendar.navigation.CalendarLaunchTarget
@@ -183,7 +184,7 @@ class MainActivity : ComponentActivity() {
     private fun Intent?.toWidgetLaunchTarget(): CalendarWidgetLaunchTarget? {
         val date = this
             ?.getStringExtra(EXTRA_WIDGET_DATE)
-            ?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }
+            ?.let { raw -> runCatching { LocalDate.parse(raw).inSafeRange() }.getOrNull() }
             ?: return null
         val action = getStringExtra(EXTRA_WIDGET_ACTION)
         val viewMode = when (getStringExtra(EXTRA_WIDGET_KIND)) {

@@ -111,7 +111,7 @@ real Store install and its updates. Everyone else keeps the production package.
 | | Name in Partner Center |
 | --- | --- |
 | Flight group (a known user group, under Customer groups) | **KGS internal testers** |
-| Package flight (on the app's overview, under package flights) | **Internal testing** |
+| Package flight (on the app's overview, under package flights) | **Internal testing 2** (replaced **Internal testing** in December 2026, whose stuck 2.1.3.0 submission couldn't be deleted) |
 
 The group holds the Microsoft account the owner's laptop uses in the Store app. To add a tester, edit
 the group under Apps and games > Customer groups; each tester must sign in to the Store with the account
@@ -129,11 +129,17 @@ listed there.
    gh workflow run windows-store.yml --ref main -f source_ref=V.2.0.2-1 -f publish=flight
    ```
 
-   It builds and certifies the package as always, then uploads it to the **Internal testing** flight
+   It builds and certifies the package as always, then uploads it to the **Internal testing 2** flight
    and submits it to certification. Nobody has to upload anything by hand.
 3. Certification takes a few hours, at most three business days; the flight is then published to
-   the group by itself. Partner Center shows the state under KGS Calendar > **Internal testing**.
+   the group by itself. Partner Center shows the state under KGS Calendar > **Internal testing 2**.
    (A flight already in certification can't take a new package: wait for it, or cancel it there.)
+   A submission stuck before publishing can be deleted, at the owner's request, with the
+   **Windows internal flight cancel** workflow; Partner Center may refuse once it is too far along:
+
+   ```sh
+   gh workflow run windows-flight-cancel.yml --ref main -f submission_id=<id> -f confirm=<id>
+   ```
 4. On the laptop, signed in to the Store with the group's account, open KGS Calendar in the Store and
    check for updates: it installs the flight's version. Check **About** shows the beta's version.
 
@@ -141,12 +147,28 @@ listed there.
 
 The owner decides when a beta is ready; nobody promotes it without them.
 
-1. Build the production release from the tested code with the preview suffix removed.
-   The final installer uses slot 99 of the patch, so it updates over that patch's previews.
-   For example, V.2.1.0-2 installs as 2.1.3 and V.2.1.0 installs as 2.1.99.
-2. Run the workflow with **publish** set to `production` and **source_ref** set to the final tag.
-   The publish step waits for owner approval in the `store-production` environment on GitHub.
-   Update the release notes in Partner Center before approving it.
+1. Choose the file to ship:
+   - The tested beta itself: set **package_run** to the run that built it for the flight. That ships the
+     very file the testers have; a new build of the same tag would be another file under the same version.
+   - Or a final build from the tested code, with the preview suffix removed: set **source_ref** to its
+     tag, which has to be in `main` already. The final installer uses slot 99 of the patch, so it updates
+     over that patch's previews. For example, V.2.1.0-2 installs as 2.1.3 and V.2.1.0 installs as 2.1.99.
+2. Run the workflow with **publish** set to `production` and **whats_new** set to the English text for the
+   Store (at most 1500 characters, a line end counts as two). Without **whats_new** the Store keeps
+   showing the last update's text.
+
+   ```sh
+   gh workflow run windows-store.yml --ref main -f publish=production -f package_run=<run ID> \
+     -f whats_new="$(cat whats-new.txt)"
+   ```
+
+   The publish step waits in the `store-production` environment until the owner approves it on the
+   run's page in GitHub. With a text it then stops if a production submission is already pending,
+   uploads the package into a draft, sets the text, reads it back and only then submits. If it stops
+   before that, production stays as it is, but the draft remains: delete it in Partner Center before
+   the next try. Don't start a second run on `main` meanwhile, it cancels this one.
+   Or, in Partner Center, open **Internal testing 2** and make its package available to everyone
+   (Partner Center calls this creating a submission from the flight).
 
 After the production update is out, the flight's package is lower than production and the testers get
 production again until the next beta.

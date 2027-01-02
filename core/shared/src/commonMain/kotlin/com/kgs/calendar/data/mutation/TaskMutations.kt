@@ -10,6 +10,7 @@ import com.kgs.calendar.data.ical.IcalCodec
 import com.kgs.calendar.data.ical.RecurrenceOverrideCodec
 import com.kgs.calendar.data.ical.TaskRecurrenceOverride
 import com.kgs.calendar.data.local.KgsDatabase
+import com.kgs.calendar.data.local.entity.CollectionEntity
 import com.kgs.calendar.data.local.entity.TaskEntity
 import com.kgs.calendar.data.local.entity.withValidIcalSchedule
 import com.kgs.calendar.data.newResourceHref
@@ -20,6 +21,7 @@ import com.kgs.calendar.data.trash.TrashSnapshots
 import com.kgs.calendar.data.withRecurrenceUntilBefore
 import com.kgs.calendar.domain.model.ComponentType
 import com.kgs.calendar.domain.model.MutationAction
+import com.kgs.calendar.domain.model.SourceType
 import com.kgs.calendar.domain.model.TaskEditPayload
 import com.kgs.calendar.domain.model.normalizedReminderOffsets
 import com.kgs.calendar.domain.source.isLocalCollectionHref
@@ -48,10 +50,28 @@ class TaskMutations internal constructor(
 
     private val zoneId: ZoneId get() = fixedZoneId.orDeviceZone()
 
+    private suspend fun writableTaskCollectionOrNull(requestedHref: String?): CollectionEntity? {
+        if (requestedHref == null) {
+            return database.collectionDao().taskCollections()
+                .firstOrNull { !it.isReadOnlyCollection() && it.canCreateResources() }
+        }
+        val requested = database.collectionDao().get(requestedHref) ?: return null
+        if (requested.sourceType == SourceType.ReadOnlyUrl) {
+            // Subscribed URL feeds never accept writes; fall back only to the private on-device
+            // local calendar so nothing is silently uploaded to a remote account.
+            return database.collectionDao().taskCollections()
+                .firstOrNull { it.sourceType == SourceType.Local && !it.isReadOnlyCollection() && it.canCreateResources() }
+        }
+        if (requested.isReadOnlyCollection() || !requested.canCreateResources()) return null
+        if (requested.supportsTasks) return requested
+        // Stay strictly within the same account if the caller passed a writable event-only
+        // collection (e.g. converting an event to a task); never silently redirect across accounts.
+        return database.collectionDao().taskCollections()
+            .firstOrNull { it.accountId == requested.accountId && !it.isReadOnlyCollection() && it.canCreateResources() }
+    }
+
     suspend fun createTask(payload: TaskEditPayload): Unit = localWrites.writeTransaction {
-        val collection = payload.collectionHref?.let { database.collectionDao().get(it) }
-            ?.takeUnless { !it.supportsTasks || it.isReadOnlyCollection() || !it.canCreateResources() }
-            ?: database.collectionDao().taskCollections().firstOrNull { !it.isReadOnlyCollection() && it.canCreateResources() }
+        val collection = writableTaskCollectionOrNull(payload.collectionHref)
             ?: error("No writable task list has been synced yet.")
         val uid = newUid()
         val resourceHref = collection.newResourceHref(uid)
@@ -100,18 +120,27 @@ class TaskMutations internal constructor(
     suspend fun updateTask(uid: String, payload: TaskEditPayload): Unit = localWrites.writeTransaction {
         val existing = database.taskDao().get(uid) ?: return@writeTransaction
         val resource = database.resourceDao().get(existing.resourceHref)
-        val targetCollection = payload.collectionHref?.let { database.collectionDao().get(it) }
-            ?: database.collectionDao().get(existing.collectionHref)
+        val existingCollection = database.collectionDao().get(existing.collectionHref)
             ?: error("Task list not found.")
+        if (existingCollection.isReadOnlyCollection()) error("Read-only task lists cannot be edited.")
+        val targetCollection = payload.collectionHref?.let {
+            database.collectionDao().get(it) ?: error("Task list not found.")
+        } ?: existingCollection
         if (targetCollection.isReadOnlyCollection()) error("Read-only task lists cannot be edited.")
-        if (targetCollection.href != existing.collectionHref && !targetCollection.supportsTasks) error("This calendar cannot hold tasks.")
         val moved = targetCollection.href != existing.collectionHref
+        if (moved && !targetCollection.supportsTasks) error("This calendar cannot hold tasks.")
+        if (moved && !existingCollection.canDeleteResources()) error("Items cannot be removed from this task list.")
+        if (moved && !targetCollection.canCreateResources()) error("Items cannot be added to this task list.")
         if (moved && database.taskDao().children(existing.collectionHref, existing.uid).isNotEmpty()) {
             error("Move or detach this task's subtasks before changing its task list.")
         }
-        val parentUid = validatedParentUid(targetCollection.href, payload.parentUid, existing.uid)
-        val resourceHref = if (moved) targetCollection.newResourceHref(existing.uid) else existing.resourceHref
+        val uidCollision = moved &&
+            database.taskDao().byUidInCollection(targetCollection.href, existing.uid) != null
+        val targetUid = if (uidCollision) newUid() else existing.uid
+        val parentUid = validatedParentUid(targetCollection.href, payload.parentUid, targetUid)
+        val resourceHref = if (moved) freeResourceHref(targetCollection, targetUid) else existing.resourceHref
         val updated = existing.copy(
+            uid = targetUid,
             collectionHref = targetCollection.href,
             resourceHref = resourceHref,
             title = payload.title.ifBlank { "Untitled task" },
@@ -175,12 +204,16 @@ class TaskMutations internal constructor(
             updateTask(uid, payload)
             return@writeTransaction
         }
-        if (localWrites.isReadOnlyCollectionHref(existing.collectionHref)) error("Read-only task lists cannot be edited.")
-        val targetCollection = payload.collectionHref?.let { database.collectionDao().get(it) }
-            ?: database.collectionDao().get(existing.collectionHref)
+        val existingCollection = database.collectionDao().get(existing.collectionHref)
             ?: error("Task list not found.")
+        if (existingCollection.isReadOnlyCollection()) error("Read-only task lists cannot be edited.")
+        val targetCollection = payload.collectionHref?.let {
+            database.collectionDao().get(it) ?: error("Task list not found.")
+        } ?: existingCollection
+        if (targetCollection.isReadOnlyCollection()) error("Read-only task lists cannot be edited.")
         if (targetCollection.href != existing.collectionHref && !targetCollection.supportsTasks) error("This calendar cannot hold tasks.")
         if (targetCollection.href != existing.collectionHref) {
+            if (!targetCollection.canCreateResources()) error("Items cannot be added to this task list.")
             val resource = database.resourceDao().get(existing.resourceHref)
             val exSet = existing.exDatesCsv
                 ?.split(',')
@@ -196,7 +229,7 @@ class TaskMutations internal constructor(
             localWrites.upsertLocalResource(updatedMaster.collectionHref, updatedMaster.resourceHref, resource?.etag, ComponentType.Task, updatedMaster.uid, raw)
             localWrites.enqueuePut(updatedMaster.collectionHref, updatedMaster.resourceHref, ComponentType.Task, raw, resource?.etag, PendingOccurrenceScope.single(occurrenceStartMillis))
             database.taskDao().upsert(updatedMaster)
-            createTask(payload.copy(recurrenceRule = null))
+            createTask(payload.copy(collectionHref = targetCollection.href, recurrenceRule = null))
             return@writeTransaction
         }
         val resource = database.resourceDao().get(existing.resourceHref)
@@ -255,7 +288,15 @@ class TaskMutations internal constructor(
             updateTask(uid, payload)
             return@writeTransaction
         }
-        if (localWrites.isReadOnlyCollectionHref(existing.collectionHref)) error("Read-only task lists cannot be edited.")
+        val existingCollection = database.collectionDao().get(existing.collectionHref)
+            ?: error("Task list not found.")
+        if (existingCollection.isReadOnlyCollection()) error("Read-only task lists cannot be edited.")
+        val targetCollection = payload.collectionHref?.let {
+            database.collectionDao().get(it) ?: error("Task list not found.")
+        } ?: existingCollection
+        if (targetCollection.isReadOnlyCollection()) error("Read-only task lists cannot be edited.")
+        if (!targetCollection.supportsTasks) error("This calendar cannot hold tasks.")
+        if (!targetCollection.canCreateResources()) error("Items cannot be added to this task list.")
         val resource = database.resourceDao().get(existing.resourceHref)
         val newRule = existing.recurrenceRule?.withRecurrenceUntilBefore(occurrenceStartMillis, existing.startHasTime.not() && existing.dueHasTime.not(), zoneId)
         val keptEx = existing.exDatesCsv
@@ -280,7 +321,7 @@ class TaskMutations internal constructor(
         localWrites.upsertLocalResource(updatedMaster.collectionHref, updatedMaster.resourceHref, resource?.etag, ComponentType.Task, updatedMaster.uid, raw)
         localWrites.enqueuePut(updatedMaster.collectionHref, updatedMaster.resourceHref, ComponentType.Task, raw, resource?.etag, PendingOccurrenceScope.following(occurrenceStartMillis))
         database.taskDao().upsert(updatedMaster)
-        createTask(payload)
+        createTask(payload.copy(collectionHref = targetCollection.href))
     }
 
     suspend fun setTaskCompleted(resourceHref: String, completed: Boolean) {
@@ -526,6 +567,24 @@ class TaskMutations internal constructor(
                 localWrites.enqueuePut(updated.collectionHref, updated.resourceHref, ComponentType.Task, raw, resource?.etag)
             }
         }
+    }
+
+    private suspend fun freeResourceHref(collection: CollectionEntity, uid: String): String {
+        val preferred = collection.newResourceHref(uid)
+        if (database.resourceDao().get(preferred) == null &&
+            database.taskDao().byResource(preferred) == null &&
+            database.eventDao().byResource(preferred) == null
+        ) {
+            return preferred
+        }
+        var candidate = collection.newResourceHref(newUid())
+        while (database.resourceDao().get(candidate) != null ||
+            database.taskDao().byResource(candidate) != null ||
+            database.eventDao().byResource(candidate) != null
+        ) {
+            candidate = collection.newResourceHref(newUid())
+        }
+        return candidate
     }
 
     /** A timed task keeps its zone, or stays floating; a date-only one becoming timed gets the device's. */

@@ -280,7 +280,7 @@ class WidgetKindRenderingTest {
         val result = renderer.renderMonthUpdate(prepared)
         assertEquals(R.layout.widget_month_calendar, result.views.layoutId)
         val texts = texts(result.views)
-        assertTrue(texts.contains(today.dayOfMonth.toString()))
+        assertTrue(texts.contains(today.day.toString()))
         assertTrue(texts.contains("Offsite"))
     }
 
@@ -296,7 +296,7 @@ class WidgetKindRenderingTest {
         )
         val views = renderer.render(KgsWidgetKind.Multi, appWidgetId, Bundle(), preparedMulti = prepared)
         assertEquals(R.layout.widget_calendar_multi, views.layoutId)
-        assertTrue(texts(views).contains(today.dayOfMonth.toString()))
+        assertTrue(texts(views).contains(today.day.toString()))
 
         val items = collectionItems(prepared.collectionSnapshot)
         assertEquals(prepared.collectionSnapshot.rows.size, items.size)

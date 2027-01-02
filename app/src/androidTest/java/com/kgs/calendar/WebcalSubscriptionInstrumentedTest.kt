@@ -5,16 +5,19 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
-import java.net.ServerSocket
-import kotlin.concurrent.thread
+import java.net.InetAddress
 
 class WebcalSubscriptionInstrumentedTest {
     @Test
     fun webcalFeedLoadsOverHttpOnAndroid() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val repository = KgsCalendarApplication.graph(context).repository
+        val graph = KgsCalendarApplication.graph(context)
+        val repository = graph.repository
         val feed = """
             BEGIN:VCALENDAR
             VERSION:2.0
@@ -27,33 +30,26 @@ class WebcalSubscriptionInstrumentedTest {
             SUMMARY:HTTP subscription on Android
             END:VEVENT
             END:VCALENDAR
-        """.trimIndent().replace("\n", "\r\n").toByteArray()
-        ServerSocket(0).use { server ->
-            server.soTimeout = 30_000
-            val responder = thread {
-                server.accept().use { socket ->
-                    socket.soTimeout = 10_000
-                    val reader = socket.getInputStream().bufferedReader()
-                    while (!reader.readLine().isNullOrEmpty()) { /* consume request headers */ }
-                    socket.getOutputStream().apply {
-                        write("HTTP/1.1 200 OK\r\nContent-Type: text/calendar\r\nContent-Length: ${feed.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                        write(feed)
-                        flush()
-                    }
-                }
-            }
-            val url = "webcal://127.0.0.1:${server.localPort}/calendar.ics"
+        """.trimIndent().replace("\n", "\r\n")
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/calendar").setBody(feed))
+            server.start(InetAddress.getByName("127.0.0.1"), 0)
+            val url = "webcal://127.0.0.1:${server.port}/calendar.ics"
             withContext(Dispatchers.IO) {
                 val account = repository.addReadOnlyCalendar(url, "Android webcal test")
                 try {
                     assertEquals(url, account.serverUrl)
-                    val event = repository.eventByResource("readonly-${account.id}/android-webcal-test.ics")
-                    assertEquals("HTTP subscription on Android", event?.title)
+                    assertNull(account.syncError)
+                    // Feed resource names include a generated suffix. Identify the
+                    // imported event by its collection and the UID in the response.
+                    val collection = graph.database.collectionDao().forAccount(account.id).single()
+                    val event = graph.database.eventDao().forCollection(collection.href).single()
+                    assertEquals("android-webcal-test", event.uid)
+                    assertEquals("HTTP subscription on Android", event.title)
                 } finally {
                     repository.deleteAccount(account.id)
                 }
             }
-            responder.join(10_000)
         }
     }
 }

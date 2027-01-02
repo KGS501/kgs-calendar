@@ -167,9 +167,11 @@ class AuditRecurrenceRegressionTest {
             "2000-01-01T00:00:00Z" to "FREQ=YEARLY;BYHOUR=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23;" +
                 "BYMINUTE=" + (0..59).joinToString(",") + ";BYSECOND=" + (0..59).joinToString(","),
         ).forEach { (start, rule) ->
-            // A series past the budget keeps only its first occurrence rather than a misleading part.
-            expander.expand(event(start, rule), millis(window.first), millis(window.second))
+            assertTrue("$start $rule", starts(event(start, rule), window.first, window.second).isEmpty())
         }
+        // A series past the budget keeps only its first occurrence when it falls in the window.
+        val inWindow = event(window.first, "FREQ=SECONDLY")
+        assertEquals(listOf(millis(window.first)), starts(inWindow, window.first, window.second))
     }
 
     @Test

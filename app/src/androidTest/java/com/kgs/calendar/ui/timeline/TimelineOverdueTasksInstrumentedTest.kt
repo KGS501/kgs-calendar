@@ -110,16 +110,19 @@ class TimelineOverdueTasksInstrumentedTest {
     }
 
     @Test
-    fun tappingDayHeaderWithoutDraftSwitchesToDayViewWithoutCrashing() {
+    fun tappingDayHeaderWithoutDraftSwitchesToDayView() {
+        val selected = AtomicReference<CalendarViewMode>()
         setTimeline(
+            onViewSelected = selected::set,
             selectedDate = today,
             selectedView = CalendarViewMode.ThreeDay,
             tasks = listOf(task("overdue.ics", "Overdue", dueDate = today.minusDays(1))),
         )
 
-        composeRule.onNodeWithText(today.dayOfMonth.toString()).performClick()
+        composeRule.onNodeWithText(today.day.toString()).performClick()
         composeRule.waitForIdle()
 
+        assertEquals(CalendarViewMode.Day, selected.get())
         composeRule.onAllNodesWithTag("timeline-overdue-summary").assertCountEquals(1)
     }
 
@@ -155,6 +158,7 @@ class TimelineOverdueTasksInstrumentedTest {
         selectedView: CalendarViewMode,
         tasks: List<TaskEntity>,
         weekViewEnabled: Boolean = false,
+        onViewSelected: (CalendarViewMode) -> Unit = {},
         onDetail: (DetailSheet) -> Unit = {},
         onTaskMoved: (String, LocalDate) -> Unit = { _, _ -> },
     ) {
@@ -180,7 +184,7 @@ class TimelineOverdueTasksInstrumentedTest {
                         ),
                         selectedView = selectedView,
                         onDateSelected = {},
-                        onViewSelected = {},
+                        onViewSelected = onViewSelected,
                         onMultiDayCountChanged = {},
                         onTaskStatusChanged = { _, _ -> },
                         onEventMoved = { _, _, _, _, _ -> },

@@ -2,8 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="kgs_secure_credentials.xml" />
+        <exclude domain="sharedpref" path="kgs_widget_image_cache.xml" />
+        <exclude domain="file" path="widget_images" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="kgs_secure_credentials.xml" />
+        <exclude domain="sharedpref" path="kgs_widget_image_cache.xml" />
+        <exclude domain="file" path="widget_images" />
     </device-transfer>
 </data-extraction-rules>

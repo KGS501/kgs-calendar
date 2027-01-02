@@ -170,7 +170,9 @@ class TrashBin internal constructor(
      * with their original name; the calendar is then pulled so they show up right away.
      *
      * Local snapshots are recreated in their original calendar, or, when that calendar is gone or
-     * read-only, in a writable calendar of the same account, then of the same source type, then any.
+     * read-only, in another writable calendar of the same account, or else the private on-device
+     * local calendar. Items are never silently restored across different remote/provider accounts
+     * or uploaded from a local/device source to a remote server.
      * CalDAV items are queued as a create (If-None-Match) with the same UID; a queued DELETE that
      * hasn't been uploaded yet is withdrawn instead. Device calendar events are inserted into the
      * provider again.
@@ -192,7 +194,7 @@ class TrashBin internal constructor(
         return result ?: TrashRestoreResult.Restored(
             collectionHref = target.href,
             collectionName = target.displayName,
-            inOriginalCalendar = target.href == item.collectionHref,
+            inOriginalCalendar = target.href == item.collectionHref && target.accountId == item.accountId,
         )
     }
 
@@ -244,13 +246,18 @@ class TrashBin internal constructor(
         return if (scope == TrashScope.Following) withRestRestored(series, start, part) else recurrenceExpander.withDateRestored(series, start, part)
     }
 
-    /** The item's series where it is now: its own row, else the same UID in its calendar, else anywhere. */
+    /**
+     * The item's series where it is now: where the user moved or restored it to, in any account
+     * (`TrashDao.relinkSeriesParts`), else the same UID in its calendar, else elsewhere in its account.
+     * Another account can hold a series with the same UID; an item never ends up there by itself.
+     */
     private suspend fun seriesOf(item: TrashedItemEntity): EventEntity? {
         val dao = database.eventDao()
-        val candidates = listOfNotNull(
-            dao.byResource(item.resourceHref)?.takeIf { it.uid == item.uid },
-            dao.byUidInCollection(item.collectionHref, item.uid),
-        ) + dao.allByUid(item.uid)
+        val linked = dao.byResource(item.resourceHref)?.takeIf { it.uid == item.uid }
+        val ownCalendars = database.collectionDao().forAccount(item.accountId).mapTo(HashSet()) { it.href }
+        val sameUid = listOfNotNull(linked, dao.byUidInCollection(item.collectionHref, item.uid)) + dao.allByUid(item.uid)
+        val candidates = listOfNotNull(linked?.takeIf { it.collectionHref != item.collectionHref }) +
+            sameUid.filter { it.collectionHref in ownCalendars }
         return candidates.firstOrNull { series ->
             // A deleted remote series keeps its row until the server has confirmed it.
             !localWrites.isReadOnlyCollectionHref(series.collectionHref) &&
@@ -263,12 +270,21 @@ class TrashBin internal constructor(
 
     private suspend fun restoreTarget(item: TrashedItemEntity): CollectionEntity? {
         val collections = database.collectionDao().all()
-        collections.firstOrNull { it.href == item.collectionHref && it.acceptsRestoreOf(item.componentType) }
-            ?.let { return it }
+        collections.firstOrNull {
+            it.accountId == item.accountId &&
+                it.href == item.collectionHref &&
+                it.acceptsRestoreOf(item.componentType)
+        }?.let { return it }
         val candidates = collections.filter { it.isEnabled && it.acceptsRestoreOf(item.componentType) }
-        return candidates.firstOrNull { it.accountId == item.accountId }
-            ?: candidates.firstOrNull { it.sourceType == item.sourceType }
-            ?: candidates.firstOrNull()
+        candidates.firstOrNull { it.accountId == item.accountId }?.let { return it }
+        // Falling back to private on-device local storage never uploads data to any remote or
+        // external provider; never fall back to a different CalDAV or Android provider account.
+        candidates.firstOrNull { it.sourceType == SourceType.Local }?.let { return it }
+        val accountExists = item.accountId.isNotBlank() && database.accountDao().get(item.accountId) != null
+        if (!accountExists || candidates.isNotEmpty()) {
+            error("The original calendar's account is no longer available. Reconnect it or choose another calendar before restoring.")
+        }
+        return null
     }
 
     private fun CollectionEntity.acceptsRestoreOf(componentType: ComponentType): Boolean {
@@ -286,7 +302,7 @@ class TrashBin internal constructor(
         target: CollectionEntity,
     ): TrashRestoreResult? = localWrites.writeTransaction {
         if (item.scope != TrashScope.All) return@writeTransaction restoreAsOwnEvent(item, target)
-        val sameCalendar = target.href == item.collectionHref
+        val sameCalendar = target.href == item.collectionHref && target.accountId == item.accountId
         val remainingResource = database.resourceDao().get(item.resourceHref)
             ?.takeIf { it.collectionHref == target.href }
         // Its resource can be gone while the DELETE is still queued; that DELETE must not outlive this.
@@ -313,6 +329,9 @@ class TrashBin internal constructor(
                 val event = parsed.event ?: return@writeTransaction TrashRestoreResult.Unreadable
                 localWrites.upsertLocalResource(target.href, resourceHref, baseEtag, ComponentType.Event, event.uid, item.rawIcs)
                 database.eventDao().upsert(event.restoredColor(item))
+                if (resourceHref != item.resourceHref) {
+                    database.trashDao().relinkSeriesParts(item.resourceHref, event.uid, resourceHref)
+                }
             }
             ComponentType.Task -> {
                 val task = parsed.task ?: return@writeTransaction TrashRestoreResult.Unreadable

@@ -5,15 +5,20 @@ import kotlinx.datetime.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.kgs.calendar.data.local.entity.EventEntity
@@ -57,11 +62,8 @@ class TimelineAllDayDragInstrumentedTest {
         val card = composeRule.onNodeWithTag("timeline-timed-event-${event.resourceHref}")
         val targetRootY = with(composeRule.density) { (DayHeaderHeight + 8.dp).toPx() }
         val deltaY = targetRootY - card.fetchSemanticsNode().boundsInRoot.center.y
-        card.performTouchInput {
-            down(center)
-            advanceEventTime(700)
-            moveBy(Offset(0f, deltaY), delayMillis = 300)
-        }
+        card.pickUpTimedCard()
+        composeRule.onRoot().performTouchInput { moveBy(Offset(0f, deltaY)) }
 
         composeRule.onNodeWithTag("timeline-all-day-reservation-$date-0").fetchSemanticsNode()
         card.performTouchInput { up() }
@@ -89,11 +91,8 @@ class TimelineAllDayDragInstrumentedTest {
         val card = composeRule.onNodeWithTag("timeline-timed-task-${task.resourceHref}")
         val targetRootY = with(composeRule.density) { (DayHeaderHeight + 8.dp).toPx() }
         val deltaY = targetRootY - card.fetchSemanticsNode().boundsInRoot.center.y
-        card.performTouchInput {
-            down(center)
-            advanceEventTime(700)
-            moveBy(Offset(0f, deltaY), delayMillis = 300)
-        }
+        card.pickUpTimedCard()
+        composeRule.onRoot().performTouchInput { moveBy(Offset(0f, deltaY)) }
         composeRule.onNodeWithTag("timeline-all-day-reservation-$date-1").fetchSemanticsNode()
 
         val leaveDistance = with(composeRule.density) { 80.dp.toPx() }
@@ -119,11 +118,8 @@ class TimelineAllDayDragInstrumentedTest {
         setTimeline(events = listOf(event), tasks = emptyList())
 
         val card = composeRule.onNodeWithTag("timeline-timed-event-${event.resourceHref}")
-        card.performTouchInput {
-            down(center)
-            advanceEventTime(700)
-            moveBy(Offset(0f, 20f), delayMillis = 180)
-        }
+        card.pickUpTimedCard()
+        composeRule.onRoot().performTouchInput { moveBy(Offset(0f, 8.dp.toPx())) }
 
         composeRule.onNodeWithTag("timeline-drag-overlay-title").fetchSemanticsNode()
         composeRule.onNodeWithTag("timeline-drag-overlay-location").fetchSemanticsNode()
@@ -141,24 +137,29 @@ class TimelineAllDayDragInstrumentedTest {
             title = "Optimistic event",
             startHour = 9,
         )
-        val dropped = AtomicReference<LocalDate?>()
+        val events = mutableStateListOf(event)
+        val dropped = AtomicReference<Triple<LocalDate, LocalTime, LocalTime>>()
         setTimeline(
-            events = listOf(event),
+            events = events,
             tasks = emptyList(),
-            onEventMoved = { _, targetDate -> dropped.set(targetDate) },
+            onEventMoved = { _, _, day, start, end -> dropped.set(Triple(day, start, end)) },
         )
 
         val card = composeRule.onNodeWithTag("timeline-timed-event-${event.resourceHref}")
-        card.performTouchInput {
-            down(center)
-            advanceEventTime(700)
-            moveBy(Offset(0f, 80f), delayMillis = 220)
+        card.pickUpTimedCard()
+        val overlay = composeRule.onNodeWithTag("timeline-drag-overlay")
+        composeRule.onRoot().performTouchInput {
+            moveBy(Offset(0f, 60.dp.toPx()))
             up()
         }
         composeRule.waitForIdle()
 
-        assertEquals(date, dropped.get())
-        composeRule.onNodeWithTag("timeline-drag-overlay").fetchSemanticsNode()
+        assertEquals(Triple(date, LocalTime(10, 0), LocalTime(11, 0)), dropped.get())
+        overlay.assertExists()
+        composeRule.runOnIdle {
+            events[0] = event.copy(startsAtMillis = event.endsAtMillis, endsAtMillis = event.endsAtMillis + 3_600_000L)
+        }
+        overlay.assertDoesNotExist()
     }
 
     @Test
@@ -172,13 +173,7 @@ class TimelineAllDayDragInstrumentedTest {
 
         val card = composeRule.onNodeWithTag("timeline-timed-event-${event.resourceHref}")
         val sourceBounds = card.fetchSemanticsNode().boundsInRoot
-        card.performTouchInput {
-            val nearBottom = Offset(center.x, sourceBounds.height - 8f)
-            down(nearBottom)
-            advanceEventTime(700)
-            moveBy(Offset(0f, 1f), delayMillis = 180)
-        }
-        composeRule.waitForIdle()
+        card.pickUpTimedCard(nearBottom = true)
 
         val overlayTop = composeRule.onNodeWithTag("timeline-drag-overlay").fetchSemanticsNode().boundsInRoot.top
         val pickupLift = sourceBounds.top - overlayTop
@@ -263,18 +258,30 @@ class TimelineAllDayDragInstrumentedTest {
         )
     }
 
+    private fun SemanticsNodeInteraction.pickUpTimedCard(nearBottom: Boolean = false) {
+        assertIsDisplayed().performTouchInput {
+            down(if (nearBottom) Offset(center.x, height - 8.dp.toPx()) else center)
+        }
+        // Wait for the long press to create the overlay before moving the pointer.
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithTag("timeline-drag-overlay").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun setTimeline(
         events: List<EventEntity>,
         tasks: List<TaskEntity>,
         defaultEventDurationMinutes: Int = 60,
         selectedView: CalendarViewMode = CalendarViewMode.Day,
-        onEventMoved: (String, LocalDate) -> Unit = { _, _ -> },
+        onEventMoved: (String, Long, LocalDate, LocalTime, LocalTime) -> Unit = { _, _, _, _, _ -> },
         onEventMovedAllDay: (String, LocalDate) -> Unit = { _, _ -> },
         onTaskMovedAllDay: (String, LocalDate) -> Unit = { _, _ -> },
     ) {
         composeRule.setContent {
             var hourHeightDp by remember { mutableFloatStateOf(60f) }
-            val scroll = rememberScrollState()
+            // Start at 08:00 so the 09:00 and 10:00 cards fit even on small phones.
+            val initialScrollPx = with(LocalDensity.current) { (8 * hourHeightDp).dp.roundToPx() }
+            val scroll = rememberScrollState(initial = initialScrollPx)
             KgsCalendarTheme(
                 themeMode = AppThemeMode.KgsBlue,
                 darkTheme = false,
@@ -284,7 +291,7 @@ class TimelineAllDayDragInstrumentedTest {
                     state = CalendarUiState(
                         selectedDate = date,
                         selectedView = selectedView,
-                        events = events,
+                        events = events.toList(),
                         datedTasks = tasks,
                         defaultEventDurationMinutes = defaultEventDurationMinutes,
                         priorityAnimationsEnabled = false,
@@ -294,7 +301,7 @@ class TimelineAllDayDragInstrumentedTest {
                     onViewSelected = {},
                     onMultiDayCountChanged = {},
                     onTaskStatusChanged = { _, _ -> },
-                    onEventMoved = { href, _, targetDate, _, _ -> onEventMoved(href, targetDate) },
+                    onEventMoved = onEventMoved,
                     onTaskMoved = { _, _, _, _, _ -> },
                     onEventMovedAllDay = { href, _, targetDate -> onEventMovedAllDay(href, targetDate) },
                     onTaskMovedAllDay = { href, _, targetDate -> onTaskMovedAllDay(href, targetDate) },

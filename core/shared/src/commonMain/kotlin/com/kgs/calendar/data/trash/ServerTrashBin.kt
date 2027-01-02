@@ -25,6 +25,7 @@ import com.kgs.calendar.domain.trash.TrashOrigin
 import com.kgs.calendar.domain.trash.TrashRetention
 import com.kgs.calendar.domain.trash.TrashScope
 import com.kgs.calendar.platform.parseUri
+import com.kgs.calendar.platform.percentDecode
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -71,7 +72,22 @@ internal class ServerTrashBin(
                 return true
             }
             val objects = calDavClient.listTrashBinObjects(trashBin, credentials.username, credentials.appPassword, credentials.serverUrl, credentials.origins)
-            val withData = objects.map { it.withCalendarData(credentials) }
+            val cachedHrefsWithData = database.trashDao()
+                .forAccount(account.id, TrashOrigin.ServerTrashBin)
+                .filter { it.rawIcs.contains("BEGIN:VCALENDAR", ignoreCase = true) }
+                .mapNotNull { it.serverHref?.hrefKey() }
+                .toHashSet()
+            var fallbackFetches = 0
+            val withData = objects.map { obj ->
+                if (obj.calendarData != null || obj.href.hrefKey() in cachedHrefsWithData) {
+                    obj
+                } else if (fallbackFetches < MAX_FALLBACK_FETCHES_PER_REFRESH) {
+                    fallbackFetches++
+                    obj.withCalendarData(credentials)
+                } else {
+                    obj
+                }
+            }
             storeListing(account, withData, trashBin.retentionSeconds)
             true
         } catch (error: CancellationException) {
@@ -191,7 +207,8 @@ internal class ServerTrashBin(
                     item.copy(resourceHref = snapshot.resourceHref, manualColor = item.manualColor ?: snapshot.manualColor)
                 }
             val listedIds = listed.mapNotNull { it.id.takeIf { id -> id != 0L } }.toSet()
-            trashDao.delete(cached.map { it.id }.filterNot { it in listedIds })
+            val staleIds = cached.map { it.id }.filterNot { it in listedIds }
+            staleIds.chunked(DELETE_BATCH_SIZE).forEach { trashDao.delete(it) }
             listed.forEach { trashDao.upsert(it) }
         }
     }
@@ -212,11 +229,18 @@ internal class ServerTrashBin(
         retentionSeconds: Long?,
         now: Long,
     ): TrashedItemEntity? {
-        val raw = calendarData?.takeIf { it.contains("BEGIN:VCALENDAR", ignoreCase = true) } ?: return null
-        val collection = calendarUri?.let { uri -> collections.firstOrNull { it.href.lastPathSegment() == uri } }
+        val raw = (calendarData ?: cached?.rawIcs)
+            ?.takeIf { it.contains("BEGIN:VCALENDAR", ignoreCase = true) }
+            ?: return null
+        val validCalendarUri = if (calendarUri != null) {
+            calendarUri.validatedCalendarUri() ?: return null
+        } else {
+            null
+        }
+        val collection = validCalendarUri?.let { uri -> collections.firstOrNull { it.href.lastPathSegment() == uri } }
         val collectionHref = collection?.href
             ?: cached?.collectionHref
-            ?: calendarUri?.let { account.calendarHomePath()?.plus("$it/") }
+            ?: validCalendarUri?.let { account.calendarHomePath()?.plus("$it/") }
             ?: return null
         val color = collection?.color ?: cached?.collectionColor ?: DEFAULT_COLORS.first()
         val parsed = runCatching { icalCodec.parse(raw, collectionHref, href, color) }.getOrNull() ?: return null
@@ -233,7 +257,7 @@ internal class ServerTrashBin(
             title = "",
             startMillis = null,
             hasTime = false,
-            collectionName = collection?.displayName ?: cached?.collectionName ?: calendarUri.orEmpty(),
+            collectionName = collection?.displayName ?: cached?.collectionName ?: validCalendarUri.orEmpty(),
             collectionColor = color,
             manualColor = cached?.manualColor,
             deletedAtMillis = deletedAt,
@@ -262,7 +286,32 @@ internal class ServerTrashBin(
             ComponentType.Unknown -> Unit
         }
     }
+
+    private companion object {
+        const val DELETE_BATCH_SIZE = 500
+        const val MAX_FALLBACK_FETCHES_PER_REFRESH = 50
+    }
 }
+
+/** Accepts only a single clean path segment so a server cannot fabricate cross-account hrefs. */
+private fun String.validatedCalendarUri(): String? {
+    val value = trim().takeIf { it.isNotEmpty() } ?: return null
+    if (!value.isCleanCalendarUriSegment()) return null
+    val decoded = runCatching { percentDecode(value) }.getOrNull() ?: return null
+    if (!decoded.isCleanCalendarUriSegment()) return null
+    return value
+}
+
+private fun String.isCleanCalendarUriSegment(): Boolean =
+    this != "." &&
+        this != ".." &&
+        ".." !in this &&
+        '/' !in this &&
+        '\\' !in this &&
+        ':' !in this &&
+        '?' !in this &&
+        '#' !in this &&
+        none { it.code < 0x20 || it.code == 0x7F }
 
 private fun AccountEntity.calendarHomePath(): String? =
     calendarHomeUrl?.let { runCatching { parseUri(it).rawPath }.getOrNull() }?.let { if (it.endsWith('/')) it else "$it/" }

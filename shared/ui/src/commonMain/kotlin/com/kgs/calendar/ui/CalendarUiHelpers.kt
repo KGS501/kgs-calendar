@@ -909,7 +909,11 @@ data class EventEditorCapabilities(
 private val PercentEscape = Regex("%[0-9A-Fa-f]{2}")
 private val LineBreakTag = Regex("(?i)<br\\s*/?>")
 private val ParagraphEndTag = Regex("(?i)</p\\s*>")
-private val AnyHtmlTag = Regex("(?s)<[^>]+>")
+
+/** Linear-time auto-linkification pattern used on JVM and iOS text views. */
+internal val LinkableTextPattern = Regex(
+    """(https?://[^\s<>"]+|www\.[^\s<>"]+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})""",
+)
 
 fun String.cleanCalendarDisplayText(): String {
     var normalized = trim().trimHtmlDataPrefixForDisplay()
@@ -920,7 +924,7 @@ fun String.cleanCalendarDisplayText(): String {
         normalized = normalized
             .replace(LineBreakTag, "\n")
             .replace(ParagraphEndTag, "\n")
-            .replace(AnyHtmlTag, "")
+            .stripHtmlTagsLinear()
             .replace("&nbsp;", " ")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
@@ -928,6 +932,25 @@ fun String.cleanCalendarDisplayText(): String {
             .replace("&quot;", "\"")
     }
     return normalized.trim()
+}
+
+/** Single-pass equivalent of `<[^>]+>`, avoiding quadratic regex backtracking on repeated `<`. */
+private fun String.stripHtmlTagsLinear(): String {
+    val out = StringBuilder(length)
+    var position = 0
+    while (position < length) {
+        val open = indexOf('<', position)
+        val close = if (open < 0) -1 else indexOf('>', open + 1)
+        if (close < 0) break
+        if (close == open + 1) {
+            out.append(this, position, close + 1)
+        } else {
+            out.append(this, position, open)
+        }
+        position = close + 1
+    }
+    out.append(this, position, length)
+    return out.toString()
 }
 
 private fun String.locationDisplayName(): String =

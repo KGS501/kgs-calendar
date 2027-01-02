@@ -21,13 +21,20 @@ from urllib import error, parse, request
 PACKAGE_NAME = "com.kgs501.kgscalendar"
 TRACK = "internal"
 ANDROID_PUBLISHER_SCOPE = "https://www.googleapis.com/auth/androidpublisher"
+OAUTH_TOKEN_URI = "https://oauth2.googleapis.com/token"
 API_ROOT = "https://androidpublisher.googleapis.com/androidpublisher/v3"
 UPLOAD_ROOT = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3"
+ALLOWED_API_HOSTS = frozenset({"oauth2.googleapis.com", "androidpublisher.googleapis.com"})
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class PublisherError(RuntimeError):
     """A safe, user-facing publishing error."""
+
+
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise PublisherError("Refusing to redirect an authenticated Google API request")
 
 
 def default_config_path() -> Path:
@@ -82,6 +89,12 @@ def _base64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
+def _validate_api_url(url: str) -> None:
+    parsed = parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc not in ALLOWED_API_HOSTS:
+        raise PublisherError("Refusing to send credentials outside Google Play APIs")
+
+
 def _http_json(
     url: str,
     *,
@@ -90,14 +103,23 @@ def _http_json(
     headers: dict[str, str] | None = None,
     timeout: int = 120,
 ) -> dict[str, Any]:
+    _validate_api_url(url)
     http_request = request.Request(url, data=data, method=method, headers=headers or {})
+    opener = request.build_opener(NoRedirect())
     try:
-        with request.urlopen(http_request, timeout=timeout) as response:
+        with opener.open(http_request, timeout=timeout) as response:
             body = response.read()
     except error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         try:
-            details = json.loads(body).get("error", {}).get("message", body)
+            parsed_body = json.loads(body)
+            err = parsed_body.get("error") if isinstance(parsed_body, dict) else None
+            if isinstance(err, dict):
+                details = err.get("message", body)
+            elif isinstance(parsed_body, dict) and parsed_body.get("error_description"):
+                details = parsed_body["error_description"]
+            else:
+                details = body
         except json.JSONDecodeError:
             details = body
         raise PublisherError(f"Google API returned HTTP {exc.code}: {details}") from exc
@@ -122,6 +144,11 @@ def service_account_access_token(credentials_path: Path) -> str:
         raise PublisherError(
             "The Google credential must be a service-account JSON key; missing: "
             + ", ".join(missing or ["type=service_account"])
+        )
+    if credentials["token_uri"] != OAUTH_TOKEN_URI:
+        raise PublisherError(
+            f"Refusing unexpected Google OAuth token_uri {credentials['token_uri']!r}; "
+            f"expected {OAUTH_TOKEN_URI!r}"
         )
     if shutil.which("openssl") is None:
         raise PublisherError("OpenSSL is required to authenticate the service account")

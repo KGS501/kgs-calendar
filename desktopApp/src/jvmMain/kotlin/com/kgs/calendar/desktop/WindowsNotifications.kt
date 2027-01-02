@@ -57,10 +57,12 @@ class WindowsNotifications private constructor(private val appId: String) {
                 Advapi32Util.registrySetStringValue(root, AppKey, "DisplayName", "KGS Calendar")
                 Advapi32Util.registrySetStringValue(root, AppKey, "IconUri", iconFile.absolutePath)
                 // A click on a notification starts the app, which then just shows the running one.
+                // Omit "%1" because the app does not read kgs-calendar:// arguments, preventing
+                // external protocol invocations from injecting command-line arguments.
                 Advapi32Util.registryCreateKey(root, "$ProtocolKey\\shell\\open\\command")
                 Advapi32Util.registrySetStringValue(root, ProtocolKey, "", "URL:KGS Calendar")
                 Advapi32Util.registrySetStringValue(root, ProtocolKey, "URL Protocol", "")
-                Advapi32Util.registrySetStringValue(root, "$ProtocolKey\\shell\\open\\command", "", "\"$exe\" \"%1\"")
+                Advapi32Util.registrySetStringValue(root, "$ProtocolKey\\shell\\open\\command", "", "\"$exe\"")
             }
         }
 

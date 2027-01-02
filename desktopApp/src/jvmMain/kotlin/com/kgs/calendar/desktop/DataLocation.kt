@@ -2,6 +2,8 @@ package com.kgs.calendar.desktop
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * Where the calendar keeps its data: `%LOCALAPPDATA%\KGS501\KGS Calendar`.
@@ -20,6 +22,25 @@ internal object DataLocation {
     private val preview: File get() = File(localAppData, "KGS Calendar")
 
     /**
+     * Creates [directory] if needed and sets owner-only (`0700`) permissions on non-Windows POSIX
+     * filesystems so local calendar databases and `instance.properties` are not world-readable.
+     */
+    fun ensurePrivateDirectory(directory: File) {
+        val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+        if (!isWindows) {
+            runCatching {
+                val path = directory.toPath()
+                if ("posix" in path.fileSystem.supportedFileAttributeViews()) {
+                    Files.createDirectories(path, PosixFilePermissions.asFileAttribute(OwnerOnlyDirectoryPermissions))
+                    Files.setPosixFilePermissions(path, OwnerOnlyDirectoryPermissions)
+                    return
+                }
+            }
+        }
+        runCatching { directory.mkdirs() }
+    }
+
+    /**
      * Copies the previews' data into [target] when [target] has none yet, so that a portable copy (or an
      * installed preview not yet updated) carries on where it was. The old files stay where they are.
      */
@@ -29,7 +50,7 @@ internal object DataLocation {
             if (File(target, DATABASE).exists() || !File(source, DATABASE).isFile) return
             // A preview still running would be changing the files while they are copied.
             if (isLocked(File(source, "instance.lock"))) return
-            target.mkdirs()
+            ensurePrivateDirectory(target)
             source.listFiles()
                 ?.filter { it.name !in ProgramFiles && !it.name.endsWith(".lck") }
                 ?.forEach { file -> file.copyRecursively(File(target, file.name), overwrite = false) }
@@ -42,6 +63,8 @@ internal object DataLocation {
             RandomAccessFile(lockFile, "rw").channel.use { channel -> channel.tryLock()?.release() == null }
         }.getOrDefault(true)
     }
+
+    private val OwnerOnlyDirectoryPermissions = PosixFilePermissions.fromString("rwx------")
 
     private const val DATABASE = "kgs-calendar.db"
 

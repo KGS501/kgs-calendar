@@ -3,12 +3,18 @@ package com.kgs.calendar.desktop
 import com.sun.jna.Library
 import com.sun.jna.Native
 import java.io.File
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.channels.Channels
 import java.nio.channels.FileLock
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.MessageDigest
 import java.util.Properties
 import java.util.UUID
 import kotlin.concurrent.thread
@@ -27,15 +33,16 @@ class SingleInstance private constructor(
     /** Calls [onShow] (on its own thread) whenever another start asks this app to show itself. */
     fun listen(onShow: () -> Unit) {
         val server = server ?: return
+        val expected = "$token show".toByteArray(Charsets.UTF_8)
         thread(name = "kgs-instance", isDaemon = true) {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: continue
                 runCatching {
                     socket.use {
                         it.soTimeout = 2_000
-                        val request = it.getInputStream().bufferedReader().readLine()
-                        if (request == "$token show") {
-                            it.getOutputStream().write("ok\n".toByteArray())
+                        val request = readBoundedLine(it.getInputStream()) ?: return@use
+                        if (token.isNotEmpty() && MessageDigest.isEqual(request.toByteArray(Charsets.UTF_8), expected)) {
+                            it.getOutputStream().write("ok\n".toByteArray(Charsets.UTF_8))
                             onShow()
                         }
                     }
@@ -53,7 +60,7 @@ class SingleInstance private constructor(
         fun claim(dataDir: File): SingleInstance? {
             val lockFile = File(dataDir, "instance.lock")
             val infoFile = File(dataDir, "instance.properties")
-            runCatching { dataDir.mkdirs() }
+            DataLocation.ensurePrivateDirectory(dataDir)
             val channel = runCatching { RandomAccessFile(lockFile, "rw").channel }.getOrNull() ?: return unguarded()
             val lock = runCatching { channel.tryLock() }.getOrNull()
             if (lock != null) {
@@ -65,7 +72,9 @@ class SingleInstance private constructor(
                     this["token"] = token
                     this["pid"] = ProcessHandle.current().pid().toString()
                 }
-                runCatching { infoFile.outputStream().use { info.store(it, null) } }
+                runCatching {
+                    writeOwnerOnlyProperties(infoFile, info)
+                }
                 return SingleInstance(lock, server, token)
             }
             runCatching { channel.close() }
@@ -80,20 +89,60 @@ class SingleInstance private constructor(
 
         private fun unguarded() = SingleInstance(null, null, "")
 
+        internal fun readBoundedLine(input: InputStream, maxBytes: Int = MAX_LINE_BYTES): String? {
+            val buffer = ByteArray(maxBytes)
+            var count = 0
+            while (count < maxBytes) {
+                val byte = input.read()
+                if (byte == -1) {
+                    return if (count == 0) null else String(buffer, 0, count, Charsets.UTF_8)
+                }
+                if (byte == '\n'.code) {
+                    val length = if (count > 0 && buffer[count - 1] == '\r'.code.toByte()) count - 1 else count
+                    return String(buffer, 0, length, Charsets.UTF_8)
+                }
+                buffer[count++] = byte.toByte()
+            }
+            return null
+        }
+
+        internal fun isValidPort(port: Int): Boolean = port in MIN_INSTANCE_PORT..MAX_INSTANCE_PORT
+
+        internal fun isValidToken(token: String): Boolean = token.length == UUID_LENGTH && UuidRegex.matches(token)
+
         private fun askToShow(infoFile: File): Boolean = runCatching {
             val info = Properties().apply { infoFile.inputStream().use(::load) }
             val port = info.getProperty("port")?.toIntOrNull() ?: return false
             val token = info.getProperty("token") ?: return false
+            if (!isValidPort(port) || !isValidToken(token)) return false
             // The running app may then bring its window to the front: Windows lets only the program
             // the user just started (this one) hand the foreground on.
-            info.getProperty("pid")?.toIntOrNull()?.let(::allowForeground)
+            info.getProperty("pid")?.toIntOrNull()?.takeIf { it > 0 }?.let(::allowForeground)
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 1_000)
                 socket.soTimeout = 3_000
-                socket.getOutputStream().write("$token show\n".toByteArray())
-                socket.getInputStream().bufferedReader().readLine() == "ok"
+                socket.getOutputStream().write("$token show\n".toByteArray(Charsets.UTF_8))
+                readBoundedLine(socket.getInputStream()) == "ok"
             }
         }.getOrDefault(false)
+
+        private fun writeOwnerOnlyProperties(file: File, info: Properties) {
+            val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+            val path = file.toPath()
+            if (!isWindows && "posix" in path.fileSystem.supportedFileAttributeViews()) {
+                val options = setOf(
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                )
+                Files.newByteChannel(path, options, PosixFilePermissions.asFileAttribute(OwnerOnlyFilePermissions)).use { channel ->
+                    Files.setPosixFilePermissions(path, OwnerOnlyFilePermissions)
+                    Channels.newOutputStream(channel).use { info.store(it, null) }
+                }
+            } else {
+                file.outputStream().use { info.store(it, null) }
+            }
+        }
 
         @Suppress("FunctionName")
         private interface User32 : Library {
@@ -106,5 +155,11 @@ class SingleInstance private constructor(
 
         private const val HANDOVER_ATTEMPTS = 10
         private const val HANDOVER_RETRY_MS = 200L
+        private const val MAX_LINE_BYTES = 128
+        private const val MIN_INSTANCE_PORT = 1024
+        private const val MAX_INSTANCE_PORT = 65535
+        private const val UUID_LENGTH = 36
+        private val UuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        private val OwnerOnlyFilePermissions = PosixFilePermissions.fromString("rw-------")
     }
 }

@@ -41,6 +41,8 @@ object ReminderScheduler {
     private const val KEY_CODES = "scheduled_codes"
     private const val KEY_ACTIVE_TASK_CODES_PREFIX = "active_task_codes:"
     private const val WINDOW_DAYS = 21L
+    internal const val MAX_SCHEDULED_ALARMS = 200
+    private const val MAX_SNOOZED_ALARMS = 50
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val rescheduleMutex = Mutex()
 
@@ -102,7 +104,7 @@ object ReminderScheduler {
                     startAtMillis = event.startsAtMillis,
                     endAtMillis = event.endsAtMillis,
                     defaultAnchorAtMillis = event.startsAtMillis,
-                    title = event.title,
+                    title = event.title.truncateNotificationText(MAX_REMINDER_TITLE_CHARS),
                     body = null,
                     notifyUntilMillis = event.endsAtMillis,
                     repeats = master.repeats(),
@@ -127,7 +129,8 @@ object ReminderScheduler {
                     startAtMillis = task.startAtMillis,
                     endAtMillis = task.dueAtMillis,
                     defaultAnchorAtMillis = task.dueAtMillis ?: task.startAtMillis,
-                    title = task.title.takeIf { it.isNotBlank() } ?: context.getString(R.string.untitled_task),
+                    title = (task.title.takeIf { it.isNotBlank() } ?: context.getString(R.string.untitled_task))
+                        .truncateNotificationText(MAX_REMINDER_TITLE_CHARS),
                     body = null,
                     repeats = master.repeats(),
                 )
@@ -150,30 +153,46 @@ object ReminderScheduler {
             .filter { it.triggerAtMillis in now..windowEnd }
             .distinctBy { it.alarmRequestCode }
             .filterNot { plan -> missedPlans.any { it.alarmRequestCode == plan.alarmRequestCode } }
-        registry.replaceAllScheduled(
-            (activePlans + missedPlans).map { ScheduledReminderRecord(it.alarmRequestCode, it.occurrenceId, it.notificationKey) },
+        val capped = selectCappedReminderPlans(
+            missedPlans = missedPlans,
+            activePlans = activePlans,
+            maxAlarms = MAX_SCHEDULED_ALARMS,
         )
-        activePlans.forEach { plan ->
-            scheduleExactCompat(alarmManager, plan.triggerAtMillis, ReminderIntents.alarmPendingIntent(context, plan))
-        }
-        // Missed reminders are shown now; the receiver records them as shown.
-        missedPlans.forEach { plan ->
-            scheduleExactCompat(alarmManager, now, ReminderIntents.alarmPendingIntent(context, plan))
-        }
-        // Snoozed reminders are set again, e.g. after a restart cleared their alarms.
-        registry.pendingSnoozed(now).forEach { record ->
-            val occurrence = record.occurrenceId()
-            if (occurrence != null && !queries.isReminderDeliverable(occurrence, visibility)) {
-                registry.cancelSnoozed(record.alarmRequestCode)
-            } else {
-                scheduleExactCompat(alarmManager, maxOf(record.triggerAtMillis, now), ReminderIntents.snoozedAlarmPendingIntent(context, record))
+        registry.replaceAllScheduled(
+            (capped.active + capped.missed).map { ScheduledReminderRecord(it.alarmRequestCode, it.occurrenceId, it.notificationKey) },
+        )
+        capped.active.forEach { plan ->
+            runCatching {
+                scheduleExactCompat(alarmManager, plan.triggerAtMillis, ReminderIntents.alarmPendingIntent(context, plan))
             }
         }
+        // Missed reminders are shown now; the receiver records them as shown.
+        capped.missed.forEach { plan ->
+            runCatching {
+                scheduleExactCompat(alarmManager, now, ReminderIntents.alarmPendingIntent(context, plan))
+            }
+        }
+        // Snoozed reminders are set again, e.g. after a restart cleared their alarms.
+        registry.pendingSnoozed(now)
+            .sortedBy { it.triggerAtMillis }
+            .take(MAX_SNOOZED_ALARMS)
+            .forEach { record ->
+                val occurrence = record.occurrenceId()
+                if (occurrence != null && !queries.isReminderDeliverable(occurrence, visibility)) {
+                    registry.cancelSnoozed(record.alarmRequestCode)
+                } else {
+                    runCatching {
+                        scheduleExactCompat(alarmManager, maxOf(record.triggerAtMillis, now), ReminderIntents.snoozedAlarmPendingIntent(context, record))
+                    }
+                }
+            }
     }
 
     fun scheduleSnoozed(context: Context, record: SnoozedReminder) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        scheduleExactCompat(alarmManager, record.triggerAtMillis, ReminderIntents.snoozedAlarmPendingIntent(context, record))
+        runCatching {
+            scheduleExactCompat(alarmManager, record.triggerAtMillis, ReminderIntents.snoozedAlarmPendingIntent(context, record))
+        }
     }
 
     /**
@@ -262,6 +281,7 @@ object ReminderScheduler {
             .filter { it.isNotBlank() }
             .joinToString("\n")
             .takeIf { it.isNotBlank() }
+            ?.truncateNotificationText(MAX_REMINDER_BODY_CHARS)
 
     private fun Long.localDateTime() =
         Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDateTime()
@@ -270,18 +290,49 @@ object ReminderScheduler {
         Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate() == date
 }
 
+internal data class CappedReminderPlans(
+    val missed: List<ReminderAlarmPlan>,
+    val active: List<ReminderAlarmPlan>,
+)
+
+/**
+ * Selects at most [maxAlarms] soonest reminder plans so AlarmManager never hits Android's 500-alarm per-UID cap.
+ */
+internal fun selectCappedReminderPlans(
+    missedPlans: List<ReminderAlarmPlan>,
+    activePlans: List<ReminderAlarmPlan>,
+    maxAlarms: Int = ReminderScheduler.MAX_SCHEDULED_ALARMS,
+): CappedReminderPlans {
+    val limit = maxAlarms.coerceAtLeast(0)
+    val cappedMissed = missedPlans
+        .distinctBy { it.alarmRequestCode }
+        .sortedBy { it.triggerAtMillis }
+        .take(limit)
+    val missedCodes = cappedMissed.mapTo(mutableSetOf()) { it.alarmRequestCode }
+    val remaining = (limit - cappedMissed.size).coerceAtLeast(0)
+    val cappedActive = activePlans
+        .distinctBy { it.alarmRequestCode }
+        .filterNot { it.alarmRequestCode in missedCodes }
+        .sortedBy { it.triggerAtMillis }
+        .take(remaining)
+    return CappedReminderPlans(missed = cappedMissed, active = cappedActive)
+}
+
 /** Plain text of event/task notes for a notification; HTML (also as a data URL) is flattened. */
 internal fun String?.reminderNotificationText(): String? {
     val raw = this?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val boundedRaw = raw.take(MAX_RAW_REMINDER_NOTE_CHARS)
     val htmlPayload = when {
-        raw.startsWith("data:text/html", ignoreCase = true) && "," in raw -> raw.substringAfter(',')
-        raw.startsWith("text/html,", ignoreCase = true) -> raw.substringAfter(',')
+        boundedRaw.startsWith("data:text/html", ignoreCase = true) && "," in boundedRaw -> boundedRaw.substringAfter(',')
+        boundedRaw.startsWith("text/html,", ignoreCase = true) -> boundedRaw.substringAfter(',')
         else -> null
     }
     // Only a data-URL payload is percent-encoded; plain notes keep their "+" and "%" characters.
-    val decoded = htmlPayload
-        ?.let { payload -> runCatching { java.net.URLDecoder.decode(payload, Charsets.UTF_8.name()) }.getOrDefault(payload) }
-        ?: raw
+    val decoded = (
+        htmlPayload
+            ?.let { payload -> runCatching { java.net.URLDecoder.decode(payload, Charsets.UTF_8.name()) }.getOrDefault(payload) }
+            ?: boundedRaw
+        ).take(MAX_RAW_REMINDER_NOTE_CHARS)
     val plain = if ('<' in decoded && '>' in decoded) {
         Html.fromHtml(decoded, Html.FROM_HTML_MODE_LEGACY).toString()
     } else {
@@ -292,4 +343,12 @@ internal fun String?.reminderNotificationText(): String? {
         .replace(Regex("\\n{3,}"), "\n\n")
         .trim()
         .takeIf { it.isNotBlank() }
+        ?.truncateNotificationText(MAX_REMINDER_BODY_CHARS)
+}
+
+private fun String.truncateNotificationText(maxChars: Int): String {
+    if (length <= maxChars) return this
+    var end = (maxChars - 1).coerceAtLeast(0)
+    if (end > 0 && this[end - 1].isHighSurrogate()) end--
+    return substring(0, end).trimEnd() + "…"
 }

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlin.time.Instant
 
 data class ViewOptions(
     val focusCalendars: Set<String> = emptySet(),
@@ -183,8 +184,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     val selectedDate: Flow<LocalDate> = dataStore.data.map { prefs ->
         runCatching {
-            LocalDate.parse(prefs[KEY_DATE] ?: LocalDate.now().toString())
-        }.getOrDefault(LocalDate.now())
+            prefs[KEY_DATE]?.let(LocalDate::parse)?.inSafeRange()
+        }.getOrNull() ?: LocalDate.now()
     }
 
     private fun themeMode(prefs: Preferences): AppThemeMode =
@@ -641,7 +642,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun setSelectedDate(date: LocalDate) {
-        dataStore.edit { it[KEY_DATE] = date.toString() }
+        val safeDate = date.inSafeRange() ?: return
+        dataStore.edit { it[KEY_DATE] = safeDate.toString() }
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
@@ -1131,3 +1133,20 @@ private fun String.toReminderSet(): Set<Int> =
 
 private fun Set<Int>.toReminderCsv(): String =
     normalizedReminderOffsets().joinToString(",")
+
+const val MIN_SAFE_CALENDAR_YEAR = 1
+const val MAX_SAFE_CALENDAR_YEAR = 9990
+
+// Year 0001-01-01T00:00:00Z minus 2 days and year 9990-12-31T23:59:59.999Z plus 2 days
+// so timezone offsets never exclude valid boundary dates while extreme epoch millis are rejected immediately.
+private const val MIN_SAFE_EPOCH_MILLIS = -62_135_769_600_000L
+private const val MAX_SAFE_EPOCH_MILLIS = 253_118_476_799_999L
+
+fun LocalDate.inSafeRange(): LocalDate? =
+    takeIf { year in MIN_SAFE_CALENDAR_YEAR..MAX_SAFE_CALENDAR_YEAR }
+
+fun epochMillisToSafeZonedDateTime(millis: Long, zoneId: ZoneId): ZonedDateTime? {
+    if (millis < MIN_SAFE_EPOCH_MILLIS || millis > MAX_SAFE_EPOCH_MILLIS) return null
+    val zoned = runCatching { Instant.ofEpochMilli(millis).atZone(zoneId) }.getOrNull() ?: return null
+    return zoned.takeIf { it.toLocalDate().inSafeRange() != null }
+}

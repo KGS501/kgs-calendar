@@ -222,13 +222,26 @@ class AppGraph(context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 appContext.contentResolver.openInputStream(android.net.Uri.parse(uri.value))?.use { input ->
-                    // Large photos are scaled down anyway; refuse anything unreasonably big.
-                    val bytes = input.readBytes()
-                    bytes.takeIf { it.size <= MAX_PICKED_IMAGE_BYTES }
+                    // Large photos are scaled down anyway; abort reading as soon as the cap is exceeded.
+                    readBoundedBytes(input, MAX_PICKED_IMAGE_BYTES)
                 }
             }.getOrNull()
         }
     }
+}
+
+internal fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count > maxBytes - total) return null
+        total += count
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
 }
 
 private const val SOURCE_IMAGE_DIRECTORY = "source-images"

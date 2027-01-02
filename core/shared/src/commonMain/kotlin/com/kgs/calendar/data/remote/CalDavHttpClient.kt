@@ -10,6 +10,7 @@ import com.kgs.calendar.platform.HttpRequestBuilder
 import com.kgs.calendar.platform.HttpResponse
 import com.kgs.calendar.platform.HttpTransport
 import com.kgs.calendar.platform.IOException
+import com.kgs.calendar.platform.ResponseTooLargeException
 import com.kgs.calendar.platform.XmlElement
 import com.kgs.calendar.platform.item
 import com.kgs.calendar.platform.length
@@ -18,6 +19,7 @@ import com.kgs.calendar.platform.encodePathSegment
 import com.kgs.calendar.platform.parseAndroidColor
 import com.kgs.calendar.platform.parseUri
 import com.kgs.calendar.platform.parseXmlDocument
+import com.kgs.calendar.platform.percentDecode
 import com.kgs.calendar.platform.resolveUri
 import com.kgs.calendar.platform.toMediaType
 import com.kgs.calendar.platform.toRequestBody
@@ -105,6 +107,8 @@ class CalDavHttpClient(
                 val isCalendar = "calendar" in response.resourceTypes
                 val supported = response.supportedComponents
                 if (!isCalendar && supported.isEmpty()) return@mapNotNull null
+                val href = stableHrefOrNull(discovery.calendarHomeUrl, response.href, serverUrl, homeOrigins)
+                    ?: return@mapNotNull null
                 val components = supported.ifEmpty { setOf("VEVENT") }
                 val capabilities = CalDavCollectionCapabilities(
                     privileges = response.privileges,
@@ -112,11 +116,11 @@ class CalDavHttpClient(
                     resourceTypes = response.resourceTypes,
                     maxResourceSize = response.maxResourceSize,
                     maxAttendeesPerInstance = response.maxAttendeesPerInstance,
-                    publicUrl = response.publishUrl?.let { publicCalendarUrl(resolveUrl(discovery.calendarHomeUrl, it)) },
+                    publicUrl = response.publishUrl?.let { sanitizePublicCalendarUrl(resolveUrl(discovery.calendarHomeUrl, it)) },
                 )
                 RemoteCollection(
-                    href = stableHref(discovery.calendarHomeUrl, response.href, serverUrl, homeOrigins),
-                    displayName = response.displayName ?: response.href.trim('/').substringAfterLast('/'),
+                    href = href,
+                    displayName = response.displayName ?: href.trim('/').substringAfterLast('/'),
                     color = response.color,
                     supportsEvents = "VEVENT" in components,
                     supportsTasks = "VTODO" in components,
@@ -187,7 +191,9 @@ class CalDavHttpClient(
                 }
             }
             .filterNot { it.responseStatus == 404 }
-            .map { RemoteResource(stableHref(collectionUrl, it.href, serverUrl, origins), it.etag) }
+            .mapNotNull { dav ->
+                stableHrefOrNull(collectionUrl, dav.href, serverUrl, origins)?.let { RemoteResource(it, dav.etag) }
+            }
     }
 
     /**
@@ -235,12 +241,15 @@ class CalDavHttpClient(
                 ?.let { throw HttpStatusException(it.responseStatus!!, "Incomplete sync response for ${it.href}") }
             val deleted = davResponses
                 .filter { it.responseStatus == 404 }
-                .map { stableHref(collectionUrl, it.href, serverUrl, origins) }
+                .mapNotNull { stableHrefOrNull(collectionUrl, it.href, serverUrl, origins) }
                 .toSet()
             val changed = davResponses
-                .filterNot { stableHref(collectionUrl, it.href, serverUrl, origins) in deleted }
+                .filterNot { it.responseStatus == 404 }
                 .filterNot { it.href.endsWith("/") }
-                .map { RemoteResource(stableHref(collectionUrl, it.href, serverUrl, origins), it.etag) }
+                .mapNotNull { dav ->
+                    val stable = stableHrefOrNull(collectionUrl, dav.href, serverUrl, origins) ?: return@mapNotNull null
+                    if (stable in deleted) null else RemoteResource(stable, dav.etag)
+                }
             SyncCollectionResult(changed, deleted, token, truncated)
         }
     }
@@ -316,8 +325,10 @@ class CalDavHttpClient(
             if (!response.isSuccessful) throw HttpStatusException(response.code, "REPORT calendar-multiget $collectionHref failed: HTTP ${response.code}")
             parseDavResponses(response.bodyText()).mapNotNull { dav ->
                 val data = dav.calendarData ?: return@mapNotNull null
+                val stable = validatedInlineResourceHref(collectionUrl, dav.href, serverUrl, origins)
+                    ?: return@mapNotNull null
                 RemoteResourceData(
-                    stableHref(collectionUrl, dav.href, serverUrl, origins),
+                    stable,
                     dav.etag,
                     data,
                 )
@@ -356,8 +367,10 @@ class CalDavHttpClient(
             if (!response.isSuccessful) throw HttpStatusException(response.code, "REPORT calendar-query $collectionHref failed: HTTP ${response.code}")
             parseDavResponses(response.bodyText()).mapNotNull { dav ->
                 val data = dav.calendarData ?: return@mapNotNull null
+                val stable = validatedInlineResourceHref(collectionUrl, dav.href, serverUrl, origins)
+                    ?: return@mapNotNull null
                 RemoteResourceData(
-                    stableHref(collectionUrl, dav.href, serverUrl, origins),
+                    stable,
                     dav.etag,
                     data,
                 )
@@ -547,9 +560,11 @@ class CalDavHttpClient(
             parseDavResponses(response.bodyText())
                 .filterNot { it.href.isSameDavHref(trashBin.objectsUrl) }
                 .filterNot { it.href.endsWith("/") }
-                .map { dav ->
+                .mapNotNull { dav ->
+                    val stable = validatedInlineResourceHref(trashBin.objectsUrl, dav.href, serverUrl, origins)
+                        ?: return@mapNotNull null
                     RemoteTrashedObject(
-                        href = stableHref(trashBin.objectsUrl, dav.href, serverUrl, origins),
+                        href = stable,
                         etag = dav.etag,
                         calendarData = dav.calendarData,
                         deletedAtMillis = dav.deletedAt?.let(::parseDavTimestampMillis),
@@ -611,12 +626,18 @@ class CalDavHttpClient(
         )
             .header("Accept", "image/*")
             .header("OCS-APIRequest", "true")
+            .maxResponseBytes(MAX_AVATAR_BYTES.toLong())
             .build()
-        send(request, serverUrl, origins).use { response ->
-            val contentType = response.header("Content-Type").orEmpty()
-            if (!response.isSuccessful || !contentType.startsWith("image/", ignoreCase = true)) return@withContext null
-            val bytes = response.body?.takeIf { it.isNotEmpty() && it.size <= MAX_AVATAR_BYTES } ?: return@withContext null
-            NextcloudAvatar(bytes = bytes, isCustom = response.header("X-NC-IsCustomAvatar") != "0")
+        val response = try {
+            send(request, serverUrl, origins)
+        } catch (_: ResponseTooLargeException) {
+            return@withContext null
+        }
+        response.use { res ->
+            val contentType = res.header("Content-Type").orEmpty()
+            if (!res.isSuccessful || !contentType.startsWith("image/", ignoreCase = true)) return@withContext null
+            val bytes = res.body?.takeIf { it.isNotEmpty() && it.size <= MAX_AVATAR_BYTES } ?: return@withContext null
+            NextcloudAvatar(bytes = bytes, isCustom = res.header("X-NC-IsCustomAvatar") != "0")
         }
     }
 
@@ -746,9 +767,15 @@ class CalDavHttpClient(
             if (response.code !in REDIRECT_STATUSES || location == null) return response
             val keepsMethod = current.method in REDIRECTABLE_READS || response.code == 307 || response.code == 308
             if (!keepsMethod) return response
+            val nextUrl = resolveUrl(response.url, location)
+            val currentOrigin = canonicalOrigin(current.url)
+            val nextOrigin = canonicalOrigin(nextUrl)
+            if (currentOrigin?.startsWith("https:") == true && nextOrigin?.startsWith("http:") == true) {
+                throw CalDavOriginNotApprovedException(nextOrigin, isDowngrade = true)
+            }
             current = HttpRequest(
                 method = current.method,
-                url = resolveUrl(response.url, location),
+                url = nextUrl,
                 headers = current.headers,
                 body = current.body,
                 contentType = current.contentType,
@@ -911,18 +938,78 @@ class CalDavHttpClient(
         }
 
     /**
-     * The form an href is kept in. One on the account's DAV origin stays as the server wrote it, so
-     * stored keys don't change; one elsewhere keeps its origin, or [absoluteUrl] would later send it
-     * to the wrong host. It still has to pass the origin check before anything is sent there.
+     * The form an href is kept in, or null if the server returned a non-HTTP(S) scheme, embedded
+     * userinfo, or a synthetic internal prefix (`android://`, `local://`, `readonly-`).
+     * One on the account's DAV origin stays as the server wrote it, so stored keys don't change;
+     * one elsewhere keeps its origin, or [absoluteUrl] would later send it to the wrong host.
+     * It still has to pass the origin check before anything is sent there.
      */
-    private fun stableHref(baseUrl: String, href: String, serverUrl: String, origins: DavOrigins): String {
-        val isRooted = href.startsWith("/") && !href.startsWith("//")
-        val isAbsolute = href.startsWith("http://", true) || href.startsWith("https://", true)
-        if (!isRooted && !isAbsolute) return resolveUrl(ensureTrailingSlash(baseUrl), href)
-        val resolved = resolveUrl(ensureTrailingSlash(baseUrl), href)
-        val rootOrigin = canonicalOrigin(origins.davOrigin ?: normalizeServer(serverUrl))
-        return if (canonicalOrigin(resolved) == rootOrigin) href else resolved
+    private fun stableHrefOrNull(baseUrl: String, href: String, serverUrl: String, origins: DavOrigins): String? {
+        val trimmed = href.trim()
+        if (trimmed.isEmpty() || trimmed.hasSyntheticDavHrefPrefix()) return null
+        val parsedHref = parseUri(trimmed)
+        if (parsedHref.scheme != null && !parsedHref.scheme.equals("http", true) && !parsedHref.scheme.equals("https", true)) {
+            return null
+        }
+        val resolved = resolveUrl(ensureTrailingSlash(baseUrl), trimmed)
+        if (canonicalOrigin(resolved) == null || hasUrlUserInfo(resolved)) return null
+        val isRooted = trimmed.startsWith("/") && !trimmed.startsWith("//")
+        val isAbsolute = trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)
+        val stable = if (!isRooted && !isAbsolute) {
+            resolved
+        } else {
+            val rootOrigin = canonicalOrigin(origins.davOrigin ?: normalizeServer(serverUrl))
+            if (canonicalOrigin(resolved) == rootOrigin) trimmed else resolved
+        }
+        return stable.takeUnless { it.hasSyntheticDavHrefPrefix() }
     }
+
+    /**
+     * Inline `<cal:calendar-data>` responses (calendar-multiget / calendar-query) skip a separate
+     * GET, so verify both the approved origin and that the item lives under [collectionUrl].
+     */
+    private fun validatedInlineResourceHref(
+        collectionUrl: String,
+        href: String,
+        serverUrl: String,
+        origins: DavOrigins,
+    ): String? {
+        val stable = stableHrefOrNull(collectionUrl, href, serverUrl, origins) ?: return null
+        val resolved = resolveUrl(ensureTrailingSlash(collectionUrl), href.trim())
+        if (runCatching { requireApprovedDavOrigin(resolved, serverUrl, origins) }.isFailure) return null
+        if (canonicalOrigin(resolved) != canonicalOrigin(collectionUrl)) return null
+        if (!isWithinCollectionPath(resolved, collectionUrl)) return null
+        return stable
+    }
+
+    private fun isWithinCollectionPath(itemUrl: String, collectionUrl: String): Boolean {
+        val itemRawPath = parseUri(itemUrl).rawPath
+        if (itemRawPath.endsWith("/")) return false
+        val collectionSegments = safeDecodedPathSegments(collectionUrl) ?: return false
+        val itemSegments = safeDecodedPathSegments(itemUrl) ?: return false
+        if (itemSegments.size <= collectionSegments.size) return false
+        return collectionSegments.indices.all { index -> itemSegments[index] == collectionSegments[index] }
+    }
+
+    private fun safeDecodedPathSegments(url: String): List<String>? {
+        val rawPath = parseUri(url).rawPath
+        val parts = rawPath.split('/')
+        val result = ArrayList<String>(parts.size)
+        for (raw in parts) {
+            if (raw.isEmpty()) continue
+            val decoded = percentDecode(raw)
+            if (decoded == "." || decoded == ".." || '/' in decoded || '\\' in decoded || '\u0000' in decoded) {
+                return null
+            }
+            result += decoded
+        }
+        return result
+    }
+
+    private fun String.hasSyntheticDavHrefPrefix(): Boolean =
+        startsWith("android://", ignoreCase = true) ||
+            startsWith("local://", ignoreCase = true) ||
+            startsWith("readonly-", ignoreCase = true)
 
     private fun resolveUrl(baseUrl: String, href: String): String =
         resolveUri(baseUrl, href)
@@ -1106,9 +1193,17 @@ internal fun parseDavTimestampMillis(value: String): Long? {
 }
 
 /**
- * The link to hand out for a published calendar. Nextcloud reports its DAV address, while people get
- * the calendar app's public page, which its own "Copy public link" builds from the same token.
+ * The link to hand out for a published calendar, or null if the address is not an HTTP(S) URL or
+ * contains embedded userinfo. Nextcloud reports its DAV address, while people get the calendar
+ * app's public page, which its own "Copy public link" builds from the same token.
  */
+private fun sanitizePublicCalendarUrl(publishUrl: String): String? {
+    val trimmed = publishUrl.trim()
+    if (canonicalOrigin(trimmed) == null || hasUrlUserInfo(trimmed)) return null
+    val resolved = publicCalendarUrl(trimmed)
+    return resolved.takeIf { canonicalOrigin(it) != null && !hasUrlUserInfo(it) }
+}
+
 private fun publicCalendarUrl(publishUrl: String): String {
     val marker = "/remote.php/dav/public-calendars/"
     val cut = publishUrl.indexOf(marker)

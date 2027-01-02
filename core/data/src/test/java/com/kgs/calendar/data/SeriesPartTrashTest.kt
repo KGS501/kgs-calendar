@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -443,6 +444,65 @@ class SeriesPartTrashTest {
         val moved = harness.eventsIn(server.eventsHref).single()
         assertEquals((0..4).map { at(it) }, shown(moved).map { it.first })
         assertTrue(harness.eventsIn(LOCAL_COLLECTION).isEmpty())
+    }
+
+    @Test
+    fun aDateFollowsItsSeriesIntoTheCalendarItWasRestoredTo() = runTest {
+        repository.ensureLocalCalendar()
+        remoteSeries()
+        repository.deleteEventOccurrence("remote-series", utc(19))
+        repository.deleteEvent("remote-series")
+        repository.syncNow()
+        harness.database.collectionDao().delete(server.eventsHref)
+        assertEquals(TrashRestoreResult.Restored(LOCAL_COLLECTION, "Lokal", inOriginalCalendar = false), restore(trash().single { it.scope == TrashScope.All }))
+
+        restore(trash().single())
+
+        val restored = harness.eventsIn(LOCAL_COLLECTION).single()
+        assertEquals(
+            listOf(utc(5), utc(12, 12), utc(19), utc(26)),
+            expander.expand(restored, utc(1), utc(31)).map { it.startsAtMillis },
+        )
+    }
+
+    @Test
+    fun aDateStaysWithItsSeriesWhenTheMoveIsGivenUp() = runTest {
+        val otherHref = "${server.homeHref}other/"
+        server.addCollection(otherHref, "Other", setOf("VEVENT"))
+        val href = remoteSeries()
+        repository.deleteEventOccurrence("remote-series", utc(19))
+        repository.syncNow()
+        repository.updateEvent("remote-series", eventPayload("Weekly", LocalDate.of(2026, 10, 5), collectionHref = otherHref, recurrenceRule = "FREQ=WEEKLY;COUNT=4"))
+        val destination = harness.eventsIn(otherHref).single().resourceHref
+        server.respondNext("PUT", destination, times = 5) { MockResponse().setResponseCode(507) }
+        runCatching { repository.syncNow() }
+        repository.resolveConflictUsingServer(destination)
+        repository.syncNow()
+
+        restore(trash().single())
+
+        assertEquals(
+            listOf(utc(5), utc(12, 12), utc(19), utc(26)),
+            expander.expand(harness.event(href)!!, utc(1), utc(31)).map { it.startsAtMillis },
+        )
+        assertTrue(harness.eventsIn(otherHref).isEmpty())
+    }
+
+    @Test
+    fun aDateNeverGoesIntoTheSameSeriesInAnotherAccount() = runTest {
+        val series = localSeries()
+        repository.deleteEventOccurrence(series.uid, at(1))
+        // The server has the same series, and it lacks that date too.
+        val remote = server.putRemote(server.eventsHref, "same.ics", harness.resource(series.resourceHref)!!.rawIcs)
+        repository.deleteEvent(series.uid)
+        harness.addSyncedCalDavAccount()
+        assertEquals(4, shown(harness.event(remote)!!).size)
+
+        restore(trash().single { it.scope == TrashScope.Single })
+
+        assertEquals(4, shown(harness.event(remote)!!).size)
+        assertTrue(harness.pendingMutations().isEmpty())
+        assertEquals(at(1), harness.eventsIn(LOCAL_COLLECTION).single().startsAtMillis)
     }
 
     // --- Device calendars -----------------------------------------------------------------------
