@@ -32,8 +32,8 @@ interface TrashDao {
     suspend fun upsert(item: TrashedItemEntity): Long
 
     /**
-     * Points the parts deleted from the series at [oldResourceHref] to where it is now. Device
-     * calendars give a restored or moved series a new identity.
+     * Points the parts deleted from the series at [oldResourceHref] to where the user moved or restored
+     * it. Their own calendar stays as it is: a part that can't rejoin the series goes back there.
      */
     @Query(
         """

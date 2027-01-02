@@ -216,6 +216,7 @@ class EventMutations internal constructor(
             if (moved) {
                 // The source goes only after the server has acknowledged the destination.
                 database.eventDao().deleteByResource(existing.resourceHref)
+                database.trashDao().relinkSeriesParts(existing.resourceHref, updated.uid, updated.resourceHref)
                 val putId = localWrites.enqueuePut(updated.collectionHref, updated.resourceHref, ComponentType.Event, raw, null)
                 localWrites.upsertLocalResource(updated.collectionHref, updated.resourceHref, null, ComponentType.Event, updated.uid, raw)
                 if (existingIsAndroid) {

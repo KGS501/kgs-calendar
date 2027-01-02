@@ -246,13 +246,18 @@ class TrashBin internal constructor(
         return if (scope == TrashScope.Following) withRestRestored(series, start, part) else recurrenceExpander.withDateRestored(series, start, part)
     }
 
-    /** The item's series where it is now: its own row, else the same UID in its calendar, else anywhere. */
+    /**
+     * The item's series where it is now: where the user moved or restored it to, in any account
+     * (`TrashDao.relinkSeriesParts`), else the same UID in its calendar, else elsewhere in its account.
+     * Another account can hold a series with the same UID; an item never ends up there by itself.
+     */
     private suspend fun seriesOf(item: TrashedItemEntity): EventEntity? {
         val dao = database.eventDao()
-        val candidates = listOfNotNull(
-            dao.byResource(item.resourceHref)?.takeIf { it.uid == item.uid },
-            dao.byUidInCollection(item.collectionHref, item.uid),
-        ) + dao.allByUid(item.uid)
+        val linked = dao.byResource(item.resourceHref)?.takeIf { it.uid == item.uid }
+        val ownCalendars = database.collectionDao().forAccount(item.accountId).mapTo(HashSet()) { it.href }
+        val sameUid = listOfNotNull(linked, dao.byUidInCollection(item.collectionHref, item.uid)) + dao.allByUid(item.uid)
+        val candidates = listOfNotNull(linked?.takeIf { it.collectionHref != item.collectionHref }) +
+            sameUid.filter { it.collectionHref in ownCalendars }
         return candidates.firstOrNull { series ->
             // A deleted remote series keeps its row until the server has confirmed it.
             !localWrites.isReadOnlyCollectionHref(series.collectionHref) &&
@@ -324,6 +329,9 @@ class TrashBin internal constructor(
                 val event = parsed.event ?: return@writeTransaction TrashRestoreResult.Unreadable
                 localWrites.upsertLocalResource(target.href, resourceHref, baseEtag, ComponentType.Event, event.uid, item.rawIcs)
                 database.eventDao().upsert(event.restoredColor(item))
+                if (resourceHref != item.resourceHref) {
+                    database.trashDao().relinkSeriesParts(item.resourceHref, event.uid, resourceHref)
+                }
             }
             ComponentType.Task -> {
                 val task = parsed.task ?: return@writeTransaction TrashRestoreResult.Unreadable
