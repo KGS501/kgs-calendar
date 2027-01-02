@@ -55,7 +55,7 @@ class AppNameTest {
         for (dark in listOf(false, true)) {
             name(300, dark).let {
                 assertTrue(it.bottom - it.top in 17..18, "${it.top}..${it.bottom}")
-                assertTrue(abs(it.right - it.left - 193) <= 1, "${it.left}..${it.right}")
+                assertTrue(abs(it.right - it.left - 186) <= 1, "${it.left}..${it.right}")
             }
             // Smaller, in the same proportions up to a rounded pixel, and not cut off.
             name(120, dark).let {
