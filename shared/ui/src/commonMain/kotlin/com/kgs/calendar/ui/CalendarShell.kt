@@ -711,7 +711,10 @@ fun CalendarShell(
                                 CalendarViewGroup.MonthGrid -> MonthView(
                                     state = state,
                                     onMonthChanged = { month ->
-                                        if (YearMonth.from(state.selectedDate) != month) onDateSelected(month.atDay(1))
+                                        if (YearMonth.from(state.selectedDate) != month) {
+                                            // Back in the current month, the other views open today again.
+                                            onDateSelected(if (month == YearMonth.from(today)) today else month.atDay(1))
+                                        }
                                     },
                                     onOpenDay = { day -> openDayFromGrid(day, fromYear = false) },
                                     morphDay = monthMorphDay,
