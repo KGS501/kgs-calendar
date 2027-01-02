@@ -63,12 +63,14 @@ import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -107,8 +109,8 @@ import com.kgs.calendar.ui.calendar.weekHeaderLabels
 import com.kgs.calendar.ui.month.MonthRowOrderComparator
 import com.kgs.calendar.ui.month.MonthRowOrderItem
 import com.kgs.calendar.ui.time.LocalCalendarTimeSnapshot
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.LocalDate
@@ -272,24 +274,40 @@ internal fun MonthView(
     val tasksByDay = remember(calendarTasks) { calendarTasks.indexTasksByDay() }
 
     // Recenter the loaded data window on the month at the top of the viewport.
+    val currentOnMonthChanged by rememberUpdatedState(onMonthChanged)
+    val currentJump by rememberUpdatedState(jumpRequest)
     LaunchedEffect(listState, months) {
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .map { months.getOrNull(it) ?: YearMonth.from(state.selectedDate) }
-            .distinctUntilChanged()
-            .collect { onMonthChanged(it) }
+        var known: YearMonth? = null
+        snapshotFlow { months.getOrNull(listState.firstVisibleItemIndex) to currentJump }.collect { (month, jump) ->
+            if (jump != null) {
+                // Whoever asked for the jump has selected a day in its month, and the months on the way aren't meant.
+                known = jump
+            } else if (month != null && month != known) {
+                known = month
+                currentOnMonthChanged(month)
+            }
+        }
     }
     // Consume explicit jump requests (year strip / Today). For long jumps, stage close to the
     // target first, then animate the final few months so Today feels fluid without sweeping the
     // viewport through years of intermediate state.
+    val currentOnJumpConsumed by rememberUpdatedState(onJumpConsumed)
     LaunchedEffect(jumpRequest) {
         val target = jumpRequest?.toMonthViewPage() ?: return@LaunchedEffect
-        val distance = target - listState.firstVisibleItemIndex
-        if (abs(distance) > 5) {
-            listState.scrollToItem(target - distance.coerceIn(-3, 3))
+        try {
+            val distance = target - listState.firstVisibleItemIndex
+            if (abs(distance) > 5) {
+                listState.scrollToItem(target - distance.coerceIn(-3, 3))
+            }
+            listState.animateScrollToItem(target)
+        } catch (_: CancellationException) {
+            // Someone scrolled meanwhile, which ends the jump where it is. A newer jump goes on instead of this one.
+            ensureActive()
         }
-        listState.animateScrollToItem(target)
-        onJumpConsumed()
+        currentOnJumpConsumed()
     }
+    // The view opens at the selected month again, so a jump that was still under way ends with it.
+    DisposableEffect(Unit) { onDispose { currentOnJumpConsumed() } }
 
     Column(Modifier.fillMaxSize()) {
         Row(
