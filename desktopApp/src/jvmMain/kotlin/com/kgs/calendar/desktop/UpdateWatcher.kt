@@ -7,6 +7,9 @@ import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.WString
 import com.sun.jna.platform.win32.Kernel32
+import com.sun.jna.platform.win32.Tlhelp32
+import com.sun.jna.platform.win32.WinBase
+import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.platform.win32.WinNT
 import com.sun.jna.ptr.IntByReference
 import java.io.File
@@ -46,15 +49,37 @@ object UpdateWatcher {
     /** A Windows Installer process (msiexec) working on KGS Calendar, if there is one. */
     private fun findInstaller(): ProcessHandle? {
         val systemRoot = System.getenv("SystemRoot")?.takeIf { it.isNotBlank() } ?: return null
-        val installers = ProcessHandle.allProcesses()
+        val installers = processesNamed("msiexec.exe")
             .filter { isSystemMsiExec(it.info().command().orElse(""), systemRoot) }
-            .toList()
         if (installers.isEmpty()) return null
         val products = installedProducts()
         return installers.firstOrNull { process ->
             val commandLine = commandLine(process.pid()) ?: return@firstOrNull false
             products.any { commandLine.contains(it, ignoreCase = true) } ||
                 PackagePath.findAll(commandLine).any { isOurPackage(it.groupValues[1] + it.groupValues[2]) }
+        }
+    }
+
+    /**
+     * The processes whose file has this name, wherever it is. This is repeated as long as the app runs, and a
+     * list with the names in it takes a fraction of the time that asking each process for its path does.
+     */
+    private fun processesNamed(name: String): List<ProcessHandle> {
+        val snapshot = Kernel32.INSTANCE.CreateToolhelp32Snapshot(Tlhelp32.TH32CS_SNAPPROCESS, WinDef.DWORD(0))
+        if (snapshot == WinBase.INVALID_HANDLE_VALUE) return emptyList()
+        try {
+            val entry = Tlhelp32.PROCESSENTRY32.ByReference()
+            return buildList {
+                var found = Kernel32.INSTANCE.Process32First(snapshot, entry)
+                while (found) {
+                    if (Native.toString(entry.szExeFile).equals(name, ignoreCase = true)) {
+                        ProcessHandle.of(entry.th32ProcessID.toLong()).ifPresent(::add)
+                    }
+                    found = Kernel32.INSTANCE.Process32Next(snapshot, entry)
+                }
+            }
+        } finally {
+            Kernel32.INSTANCE.CloseHandle(snapshot)
         }
     }
 
